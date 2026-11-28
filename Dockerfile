@@ -53,7 +53,8 @@ FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g && rm -rf /var/lib/apt/lists/*
+# libzstd1 is listed explicitly so apt upgrades it past the base image's 1.5.7+dfsg-1 (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1).
+RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g libzstd1 && rm -rf /var/lib/apt/lists/*
 
 # The production entrypoint runs Node directly. Keep package managers in the build stage.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
