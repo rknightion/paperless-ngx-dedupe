@@ -11,4 +11,4 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: rknightion/.github/.github/workflows/docker-security.yml@0cc331c4859b1056333df332c7d31d23c9060c4c # v1.36.0
+    uses: rknightion/.github/.github/workflows/docker-security.yml@c2c3d98e29e9f340620d8ef396a8e6dcb45bda68 # v1.37.0
