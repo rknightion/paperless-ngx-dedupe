@@ -24,7 +24,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@0cc331c4859b1056333df332c7d31d23c9060c4c # v1.36.0
     with:
       release-tag: ${{ inputs.release_tag }}
       otel-tracing: true
