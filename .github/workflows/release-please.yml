@@ -3,6 +3,14 @@ name: Release Please
 on:
   push:
     branches: [main]
+    paths-ignore:
+      # Commits that only touch CI or Renovate config cannot make a release; a release commit always changes CHANGELOG.md, so it is never filtered.
+      - ".github/**"
+      - "renovate.json"
+      - "renovate.json5"
+      - ".renovaterc"
+      - ".renovaterc.json"
+      - ".renovaterc.json5"
 
 permissions: {} # no workflow-level write; each job grants only what it needs
 
