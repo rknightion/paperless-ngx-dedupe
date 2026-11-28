@@ -3,15 +3,6 @@
   "prFooter": "Task: none, dependency update",
   "packageRules": [
     {
-      "description": "The hub releases daily and its reusables are consumed by SHA pin, so a bump is the only way a repo gets fixes. Group every hub pin into one PR and exempt it from the PR, branch and hourly limits, so a backlog of blocked dependency PRs cannot leave the hub rate-limited behind them. Open first when limits do apply.",
-      "matchPackageNames": ["rknightion/.github"],
-      "groupName": "shared workflows",
-      "prPriority": 10,
-      "prConcurrentLimit": 0,
-      "branchConcurrentLimit": 0,
-      "prHourlyLimit": 0
-    },
-    {
       "description": "Match the workspace's 24-hour minimumReleaseAge so npm update PRs do not enter CI before frozen installs can accept them.",
       "matchDatasources": ["npm"],
       "minimumReleaseAge": "24 hours",
