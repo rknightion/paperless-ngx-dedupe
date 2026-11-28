@@ -1,7 +1,6 @@
 name: Scorecard
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
   schedule:
     - cron: '47 5 * * 1'
 permissions: {}

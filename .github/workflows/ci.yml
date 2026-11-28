@@ -322,6 +322,7 @@ jobs:
   ci-success:
     name: ci-success
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     if: always()
     needs: [quality, unit-tests, e2e-tests, docker-build-verify, pr-metadata, zizmor]
     steps:
