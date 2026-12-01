@@ -10,7 +10,7 @@ landing: pr
 Issues are public: no account identifier, host or device name, address or document content from a
 real Paperless instance in any issue, pull request or doc. Run `just` with stdin from `/dev/null`.
 
-The gate list for a pull request is `just check`, `just build`, and `just test-e2e` when
+Hosted CI runs the gate for a pull request: `just check`, `just build`, and `just test-e2e` when
 `packages/web` behaviour changed.
 
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
