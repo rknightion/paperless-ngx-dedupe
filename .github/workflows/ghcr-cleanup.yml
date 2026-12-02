@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       packages: write # delete package versions
-    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@440714d22c55aebb264577a04842755656a76574 # v1.40.1
+    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@49b1b215a47b778a4c686491baca8abf61fc7dc0 # v1.41.0
     with:
       packages: "paperless-ngx-dedupe"
       # Scheduled runs prune for real; a manual dispatch defaults to dry-run.
