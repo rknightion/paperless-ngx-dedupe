@@ -54,7 +54,7 @@ for, by a person or by a hosted reviewer's findings you are checking.
    diff touches.
 4. Stop. Write the report. Never pad it.
 
-In a closeout of your own change, run `refactor-clean` first and `write-docs` after it; a later fix
+In a closeout of your own change, run `refactor-change` first and `write-docs` after it; a later fix
 that reopens an earlier pass returns to it. Neither is a review, and neither needs one.
 
 Review changes to authentication, secrets, permissions, data deletion, migrations, release and
