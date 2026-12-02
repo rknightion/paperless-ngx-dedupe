@@ -33,10 +33,13 @@ or coding agent working in this repository. `CONTRIBUTING.md` has the longer ver
   account ids) in code, commits, issues or pull requests. When the repository has
   `.github/privacy/sweep`, run `python3 .github/privacy/sweep --staged` before you commit.
 - Work is tracked in GitHub issues and labels only; there is no project board. The queue is the
-  open issues labelled `ready`, and the other working labels are `blocked`, `needs-owner`, `p1`,
-  `p2` and `p3`. Maintainers and the owner's agents create, label, comment on and close issues
-  with `gh` (`just tracker`, where the repository has it, is a thin wrapper over `gh`), and every
-  close carries a comment or pull request with the evidence. An outside contributor does not label
+  open issues labelled `ready`. Use `labels.managed` in the [fleet label standard](https://github.com/rknightion/.github/blob/main/fleet/repo-settings-standard.json)
+  for names, colours and meanings. Keep one status on each open issue. Pick one area, or two when
+  the work genuinely crosses areas. When an agent claims work as `queued` or `in-progress`, add a
+  comment naming the run or session and the UTC time. Labels do not gate a merge.
+- Maintainers and the owner's agents create, label, comment on and close issues with `gh`
+  (`just tracker`, where the repository has it, is a thin wrapper over `gh`), and every close
+  carries a comment or pull request with the evidence. An outside contributor does not label
   or close issues.
 
 ### Skills
