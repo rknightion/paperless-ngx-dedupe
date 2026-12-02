@@ -6,7 +6,6 @@ pnpm-lock.yaml
 .pnpm-store
 .claude
 .superpowers
-.codacy
 .cache
 packages/core/coverage
 CHANGELOG.md
