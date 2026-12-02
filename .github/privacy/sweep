@@ -34,6 +34,16 @@ strings, one per line (# in column 1 starts a comment line). A finding is suppre
 text lies inside one occurrence of one allowed string on the same line, with ASCII letters compared
 case-insensitively and every other character exactly; two entries never combine to cover a finding.
 A line holding a control or separator character, or a # after leading whitespace, refuses (exit 2).
+--exempt FILE (default .github/privacy/exempt.txt in the repository, when present) switches named rule
+classes off for one vendored public file at an exact path. One entry per line:
+CLASS[,CLASS] PATH, with single spaces as shown (# in column 1 starts a comment line). The classes are
+email, address and public-pem (the pattern finding on a PEM header, only when the header names a
+CERTIFICATE or an X509 CRL). Every other rule still applies to the file, and a private key header is
+still reported. PATH is relative to the repository root and is compared exactly: no globs and no
+directories. Exemptions apply to branch and staged sweeps only, never to --files or to the finding on a
+file name. An entry in any other form, a carriage return anywhere but before a newline, or a path listed
+twice, refuses (exit 2).
+
 --no-repo-files ignores the repository's .github/privacy/ files; CI passes it with the base
 commit's copies so a pull request cannot loosen its own sweep.
 
@@ -84,6 +94,11 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_PATTERNS = HERE / "identifier-patterns.txt"
 REPO_PATTERNS = Path(".github/privacy/patterns.txt")
 REPO_ALLOW = Path(".github/privacy/allow.txt")
+REPO_EXEMPT = Path(".github/privacy/exempt.txt")
+EXEMPT_CLASSES = ("email", "address", "public-pem")
+# Headers of public material. Split so this file does not match the PEM pattern itself.
+PEM_BEGIN = "-----BEGI" + "N"
+PUBLIC_PEM = tuple(f"{PEM_BEGIN} {label}-----" for label in ("CERTIFICATE", "X509 CRL"))
 # Every finding line starts with this, so no path (a file named "::error::x") can begin a line and be
 # read as a GitHub workflow command.
 FINDING = "finding: "
@@ -274,6 +289,36 @@ def load_allow(path):
     return entries
 
 
+def load_exempt(path):
+    """Return {path: classes} from an exempt file; any line that is not exactly CLASS[,CLASS] PATH refuses.
+
+    An entry switches rules off, so nothing is guessed or skipped: see the module docstring.
+    """
+    try:
+        # Bytes, not read_text: universal newlines would turn a lone carriage return into a line break.
+        text = Path(path).read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as unreadable:
+        raise CannotSweep(f"the exempt file {path} cannot be read ({type(unreadable).__name__})") from None
+    entries = {}
+    for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        if "\r" in line:  # checked before comments: one visible line must not hide a second one
+            raise CannotSweep(f"line {number} of the exempt file {path} holds a carriage return that does not end it")
+        if not line.strip() or line.startswith("#"):
+            continue
+        listed, _, target = line.partition(" ")
+        classes = listed.split(",")
+        if (not line.isprintable() or line != line.strip() or target != target.strip()
+                or not set(classes) <= set(EXEMPT_CLASSES)
+                or any(part in ("", ".", "..") for part in target.split("/"))
+                or any(c in target for c in "*?[]\\")):
+            raise CannotSweep(f"line {number} of the exempt file {path} is not CLASS[,CLASS] PATH with the classes "
+                              f"{', '.join(EXEMPT_CLASSES)} and one exact file path")
+        if target in entries:
+            raise CannotSweep(f"line {number} of the exempt file {path} lists a path a second time")
+        entries[target] = frozenset(classes)
+    return entries
+
+
 # What may follow a host under .test, .invalid or .localhost for the host to end there. Anything else (a letter of any
 # script, an escaped or look-alike dot, another @) may be a longer, real host that the address rule cut short.
 _RESERVED_ENDS = re.compile(r"""\.?(?:$|[\s"'`<>()\]{}|,;:/!?*]|\\[nrt"'])""")
@@ -320,12 +365,18 @@ def findings(text, rules, allow=(), strict=False):
     return [(column, rule) for column, rule, _ in matches(text, rules, allow, strict)]
 
 
-def matches(text, rules, allow=(), strict=False):
+def matches(text, rules, allow=(), strict=False, exempt=frozenset()):
     """Return sorted (column, rule, matched text) for one line of text."""
     raw = [(m.start(), m.end(), name) for name, pattern in rules for m in pattern.finditer(text)]
     raw += [(m.start(), m.end(), "email") for m in EMAIL.finditer(text) if not email_allowed(m.group(0), text, m.end())]
     raw += [(m.start(), m.end(), "address") for m in QUAD.finditer(text)
             if address_reported(m.group(0), strict) and not versionish(text, m.start(), m.end())]
+    if exempt:
+        raw = [(start, end, name) for start, end, name in raw
+               if name not in exempt  # only email and address are rule names; a pattern rule never is
+               # a pattern that matched the PEM opening alone, on a header that names public material
+               and not ("public-pem" in exempt and name.startswith("pattern:") and end - start == len(PEM_BEGIN)
+                        and text.startswith(PUBLIC_PEM, start))]
     if allow and raw:
         # Fail closed: a finding is suppressed only when it lies inside one occurrence of one allowed
         # string. Spans are never merged, so entries that overlap or touch cannot jointly cover a finding.
@@ -570,7 +621,7 @@ def file_lines(paths):
 
 # Driver --------------------------------------------------------------------------------------------
 
-def run(lines, rules, allow, strict, names=()):
+def run(lines, rules, allow, strict, names=(), exempt=None):
     count, swept, files = 0, 0, set()
     for name in names:
         files.add(name)
@@ -583,7 +634,7 @@ def run(lines, rules, allow, strict, names=()):
         earlier = []  # (rule, matched text) reported from an earlier view of this line
         for text in views:
             this_view = []
-            for column, rule, matched in matches(text, rules, allow, strict):
+            for column, rule, matched in matches(text, rules, allow, strict, (exempt or {}).get(path, frozenset())):
                 key = (rule, matched.lower())
                 if key in earlier:
                     earlier.remove(key)  # the same finding seen again through another view
@@ -677,6 +728,7 @@ def main(argv=None):
     parser.add_argument("--head", default=None, help="the head commit for a branch sweep (default HEAD)")
     parser.add_argument("--patterns", action="append", default=[], metavar="FILE", help="an extra patterns file (repeatable)")
     parser.add_argument("--allow", metavar="FILE", help="literal strings that are never findings")
+    parser.add_argument("--exempt", metavar="FILE", help="rule classes switched off for exact file paths")
     parser.add_argument("--strict-addresses", action="store_true", help="also report RFC 1918, link-local and CGNAT addresses")
     parser.add_argument("--no-repo-files", action="store_true", help="ignore the repository's .github/privacy/ files")
     args = parser.parse_args(argv)
@@ -691,7 +743,10 @@ def main(argv=None):
         rules = load_patterns(DEFAULT_PATTERNS, required=True)
         pattern_files = [Path(p) for p in args.patterns]
         allow_file = Path(args.allow) if args.allow else None
+        exempt_file = Path(args.exempt) if args.exempt else None
         if top is not None and not args.no_repo_files:
+            if exempt_file is None and (top / REPO_EXEMPT).is_file():
+                exempt_file = top / REPO_EXEMPT
             if (top / REPO_PATTERNS).is_file():
                 pattern_files.insert(0, top / REPO_PATTERNS)
             if allow_file is None and (top / REPO_ALLOW).is_file():
@@ -702,9 +757,11 @@ def main(argv=None):
                 seen.add(extra.resolve())
                 rules += load_patterns(extra, required=False)
         allow = load_allow(allow_file) if allow_file else []
+        exempt = load_exempt(exempt_file) if exempt_file else {}
         names = []
         if args.files:
             lines = list(file_lines(args.files))
+            exempt = {}  # a --files path is whatever the caller typed, not a path from the repository root
         elif top is None:
             raise CannotSweep("not inside a git repository; use --files PATH")
         elif args.staged:
@@ -716,7 +773,7 @@ def main(argv=None):
             diff = [f"{commit(base)}...{head}"]
             lines = list(added_lines(diff))
             names = added_names(diff)
-        return run(lines, rules, allow, args.strict_addresses, names)
+        return run(lines, rules, allow, args.strict_addresses, names, exempt)
     except CannotSweep as reason:
         print(f"privacy sweep: cannot sweep: {printable(str(reason))}; nothing was swept", file=sys.stderr)
         return 2
