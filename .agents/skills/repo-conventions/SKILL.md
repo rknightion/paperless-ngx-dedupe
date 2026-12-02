@@ -1,6 +1,6 @@
 ---
 name: repo-conventions
-description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-clean, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before proving a check red, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
+description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-change, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before proving a check red, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
 license: MIT
 ---
 
@@ -52,7 +52,7 @@ Never use `git stash` (every worktree of the clone shares it) or `git checkout <
 Contributors propose a test removal in the pull request with the reasoning; a maintainer decides.
 Never weaken, skip or delete a test to get a pass.
 
-## refactor-clean
+## refactor-change
 
 - Published names are contracts with users nobody can list: package APIs, CLI flags, config keys,
   environment variables, Home Assistant entity and unique ids, metric and label names, chart values.

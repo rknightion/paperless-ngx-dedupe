@@ -71,7 +71,7 @@ with `repo-conventions`:
 - `diagnosing-bugs` before you change code to fix a bug or a failing test.
 - `write-tests` before you add or change tests.
 - `audit-tests` before you judge whether a test suite proves what it claims.
-- `refactor-clean` before a refactor, a rename or a dead code cleanup.
+- `refactor-change` before a refactor, a rename or a dead code cleanup.
 - `find-state-machines` when one lifecycle is spread across flags, callbacks or async work.
 - `write-docs` before you write or restructure documentation.
 - `audit-performance` before you change code for speed or memory, or diagnose a slow path.
