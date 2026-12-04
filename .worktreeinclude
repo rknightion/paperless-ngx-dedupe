@@ -1,0 +1,4 @@
+# Local ignored files copied privately into new Orca worktrees
+.env
+.env.local
+.claude/settings.local.json
