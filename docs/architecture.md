@@ -177,7 +177,7 @@ erDiagram
 
     documentContent {
         text id PK
-        text documentId FK_UK
+        text documentId FK, UK
         text fullText
         text normalizedText
         int wordCount
@@ -186,7 +186,7 @@ erDiagram
 
     documentSignature {
         text id PK
-        text documentId FK_UK
+        text documentId FK, UK
         blob minhashSignature
         text algorithmVersion
         int numPermutations
@@ -245,7 +245,7 @@ erDiagram
 
     aiProcessingResult {
         text id PK
-        text documentId FK_UK
+        text documentId FK, UK
         int paperlessId
         text provider
         text model
