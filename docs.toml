@@ -70,9 +70,6 @@ social_image_alt = "Paperless NGX Dedupe documentation social preview card"
 extra_css = [
     "stylesheets/project.css",
 ]
-extra_javascript = [
-    "javascripts/extra.js",
-]
 
 [[social]]
 icon = "fontawesome/brands/github"
