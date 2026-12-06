@@ -282,7 +282,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       runs-on: ubuntu-26.04
       check-actionlint: false
@@ -297,7 +297,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@bb517b707face85c62feee79104c88b64bf2bdc5 # v1.44.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
     with:
       enforce: true
 
