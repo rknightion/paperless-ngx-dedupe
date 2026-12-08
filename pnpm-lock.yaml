@@ -363,7 +363,7 @@ importers:
         version: link:../core
       '@pyroscope/nodejs':
         specifier: ^0.7.0
-        version: 0.7.1
+        version: 0.7.2
       better-sqlite3:
         specifier: ^13.0.0
         version: 13.2.0
@@ -491,8 +491,8 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@datadog/pprof@5.14.4':
-    resolution: {integrity: sha512-egEZDD9v98RBI8ijbHyaWQeY8rW0WEu004As5D7SUkdqSMORhrnh7ZdsM46PUzQgAc85IaEZoukWS9UhMvWn9w==}
+  '@datadog/pprof@5.21.0':
+    resolution: {integrity: sha512-7Gw5P0QFrgA9ncWjD1+lue1EQkvJOpmJpYGLJcZmn0PsNhcrcmh5/aIJcNeU59GNaN15lZotYJH1HxRFacACkA==}
     engines: {node: '>=16'}
 
   '@drizzle-team/brocli@0.10.2':
@@ -1670,8 +1670,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@pyroscope/nodejs@0.7.1':
-    resolution: {integrity: sha512-uD2XY/Yn8Y2RPft3ptba5jxEMhukkMUkqvj4borZek//eV7GMzQowaPS4bmsiCqOqoJ0/BLGVtIKYXB3iHsQBQ==}
+  '@pyroscope/nodejs@0.7.2':
+    resolution: {integrity: sha512-44GTbii7yLVufAsT4AcmS1kXloC3Oyx5PjH25kUGFAsIgKdiwXsp289WiTIldqvQSZ9hRT58YUR3x+ZGScugQg==}
     engines: {node: '>=22.23.4'}
     peerDependencies:
       express: ^4.0.0 || ^5.0.0
@@ -3124,6 +3124,10 @@ packages:
     resolution: {integrity: sha512-i5uvt8C3ikiWeNZSVZNWcfZPItFQOsYTUAOkcUPGd8DqDy1uOUikjt5dG+uRlwyvR108Fb9DOd4GvXfT0N2/uQ==}
     engines: {node: '>= 12'}
 
+  source-map@0.8.0:
+    resolution: {integrity: sha512-d8EqvL+k/SOXCreS/SUzg2ciyHqBBLcN/yuRjFsbvVhHTE2pgei7oAhmPM7kWFbkX6OSMQfUq4KbkF3au9lhYQ==}
+    engines: {node: '>= 12'}
+
   split2@4.2.0:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
     engines: {node: '>= 10.x'}
@@ -3457,11 +3461,11 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@datadog/pprof@5.14.4':
+  '@datadog/pprof@5.21.0':
     dependencies:
       node-gyp-build: 4.8.4
       pprof-format: 2.4.1
-      source-map: 0.7.6
+      source-map: 0.8.0
 
   '@drizzle-team/brocli@0.10.2': {}
 
@@ -4634,9 +4638,9 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@pyroscope/nodejs@0.7.1':
+  '@pyroscope/nodejs@0.7.2':
     dependencies:
-      '@datadog/pprof': 5.14.4
+      '@datadog/pprof': 5.21.0
       debug: 4.4.3
       p-limit: 7.3.3
       pprof-format: 2.4.1
@@ -5868,6 +5872,8 @@ snapshots:
   source-map@0.6.1: {}
 
   source-map@0.7.6: {}
+
+  source-map@0.8.0: {}
 
   split2@4.2.0: {}
 
