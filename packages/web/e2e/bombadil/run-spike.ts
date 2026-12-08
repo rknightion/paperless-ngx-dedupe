@@ -310,7 +310,7 @@ export function buildIsolatedWebEnv(
     PAPERLESS_API_TOKEN: 'test-token-e2e',
     PAPERLESS_READ_ONLY: 'false',
     DATABASE_URL: opts.dbPath,
-    LOG_LEVEL: 'warn',
+    LOG_LEVEL: 'info',
     AUTO_MIGRATE: 'true',
     APP_AUTH_MODE: 'none',
     AI_ENABLED: 'true',
@@ -328,6 +328,59 @@ export function buildIsolatedWebEnv(
   }
 
   return env;
+}
+
+export function isServer5xxLogLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { module?: unknown; status?: unknown };
+      if (
+        (parsed.module === undefined || parsed.module === 'http') &&
+        typeof parsed.status === 'number'
+      ) {
+        return parsed.status >= 500 && parsed.status < 600;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  return /\bHTTP\/\d\.\d"\s+5\d\d\b|\s5\d\d\s+\d+ms\b/.test(trimmed);
+}
+
+export function createServer5xxLineCounter(): {
+  pushChunk: (chunk: string | Buffer) => number;
+  flush: () => number;
+  count: () => number;
+} {
+  let remainder = '';
+  let total = 0;
+
+  return {
+    pushChunk(chunk: string | Buffer): number {
+      const text = remainder + (typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+      const lines = text.split('\n');
+      remainder = lines.pop() ?? '';
+      for (const line of lines) {
+        if (isServer5xxLogLine(line)) {
+          total += 1;
+        }
+      }
+      return total;
+    },
+    flush(): number {
+      if (remainder && isServer5xxLogLine(remainder)) {
+        total += 1;
+      }
+      remainder = '';
+      return total;
+    },
+    count(): number {
+      return total;
+    },
+  };
 }
 
 function actionKind(action: NonNullable<TraceRow['metadata']>['action']): string {
@@ -359,7 +412,7 @@ async function main(): Promise<void> {
   let openAiServer: http.Server | null = null;
   let paperlessProxyServer: http.Server | null = null;
   let webProc: ReturnType<typeof spawn> | null = null;
-  let server5xxLines = 0;
+  const server5xxCounter = createServer5xxLineCounter();
 
   try {
     await startMockPaperless();
@@ -381,12 +434,7 @@ async function main(): Promise<void> {
     });
 
     webProc.stdout?.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      for (const line of text.split('\n')) {
-        if (/HTTP\/\d\.\d"\s+5\d\d|\s5\d\d\s+\d+ms/.test(line)) {
-          server5xxLines += 1;
-        }
-      }
+      server5xxCounter.pushChunk(chunk);
     });
     webProc.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
@@ -504,6 +552,8 @@ async function main(): Promise<void> {
       }
     }
 
+    const server5xxResponses = server5xxCounter.flush();
+
     const summary = {
       timeLimit: opts.timeLimit,
       viewport: `${opts.width}x${opts.height}`,
@@ -517,7 +567,7 @@ async function main(): Promise<void> {
       routesVisited: routes,
       actionCounts: actions,
       maxHorizontalOverflowPx: maxOverflowPx,
-      server5xxResponses: server5xxLines,
+      server5xxResponses,
       violationStates,
       violationsByProperty,
       distinctViolationCount: distinctViolations.size,
