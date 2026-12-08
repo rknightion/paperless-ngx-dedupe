@@ -4,7 +4,7 @@ import {
   createServer5xxLineCounter,
   isServer5xxLogLine,
   MOCK_AI_EXTRACTION_RESPONSE,
-} from './run-spike.ts';
+} from '../e2e/bombadil/run-spike.ts';
 import { aiExtractionResponseSchema } from '@paperless-dedupe/core';
 
 describe('bombadil spike harness helpers', () => {

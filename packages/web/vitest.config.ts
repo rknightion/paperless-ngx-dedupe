@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [sveltekit({ alias: { $lib: 'src/lib' } })],
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'e2e/bombadil/*.test.ts'],
+    include: ['src/**/*.test.ts'],
     globals: false,
   },
 });
