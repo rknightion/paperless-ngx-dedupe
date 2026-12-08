@@ -144,7 +144,22 @@ function startPaperlessProxyStub(port: number, upstreamPort: number): Promise<ht
   });
 }
 
-function startMockOpenAiStub(port: number): Promise<http.Server> {
+export const MOCK_AI_EXTRACTION_RESPONSE = {
+  title: 'Mock Document Title',
+  correspondent: 'Alice Corp',
+  documentType: 'Invoice',
+  tags: ['finance'],
+  customFields: [],
+  confidence: {
+    title: 0.9,
+    correspondent: 0.9,
+    documentType: 0.9,
+    tags: 0.9,
+  },
+  evidence: 'Mocked local OpenAI stub response',
+};
+
+export function startMockOpenAiStub(port: number): Promise<http.Server> {
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       for await (const _chunk of req) {
@@ -164,19 +179,7 @@ function startMockOpenAiStub(port: number): Promise<http.Server> {
                 content: [
                   {
                     type: 'output_text',
-                    text: JSON.stringify({
-                      suggestedTitle: 'Mock Document Title',
-                      suggestedCorrespondent: 'Alice Corp',
-                      suggestedDocumentType: 'Invoice',
-                      suggestedTags: ['finance'],
-                      confidence: {
-                        title: 0.9,
-                        correspondent: 0.9,
-                        documentType: 0.9,
-                        tags: 0.9,
-                      },
-                      reasoning: 'Mocked local OpenAI stub response',
-                    }),
+                    text: JSON.stringify(MOCK_AI_EXTRACTION_RESPONSE),
                   },
                 ],
               },
@@ -184,6 +187,31 @@ function startMockOpenAiStub(port: number): Promise<http.Server> {
             usage: {
               input_tokens: 100,
               output_tokens: 50,
+              total_tokens: 150,
+            },
+          }),
+        );
+        return;
+      }
+      if (req.url?.includes('/chat/completions') && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl_mock_1',
+            object: 'chat.completion',
+            choices: [
+              {
+                index: 0,
+                finish_reason: 'stop',
+                message: {
+                  role: 'assistant',
+                  content: JSON.stringify(MOCK_AI_EXTRACTION_RESPONSE),
+                },
+              },
+            ],
+            usage: {
+              prompt_tokens: 100,
+              completion_tokens: 50,
               total_tokens: 150,
             },
           }),
