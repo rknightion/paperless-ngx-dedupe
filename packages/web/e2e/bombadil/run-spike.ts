@@ -4,6 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { startMockPaperless, stopMockPaperless } from '../fixtures/mock-paperless.ts';
 import { seedDatabase } from '../fixtures/seed-data.ts';
@@ -263,6 +264,44 @@ function runCommand(
   });
 }
 
+export function buildIsolatedWebEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  opts: {
+    webPort: number;
+    baseUrl: string;
+    paperlessProxyPort: number;
+    openAiPort: number;
+    dbPath: string;
+  },
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PORT: String(opts.webPort),
+    HOST: '127.0.0.1',
+    ORIGIN: opts.baseUrl,
+    PAPERLESS_URL: `http://127.0.0.1:${opts.paperlessProxyPort}`,
+    PAPERLESS_API_TOKEN: 'test-token-e2e',
+    PAPERLESS_READ_ONLY: 'false',
+    DATABASE_URL: opts.dbPath,
+    LOG_LEVEL: 'warn',
+    AUTO_MIGRATE: 'true',
+    APP_AUTH_MODE: 'none',
+    AI_ENABLED: 'true',
+    AI_OPENAI_API_KEY: 'test-key-local-stub',
+    AI_OPENAI_BASE_URL: `http://127.0.0.1:${opts.openAiPort}/v1`,
+    FARO_ENABLED: 'false',
+    PYROSCOPE_ENABLED: 'false',
+    PAPERLESS_METRICS_ENABLED: 'false',
+  };
+
+  for (const key of ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'NODE_ENV']) {
+    if (baseEnv[key] !== undefined) {
+      env[key] = baseEnv[key];
+    }
+  }
+
+  return env;
+}
+
 function actionKind(action: NonNullable<TraceRow['metadata']>['action']): string {
   if (action === null || action === undefined) return 'Initial';
   if (typeof action === 'string') return action;
@@ -303,19 +342,13 @@ async function main(): Promise<void> {
 
     webProc = spawn('node', [buildEntry], {
       cwd: webRoot,
-      env: {
-        ...process.env,
-        PORT: String(webPort),
-        HOST: '127.0.0.1',
-        ORIGIN: baseUrl,
-        PAPERLESS_URL: `http://127.0.0.1:${paperlessProxyPort}`,
-        PAPERLESS_API_TOKEN: 'test-token-e2e',
-        DATABASE_URL: dbPath,
-        LOG_LEVEL: 'warn',
-        AI_ENABLED: 'true',
-        AI_OPENAI_API_KEY: 'test-key-local-stub',
-        AI_OPENAI_BASE_URL: `http://127.0.0.1:${openAiPort}/v1`,
-      },
+      env: buildIsolatedWebEnv(process.env, {
+        webPort,
+        baseUrl,
+        paperlessProxyPort,
+        openAiPort,
+        dbPath,
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -489,4 +522,7 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : undefined;
+if (invokedPath === import.meta.url) {
+  void main();
+}
