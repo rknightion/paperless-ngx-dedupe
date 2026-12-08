@@ -404,6 +404,9 @@ importers:
         specifier: ^4.0.0
         version: 4.6.7
     devDependencies:
+      '@antithesishq/bombadil':
+        specifier: 0.8.1
+        version: 0.8.1
       '@axe-core/playwright':
         specifier: ^4.12.1
         version: 4.14.1(playwright-core@1.65.2)
@@ -457,6 +460,10 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
 packages:
+
+  '@antithesishq/bombadil@0.8.1':
+    resolution: {integrity: sha512-Te7Xa2VfQiZI93yY7trWh76xOzUQZRjOGRGxY38c2lHax0Z0blaf+PQO/0yAEUApv9rGSG0SJKv7rtRxsUVXQg==}
+    hasBin: true
 
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
@@ -3428,6 +3435,8 @@ packages:
     resolution: {integrity: sha512-oEGMDB6pOP2S6OwRR4PdVv610zrjnA3Bh+JnSG12fYJlBKjtNAoEb5fSUoCOOINlH96I2fU38/A2UpRKs67xYQ==}
 
 snapshots:
+
+  '@antithesishq/bombadil@0.8.1': {}
 
   '@axe-core/playwright@4.14.1(playwright-core@1.65.2)':
     dependencies:

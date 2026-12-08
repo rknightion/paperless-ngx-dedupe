@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
+    "test:bombadil": "node e2e/bombadil/run-spike.ts --time-limit 45s --min-steps 100 --stub-custom-fields",
     "test": "vitest run"
   },
   "dependencies": {
@@ -44,6 +45,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.1",
     "@axe-core/playwright": "^4.12.1",
     "@fontsource-variable/jetbrains-mono": "^5.2.8",
     "@fontsource/hanken-grotesk": "^5.3.0",
