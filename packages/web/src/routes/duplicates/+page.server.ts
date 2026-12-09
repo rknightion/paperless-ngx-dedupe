@@ -52,12 +52,15 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     };
   }
 
-  const pagination = paginationSchema.parse({
+  const paginationResult = paginationSchema.safeParse({
     limit: url.searchParams.get('limit') ?? undefined,
     offset: url.searchParams.get('offset') ?? undefined,
   });
+  if (!paginationResult.success) {
+    throw error(400, 'Invalid duplicate pagination parameters');
+  }
 
-  const filters = duplicateGroupFiltersSchema.parse({
+  const filtersResult = duplicateGroupFiltersSchema.safeParse({
     minConfidence: url.searchParams.get('minConfidence') ?? undefined,
     maxConfidence: url.searchParams.get('maxConfidence') ?? undefined,
     status: url.searchParams.get('status') ?? undefined,
@@ -65,8 +68,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     sortBy: url.searchParams.get('sortBy') ?? undefined,
     sortOrder: url.searchParams.get('sortOrder') ?? undefined,
   });
+  if (!filtersResult.success) {
+    throw error(400, 'Invalid duplicate filter parameters');
+  }
 
-  const result = getDuplicateGroups(locals.db, filters, pagination);
+  const result = getDuplicateGroups(locals.db, filtersResult.data, paginationResult.data);
   const stats = getDuplicateStats(locals.db);
 
   return {
@@ -80,7 +86,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     limit: result.limit,
     offset: result.offset,
     paginationMode: 'legacy' as const,
-    filters,
+    filters: filtersResult.data,
     paperlessUrl: locals.config.PAPERLESS_URL,
     deletedGroupCount: stats.deletedGroups,
   };
