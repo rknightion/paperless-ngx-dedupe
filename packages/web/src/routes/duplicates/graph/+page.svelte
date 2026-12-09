@@ -6,6 +6,10 @@
   import type { GraphNode, GraphEdge } from '@paperless-dedupe/core';
   import { chartPalette, readToken } from '$lib/theme/tokens';
   import { formatGraphTooltip } from '$lib/duplicates/graph-tooltip';
+  import {
+    formatConfidencePercentInput,
+    normalizeConfidencePercentInput,
+  } from '$lib/duplicates/confidence-filter';
 
   let { data } = $props();
 
@@ -150,8 +154,10 @@
   }
 
   function handleMinConfidence(e: Event) {
-    const value = (e.target as HTMLInputElement).value;
-    applyFilters({ minConfidence: value ? String(Number(value) / 100) : '' });
+    const input = e.target as HTMLInputElement;
+    const { paramValue, displayValue } = normalizeConfidencePercentInput(input.value);
+    input.value = displayValue;
+    applyFilters({ minConfidence: paramValue });
   }
 
   function handleMaxGroups(value: string) {
@@ -196,9 +202,7 @@
         min={0}
         max={100}
         placeholder="0"
-        value={page.url.searchParams.get('minConfidence')
-          ? Math.round(Number(page.url.searchParams.get('minConfidence')) * 100)
-          : ''}
+        value={formatConfidencePercentInput(page.url.searchParams.get('minConfidence'))}
         onchange={handleMinConfidence}
         class="w-28"
       />

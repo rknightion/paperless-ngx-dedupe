@@ -115,4 +115,23 @@ describe('duplicate inbox page cursor integration', () => {
       'below-filter',
     );
   });
+
+  it.each([
+    'minConfidence=80.81',
+    'status=pending&maxConfidence=-0.2',
+    'queue=pending&minConfidence=80.81',
+  ])('returns HTTP 400 instead of ZodError for out-of-range confidence (%s)', async (query) => {
+    const sqlite = new Database(':memory:');
+    const db = drizzle(sqlite);
+
+    await expect(
+      load({
+        url: new URL(`http://localhost/duplicates?${query}`),
+        locals: {
+          db,
+          config: { PAPERLESS_URL: 'http://paperless.internal' },
+        },
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+  });
 });
