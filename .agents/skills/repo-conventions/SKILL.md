@@ -21,6 +21,10 @@ differences. Rules in the repository's `AGENTS.md` still come first.
   dependency bumps are validated instead (parse, lint, render, build the docs, `--dry-run`); wiring
   with no branching is covered by the outer test that uses it; never retrofit tests onto code the
   change did not touch, mention the gap instead.
+- Never import or read production config or tuning tables to compute test bounds or expectations,
+  even in an extra default-wiring check (reading the table dynamically still couples the test to
+  production config): inject test-owned fixture tables through the parameter seam, and if default
+  wiring must be proved, use a far-from-bound input or monkeypatch a small test-owned table.
 - Fixtures are synthetic: no real host, address, account, device or person.
 - Tests write only to a temp directory or a scratch `HOME`, never touch real config, accounts,
   devices or credentials, and stop every process, container and port they start, on failure too.

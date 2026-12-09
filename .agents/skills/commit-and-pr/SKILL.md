@@ -115,7 +115,9 @@ The rest of this section is for maintainers:
   confirms each one exists at the head commit. Write commands and read-backs without backticks.
 - A pull request that closes nothing says `Task: none, <reason>` on a line of its own.
 - A pull request that changes `.github/workflows/` or `.github/actions/` carries no closing
-  keyword: write `Task: none, <reason>` and a plain `Refs #N`, and a maintainer closes the issue.
+  keyword anywhere in the body, including inside the `Task:` reason (never write "a maintainer
+  closes #N" in the body, because GitHub and the evidence check still parse it as a closing form):
+  write `Task: none, workflow change (maintainer handles closure after merge)` and a plain `Refs #N`.
 - After editing the body, re-run the acceptance evidence job if it did not re-run on its own.
 
 ## What never goes in commit or pull request text
