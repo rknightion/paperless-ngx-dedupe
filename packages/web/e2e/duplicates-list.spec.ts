@@ -784,4 +784,25 @@ test.describe('Duplicates List Page', () => {
     await expect(page.locator('#status-filter')).toHaveValue('pending');
     await expect(page.getByLabel('Review queue')).toHaveCount(0);
   });
+
+  test('clamps out-of-range confidence inputs before navigation without 400 error', async ({
+    page,
+  }) => {
+    await page.goto('/duplicates');
+
+    const minNavigation = page.waitForURL((url) => url.searchParams.get('minConfidence') === '1');
+    await page.locator('#min-confidence').fill('8081');
+    await page.locator('#min-confidence').blur();
+    await minNavigation;
+    await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeVisible();
+
+    const maxNavigation = page.waitForURL(
+      (url) =>
+        url.searchParams.get('maxConfidence') === '0' && !url.searchParams.has('minConfidence'),
+    );
+    await page.locator('#max-confidence').fill('-15');
+    await page.locator('#max-confidence').blur();
+    await maxNavigation;
+    await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeVisible();
+  });
 });

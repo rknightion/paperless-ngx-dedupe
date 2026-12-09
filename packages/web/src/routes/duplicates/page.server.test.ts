@@ -121,4 +121,29 @@ describe('duplicate inbox page load', () => {
       paginationMode: 'legacy',
     });
   });
+
+  it.each([
+    'queue=pending&minConfidence=99',
+    'queue=pending&maxConfidence=-0.5',
+    'queue=pending&minConfidence=0.8&maxConfidence=0.5',
+    'minConfidence=99',
+    'minConfidence=-0.1',
+    'maxConfidence=1.5',
+    'minConfidence=not-a-number',
+    'limit=999',
+    'offset=-1',
+  ])('rejects invalid query parameters with HTTP 400 (%s)', async (query) => {
+    await expect(
+      load({
+        url: new URL(`http://localhost/duplicates?${query}`),
+        locals: {
+          db: {},
+          config: { PAPERLESS_URL: 'http://paperless.internal' },
+        },
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.listDuplicateInbox).not.toHaveBeenCalled();
+    expect(mocks.getDuplicateGroups).not.toHaveBeenCalled();
+  });
 });
