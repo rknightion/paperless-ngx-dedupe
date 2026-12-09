@@ -52,6 +52,15 @@ Navigate to **Duplicates** in the sidebar. You will see a list of duplicate grou
 - Set the primary document (the one to keep)
 - Dismiss as a false positive, keep all copies, or delete duplicates
 
+The duplicate list accepts minimum and maximum confidence filters as percentages. Values outside
+`0` to `100` are clamped to that range. If a new minimum exceeds the maximum, or a new maximum
+is below the minimum, the other filter is cleared. The similarity graph also accepts a minimum
+confidence percentage and clamps it to the same range.
+
+In direct links to the list or graph, `minConfidence` and `maxConfidence` use values from `0` to
+`1`. An out-of-range or non-numeric confidence value returns HTTP 400. Check the link's query
+parameters and use values in that range; in the review inbox, the minimum must not exceed the maximum.
+
 ### 6. Batch Operations
 
 For large numbers of duplicates, use the **Bulk Operations Wizard** (button on the Duplicates page) to dismiss, ignore, or delete non-primary documents in batch.
