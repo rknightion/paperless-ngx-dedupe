@@ -54,8 +54,9 @@ FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96
 WORKDIR /app
 
 # libzstd1 is listed explicitly so apt upgrades it past the base image's 1.5.7+dfsg-1 (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1).
+# libc6 and libc-bin are listed explicitly so apt upgrades them past 2.41-12+deb13u5 (CVE-2026-136270, fixed in 2.41-12+deb13u6).
 # openssl, libssl3t64 and openssl-provider-legacy are listed explicitly so apt upgrades them past 3.5.9-1~deb13u1 (CVE-2026-107494 and CVE-2026-124709, fixed in 3.5.10-1~deb13u1).
-RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g libzstd1 libc6 libc-bin openssl libssl3t64 openssl-provider-legacy && rm -rf /var/lib/apt/lists/*
 
 # The production entrypoint runs Node directly. Keep package managers in the build stage.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
