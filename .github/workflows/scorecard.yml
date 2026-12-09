@@ -9,4 +9,4 @@ jobs:
     permissions:
       security-events: write
       id-token: write
-    uses: rknightion/.github/.github/workflows/scorecard.yml@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
+    uses: rknightion/.github/.github/workflows/scorecard.yml@0b65bcebb41b30f0588c9cea66b34fd0dfceebd6 # v1.47.1
