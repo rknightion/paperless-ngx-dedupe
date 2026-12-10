@@ -27,7 +27,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@2598123943ffb06a4cc8943d7d1cb1a9fa2bec0a # v1.48.1
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@4de9217bb119d9ea1d9df2e2eef4254fd1571a29 # v1.48.2
 
   # The check a ruleset requires. A skipped or cancelled dependency fails it.
   pr-metadata-success:
