@@ -8,4 +8,4 @@ jobs:
     permissions:
       contents: read # compares dependency changes in the pull request
       pull-requests: write # posts the dependency review summary
-    uses: rknightion/.github/.github/workflows/dependency-review.yml@4de9217bb119d9ea1d9df2e2eef4254fd1571a29 # v1.48.2
+    uses: rknightion/.github/.github/workflows/dependency-review.yml@f06dc2911dfd57732c804fd5716333e4bacd9331 # v1.48.3
