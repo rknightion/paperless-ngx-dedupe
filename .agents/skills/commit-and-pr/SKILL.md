@@ -113,11 +113,12 @@ The rest of this section is for maintainers:
   The AC text is copied exactly from the issue's `- [ ] ACn` line (write a pipe as `\|`). The class
   is `code`, `live` or `browser`. Put repository paths in backticks, and only paths: the check
   confirms each one exists at the head commit. Write commands and read-backs without backticks.
-- A pull request that closes nothing says `Task: none, <reason>` on a line of its own.
+- A pull request that closes nothing says `Refs #N` (when it advances an issue without closing it)
+  or `Task: none, <reason>` on a line of its own.
 - A pull request that changes `.github/workflows/` or `.github/actions/` carries no closing
-  keyword anywhere in the body, including inside the `Task:` reason (never write "a maintainer
+  keyword anywhere in the body, including inside a `Task:` reason (never write "a maintainer
   closes #N" in the body, because GitHub and the evidence check still parse it as a closing form):
-  write `Task: none, workflow change (maintainer handles closure after merge)` and a plain `Refs #N`.
+  write `Refs #N` or `Task: none, workflow change (maintainer handles closure after merge)`.
 - After editing the body, re-run the acceptance evidence job if it did not re-run on its own.
 
 ## What never goes in commit or pull request text

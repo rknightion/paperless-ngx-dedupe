@@ -7,7 +7,7 @@
     ".agents/skills/audit-tests/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/audit-tests/SKILL.md": "25cf914e1acfcf4b7c5199bc5e38dfe50400c6b7af987fd47142e21d070916b2",
     ".agents/skills/commit-and-pr/LICENSE": "96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd",
-    ".agents/skills/commit-and-pr/SKILL.md": "30a04157905643ba703e323ce13e801f320325b2e5777ebb3ee4665429f107cf",
+    ".agents/skills/commit-and-pr/SKILL.md": "731e1503d866938d79f7562dc43ed17bd98afb4e4e2b64af0b7a2944e33efc58",
     ".agents/skills/diagnosing-bugs/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
     ".agents/skills/diagnosing-bugs/SKILL.md": "8bd81480133b2fc498604ac45a4e99eaacec709c629aa2bda13b86601fc7b7c9",
     ".agents/skills/eli5/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
@@ -17,7 +17,7 @@
     ".agents/skills/github-actions-security-review/LICENSE": "96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd",
     ".agents/skills/github-actions-security-review/SKILL.md": "d51c4dc1c29d997b03805338d2e2aba4dc0a4bbb8e190150ee8c03a798a3a70e",
     ".agents/skills/pre-pr-review/LICENSE": "82b68f22c1e09282c25183b2dbf5d0a9366cd5a699bedeebff1a6a1fc2d8c6ba",
-    ".agents/skills/pre-pr-review/SKILL.md": "3830b25c0aeeab63d07aa9a828bdcf6d3b541d9b7253ecd8901309433a5ca7d4",
+    ".agents/skills/pre-pr-review/SKILL.md": "cd392fec52c1e3880a1a1b46b93b4cfc86a3f3319a83653e3e0887685b826d89",
     ".agents/skills/refactor-change/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/refactor-change/SKILL.md": "0246ba72b9cf200d7d08640c509d064a9e4f760c7a535b24e6d971ddb079b266",
     ".agents/skills/repo-conventions/LICENSE": "93fe4303403cdc2eb4d4aadd96be4208ef217537a454a220648afbb21fe89bc8",
@@ -31,11 +31,11 @@
     ".github/privacy/sweep": "d4959d1b52bb479d7008afbda1f95f2c494c7f128e91b52d67c04a1b27839341",
     ".github/pull_request_template.md": "a458cc1facb3ab840c57679080217cb8f23e6c291af3c76abe81c7553f96b529",
     ".grafana/Dockerfile": "d9563ecc6b24f0fcab2de8f96be1630c009ca173a8d540db7a7b76a4c6673244",
-    "AGENTS.md": "927f9c57cf27a83cf98c3bd67d82e3eb5a84b01ea62bc54eed992987d6d7a464",
-    "CONTRIBUTING.md": "cad335154f1e9710da3e9527ca5a96811bdd1a27888fe06a627ed30bd9bb0c21"
+    "AGENTS.md": "a0d196b6f7fd7e753421d27a4c570e30b419c9e3cd0f3f177b97fbc96f65bc0d",
+    "CONTRIBUTING.md": "72000feaf62e72c16ae1dc5bd847b0f5d090b12af9d3c86178b27e428715ca00"
   },
   "ref": "main",
   "schema": 1,
-  "sha": "9bd0c68ef7aa2d55bf9f3a2a701257d6412f28f2",
+  "sha": "f57b9ab40c37d89742208741a5bb2316e6ae979d",
   "source": "rknightion/.github"
 }

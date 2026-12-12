@@ -97,7 +97,7 @@ at the head; the table is not empty), so do not repeat that. Judge what it canno
 claims, and fits its class (`code` for test or gate output, `live` for a deployed environment read
 back, `browser` for a real browser run). An unproved or mismatched row is a blocker under items 5
 and 6. A pull request that changes `.github/workflows/` or `.github/actions/` and carries a closing
-keyword is a blocker: it must use `Task: none, <reason>` and `Refs #N`.
+keyword is a blocker: it must use `Refs #N` or `Task: none, <reason>`.
 
 End the report with exactly one line: `AC-EVIDENCE: PASS n/n` when every row is proved, or
 `AC-EVIDENCE: FAIL <rows>` when any is not, there is neither a line nor a table, or you could not read it. Never PASS
