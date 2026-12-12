@@ -18,4 +18,4 @@ jobs:
     permissions:
       contents: write      # enabling auto-merge writes the merge ref
       pull-requests: write # gh pr merge --auto operates on the PR
-    uses: rknightion/.github/.github/workflows/arm-automerge.yml@f06dc2911dfd57732c804fd5716333e4bacd9331 # v1.48.3
+    uses: rknightion/.github/.github/workflows/arm-automerge.yml@760958a49b02f7889874fa65b2a1230ebdf34eb7 # v1.49.0
