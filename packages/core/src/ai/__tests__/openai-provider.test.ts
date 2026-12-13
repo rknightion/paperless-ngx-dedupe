@@ -391,6 +391,7 @@ describe('Cloudflare AI Gateway route', () => {
     ['gpt-6-sol', 'none', 'default'],
     ['gpt-6.2-sol', 'low', 'default'],
     ['gpt-6.2-astra', 'low', 'default'],
+    ['gpt-6.3-astra', 'low', 'default'],
     ['gpt-5.4-mini', undefined, 'flex'],
   ])('requests only what %s accepts when reasoning is off', async (model, effort, tier) => {
     for (const options of [{}, { baseURL: gateway }]) {

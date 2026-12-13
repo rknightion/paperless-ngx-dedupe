@@ -104,6 +104,7 @@ suggestions to Paperless automatically.
 | `gpt-6.1-terra` | GPT-6.1 Terra |
 | `gpt-6.2-sol` | GPT-6.2 Sol |
 | `gpt-6.2-astra` | GPT-6.2 Astra |
+| `gpt-6.3-astra` | GPT-6.3 Astra |
 | `gpt-5.4` | GPT-5.4 |
 | `gpt-5.4-mini` | GPT-5.4 Mini |
 | `gpt-5.4-nano` | GPT-5.4 Nano |
