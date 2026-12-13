@@ -303,7 +303,7 @@
 <div class="space-y-4">
   <!-- Header -->
   <header class="border-border flex flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3">
-    <h1 class="text-ink text-xl font-semibold">AI processing</h1>
+    <h1 class="text-ink text-2xl font-bold tracking-tight">AI processing</h1>
     <span class="text-muted font-mono text-xs">{page.url.pathname}</span>
     <div class="relative ml-auto flex items-center gap-2">
       <Button onclick={handleProcessNew} loading={isProcessing} icon={PlayIcon}>

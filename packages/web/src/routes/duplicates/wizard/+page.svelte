@@ -439,7 +439,7 @@
     <nav aria-label="Breadcrumb" class="text-sm">
       <a href="/duplicates" class="text-accent hover:text-accent-hover underline">Duplicates</a>
     </nav>
-    <h1 class="text-ink text-xl font-semibold">Bulk Operations Wizard</h1>
+    <h1 class="text-ink text-2xl font-bold tracking-tight">Bulk Operations Wizard</h1>
   </div>
 
   <!-- Step Indicator -->

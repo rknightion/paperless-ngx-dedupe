@@ -122,7 +122,7 @@
 <div class="space-y-6">
   <header class="space-y-1">
     <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-ink text-xl font-semibold">Job History</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Job History</h1>
       <span class="text-muted font-mono text-xs">/jobs</span>
       <div class="ml-auto">
         <Button
@@ -185,9 +185,9 @@
 
   <!-- Job list: one status word per row, mono timestamps and durations -->
   {#if data.jobs.length > 0}
-    <div class="border-border bg-surface border">
+    <div class="border-border bg-surface rounded-lg border">
       <table class="w-full border-collapse text-left">
-        <thead class="bg-surface sticky top-0 z-10">
+        <thead class="bg-canvas-deep sticky top-0 z-10">
           <tr class="border-border-hover border-b">
             <th scope="col" class="label-micro px-3 py-1.5 font-medium first:pl-6">Job</th>
             <th

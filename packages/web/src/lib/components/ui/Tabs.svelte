@@ -4,7 +4,7 @@
     label: string;
     /** Rendered in mono tabular muted type beside the label. */
     count?: number;
-    /** Kept so existing call sites compile. v2 has no tinted count pills. */
+    /** Count tone remains optional for callers. */
     countTone?: 'neutral' | 'accent' | 'success' | 'warn' | 'ember';
     /** Renders an anchor instead of a button. */
     href?: string;
@@ -23,7 +23,7 @@
   // Underline tabs: 36px high, 2px accent underline when selected, ink when
   // selected and muted otherwise. No dark: variants, the tokens swap themselves.
   function tabClass(isActive: boolean): string {
-    return `inline-flex h-9 items-center border-b-2 px-3.5 text-base font-medium transition-colors ${
+    return `inline-flex h-9 items-center whitespace-nowrap border-b-2 px-2.5 sm:px-3.5 text-base font-medium transition-colors ${
       isActive ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
     }`;
   }
@@ -35,7 +35,7 @@
 </script>
 
 <nav
-  class="border-border flex border-b {className}"
+  class="border-border flex flex-wrap border-b {className}"
   role={isNavigation ? undefined : 'tablist'}
   aria-label={ariaLabel}
 >

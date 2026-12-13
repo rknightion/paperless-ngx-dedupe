@@ -15,27 +15,27 @@ import { theme } from './ThemeStore.svelte';
 /** Fallbacks match the light scope in app.css. Used during SSR, where there
  *  is no computed style to read. */
 const FALLBACKS: Record<string, string> = {
-  '--color-chart-1': 'oklch(0.44 0.095 233)',
+  '--color-chart-1': '#00645c',
   '--color-chart-2': 'oklch(0.48 0.115 281)',
   '--color-chart-3': 'oklch(0.52 0.105 329)',
   '--color-chart-4': 'oklch(0.56 0.115 17)',
   '--color-chart-5': 'oklch(0.57 0.1 65)',
-  '--color-chart-6': 'oklch(0.6 0.095 161)',
-  '--color-accent': '#1d6a8a',
-  '--color-success': '#2b7148',
-  '--color-warn': '#865d0f',
-  '--color-ember': '#a83a2e',
-  '--color-ink': 'oklch(0.24 0.012 227)',
-  '--color-ink-light': 'oklch(0.37 0.015 227)',
-  '--color-muted': 'oklch(0.5 0.018 227)',
-  '--color-soft': 'oklch(0.9 0.008 227)',
-  '--color-border': 'oklch(0.9 0.008 227)',
-  '--color-surface': 'oklch(0.982 0.004 227)',
-  '--color-surface-raised': 'oklch(1 0 0)',
-  '--color-canvas': 'oklch(0.962 0.007 227)',
-  '--color-canvas-deep': 'oklch(0.945 0.009 227)',
-  '--font-sans': "'Hanken Grotesk', system-ui, sans-serif",
-  '--font-mono': "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace",
+  '--color-chart-6': 'oklch(0.56 0.095 135)',
+  '--color-accent': '#00645c',
+  '--color-success': '#155d3a',
+  '--color-warn': '#7c4304',
+  '--color-ember': '#a02b21',
+  '--color-ink': '#102e2e',
+  '--color-ink-light': '#405860',
+  '--color-muted': '#405d5d',
+  '--color-soft': '#d0e2e2',
+  '--color-border': '#d0e2e2',
+  '--color-surface': '#ffffff',
+  '--color-surface-raised': '#ffffff',
+  '--color-canvas': '#ffffff',
+  '--color-canvas-deep': '#eef5f5',
+  '--font-sans': "'Space Grotesk', system-ui, sans-serif",
+  '--font-mono': "'Space Grotesk', ui-monospace, monospace",
 };
 
 /**
@@ -49,11 +49,7 @@ export function readToken(name: string): string {
   return value || (FALLBACKS[name] ?? '');
 }
 
-/**
- * The six-series chart ramp, in order (design system v2, derived from the
- * accent hue by rotation). Series 1 is petrol, the same family as the accent;
- * a chart is not an interactive control, so that is fine.
- */
+/** Keep the order consistent across document and duplicate charts. */
 export function chartPalette(): string[] {
   return [
     readToken('--color-chart-1'),
@@ -76,12 +72,12 @@ export function echartsTheme(): Record<string, unknown> {
   const border = readToken('--color-border');
   const mono = readToken('--font-mono');
 
-  // Axis labels and legends are muted mono 11px; grid and axis lines use the
+  // Axis labels and legends are muted 12px; grid and axis lines use the
   // hairline border token. The tooltip is a raised surface with a hairline.
   const axis = {
     axisLine: { lineStyle: { color: border } },
     axisTick: { lineStyle: { color: border } },
-    axisLabel: { color: muted, fontFamily: mono, fontSize: 11 },
+    axisLabel: { color: muted, fontFamily: mono, fontSize: 12 },
     splitLine: { lineStyle: { color: border } },
   };
 
@@ -90,13 +86,13 @@ export function echartsTheme(): Record<string, unknown> {
     backgroundColor: 'transparent',
     textStyle: { color: ink, fontFamily: mono },
     title: { textStyle: { color: readToken('--color-ink') } },
-    legend: { textStyle: { color: muted, fontFamily: mono, fontSize: 11 } },
+    legend: { textStyle: { color: muted, fontFamily: mono, fontSize: 12 } },
     tooltip: {
       backgroundColor: readToken('--color-surface-raised'),
       borderColor: border,
       borderWidth: 1,
       textStyle: { color: ink, fontFamily: mono },
-      extraCssText: 'border-radius: 6px;',
+      extraCssText: 'border-radius: 16px;',
     },
     categoryAxis: axis,
     valueAxis: axis,

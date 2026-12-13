@@ -17,26 +17,32 @@
   }
 </script>
 
-<section class="border-border bg-surface border" aria-label="Readiness">
+<section class="border-border bg-surface overflow-hidden rounded-lg border" aria-label="Readiness">
   <div class="border-border flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
     <div>
       <h2 class="text-ink text-lg font-semibold">Readiness</h2>
       <p class="text-muted mt-1 text-sm">The checks that matter before you work through results.</p>
     </div>
     {#if paperlessConnected}
-      <span class="status-word text-success">
+      <span class="status-word bg-success-light text-success rounded-sm px-2 py-1">
         ■ Paperless connected{readiness.paperless.apiVersion
           ? ` · API ${readiness.paperless.apiVersion}`
           : ''}
       </span>
     {:else}
-      <span class="status-word text-warn">◆ Paperless unavailable</span>
+      <span class="status-word bg-warn-light text-warn rounded-sm px-2 py-1">
+        ◆ Paperless unavailable
+      </span>
     {/if}
   </div>
 
   <ul class="bg-border grid gap-px sm:grid-cols-3">
     <li class="bg-surface min-w-0 px-4 py-3">
-      <span class="status-word {paperlessConnected ? 'text-success' : 'text-warn'}">
+      <span
+        class="status-word inline-block rounded-sm px-2 py-0.5 {paperlessConnected
+          ? 'bg-success-light text-success'
+          : 'bg-warn-light text-warn'}"
+      >
         {paperlessConnected ? '■ OK' : '◆ WARN'}
       </span>
       <p class="text-ink mt-1 text-base font-medium">Paperless</p>
@@ -45,14 +51,22 @@
       </p>
     </li>
     <li class="bg-surface min-w-0 px-4 py-3">
-      <span class="status-word {localReady ? 'text-success' : 'text-warn'}">
+      <span
+        class="status-word inline-block rounded-sm px-2 py-0.5 {localReady
+          ? 'bg-success-light text-success'
+          : 'bg-warn-light text-warn'}"
+      >
         {localReady ? '■ OK' : '◆ WARN'}
       </span>
       <p class="text-ink mt-1 text-base font-medium">Library sync</p>
       <p class="text-muted mt-0.5 text-sm">Last sync: {formatDate(readiness.lastSyncAt)}</p>
     </li>
     <li class="bg-surface min-w-0 px-4 py-3">
-      <span class="status-word {analysisReady ? 'text-success' : 'text-warn'}">
+      <span
+        class="status-word inline-block rounded-sm px-2 py-0.5 {analysisReady
+          ? 'bg-success-light text-success'
+          : 'bg-warn-light text-warn'}"
+      >
         {analysisReady ? '■ OK' : '◆ WARN'}
       </span>
       <p class="text-ink mt-1 text-base font-medium">Duplicate analysis</p>
@@ -66,7 +80,10 @@
 </section>
 
 {#if automation}
-  <section class="border-border bg-surface border" aria-label="Automation next runs">
+  <section
+    class="border-border bg-surface overflow-hidden rounded-lg border"
+    aria-label="Automation next runs"
+  >
     <h2 class="text-ink border-border border-b px-4 py-3 text-lg font-semibold">
       Automation next runs
     </h2>

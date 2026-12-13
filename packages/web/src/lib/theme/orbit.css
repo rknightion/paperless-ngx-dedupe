@@ -1,0 +1,123 @@
+/* Vendored from @m7kni/tokens. Use Tailwind's static theme for :root and
+   the application's existing .dark class for the dark selector. */
+@theme static {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --radius-status: 6px;
+  --radius-control: 8px;
+  --radius-group: 12px;
+  --radius-container: 16px;
+  --radius-overlay: 16px;
+  --radius-full: 9999px;
+  --row-table: 36px;
+  --row-quiet: 28px;
+  --row-narrow: 44px;
+  --font-family-sans: 'Space Grotesk', system-ui, sans-serif;
+  --font-family-mono: 'Space Grotesk', ui-monospace, monospace;
+  --font-size-2xs: 11px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 15px;
+  --font-size-xl: 18px;
+  --font-size-2xl: 24px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 200ms;
+  --tracking-label: 0.01em;
+  --ease-glide: cubic-bezier(0.22, 0.74, 0.3, 1);
+  --color-bg-canvas: #ffffff;
+  --color-bg-surface: #ffffff;
+  --color-bg-raised: #ffffff;
+  --color-bg-hover: #eef5f5;
+  --color-bg-selected: #d3f3ec;
+  --color-bg-track: #bbd5d4;
+  --color-bg-inverse: #003f40;
+  --color-bg-accent: #00645c;
+  --color-bg-accent-soft: #d3f3ec;
+  --color-bg-action: #ffbf47;
+  --color-bg-nav: #003f40;
+  --color-bg-nav-selected: #8cebd2;
+  --color-fg-default: #102e2e;
+  --color-fg-soft: #405860;
+  --color-fg-muted: #405d5d;
+  --color-fg-faint: #667f79; /** Decoration and disabled controls only. Use muted ink for placeholders. */
+  --color-fg-on-accent: #ffffff;
+  --color-fg-on-inverse: #ffffff;
+  --color-fg-on-action: #332100;
+  --color-fg-on-nav: #ffffff;
+  --color-fg-on-nav-selected: #003532;
+  --color-border-default: #d0e2e2;
+  --color-border-strong: #667f79;
+  --color-status-ok: #155d3a;
+  --color-status-ok-bg: #e2f6ec;
+  --color-status-warn: #7c4304;
+  --color-status-warn-bg: #fff0d6;
+  --color-status-fail: #a02b21;
+  --color-status-fail-bg: #ffebe7;
+  --color-status-running: #005d5b;
+  --color-status-running-bg: #d8f5ef;
+  --color-status-queued: #005d5b;
+  --color-status-queued-bg: #d8f5ef;
+  --color-status-retired: #405860;
+  --color-status-retired-bg: #edf3f4;
+  --color-status-info: #405860;
+  --color-status-info-bg: #edf3f4;
+  --color-diff-added: #e2f6ec; /** Use default ink and underline the addition. */
+  --color-diff-removed: #ffebe7; /** Use default ink and strike through the removal. */
+  --color-accent-hover: #004c50;
+}
+
+:root.dark {
+  --color-bg-canvas: #07191c;
+  --color-bg-surface: #10282b;
+  --color-bg-raised: #1b3439;
+  --color-bg-hover: #163335;
+  --color-bg-selected: #143d3d;
+  --color-bg-track: #335557;
+  --color-bg-inverse: #002e32;
+  --color-bg-accent: #65e6cb;
+  --color-bg-accent-soft: #143d3d;
+  --color-bg-action: #ffbf47;
+  --color-bg-nav: #002e32;
+  --color-bg-nav-selected: #8cebd2;
+  --color-fg-default: #f6fcf3;
+  --color-fg-soft: #d6efeb;
+  --color-fg-muted: #b4cdc8;
+  --color-fg-faint: #7b9993; /** Decoration and disabled controls only. Use muted ink for placeholders. */
+  --color-fg-on-accent: #07191c;
+  --color-fg-on-inverse: #ffffff;
+  --color-fg-on-action: #332100;
+  --color-fg-on-nav: #ffffff;
+  --color-fg-on-nav-selected: #003532;
+  --color-border-default: #25484b;
+  --color-border-strong: #7b9993;
+  --color-status-ok: #94e6b4;
+  --color-status-ok-bg: #103e32;
+  --color-status-warn: #ffcf8a;
+  --color-status-warn-bg: #462f16;
+  --color-status-fail: #ffad9f;
+  --color-status-fail-bg: #4f2526;
+  --color-status-running: #8cebd2;
+  --color-status-running-bg: #113d3c;
+  --color-status-queued: #8cebd2;
+  --color-status-queued-bg: #113d3c;
+  --color-status-retired: #b4cdc8;
+  --color-status-retired-bg: #1b3439;
+  --color-status-info: #b4cdc8;
+  --color-status-info-bg: #1b3439;
+  --color-diff-added: #103e32; /** Use default ink and underline the addition. */
+  --color-diff-removed: #4f2526; /** Use default ink and strike through the removal. */
+  --color-accent-hover: #8cebd2;
+}

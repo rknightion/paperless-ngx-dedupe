@@ -27,7 +27,7 @@
     Start with the highest-impact work, then use the links for detail.
   </p>
 
-  <div class="border-border bg-surface mt-3 border">
+  <div class="border-border bg-surface mt-3 rounded-lg border">
     {#if orderedActions.length > 0}
       <ol class="divide-border divide-y">
         <!-- One primary action for the region: the highest-priority row is primary. -->
@@ -38,7 +38,11 @@
             data-testid="next-action"
             data-action-id={action.id}
           >
-            <span class="status-word text-warn shrink-0 sm:w-14">◆ WARN</span>
+            <span
+              class="status-word bg-warn-light text-warn shrink-0 self-start rounded-sm px-2 py-1 sm:self-center"
+            >
+              ◆ WARN
+            </span>
             <div class="min-w-0 flex-1">
               <h3 class="text-ink text-base font-medium">{action.title}</h3>
               <p class="text-muted text-sm">{action.detail}</p>

@@ -56,11 +56,11 @@
   // text-on-accent rather than text-white: the dark scope brightens the accent
   // and ember, and white on either drops below AA there.
   const VARIANTS = {
-    primary: 'bg-accent text-on-accent hover:bg-accent-hover border border-transparent',
-    secondary: 'bg-surface text-ink border-border hover:bg-canvas-deep border',
+    primary: 'bg-action text-on-action hover:brightness-95 border border-transparent',
+    secondary: 'bg-surface text-ink border-border-hover hover:bg-canvas-deep border',
     ghost: 'text-ink hover:bg-canvas-deep border border-transparent',
     destructive: 'bg-ember text-on-accent border border-transparent hover:brightness-92',
-    outline: 'text-ink border-border hover:bg-canvas-deep border',
+    outline: 'text-ink border-border-hover hover:bg-canvas-deep border',
   } as const;
 
   // Disabled is its own treatment, not a faded variant: disabled text, a
@@ -68,9 +68,9 @@
   const DISABLED = 'bg-transparent text-disabled border-border border';
 
   const SIZES = {
-    sm: 'h-[26px] text-sm px-2 rounded-md gap-1.5',
-    md: 'h-7 text-sm px-3 rounded-md gap-1.5',
-    lg: 'h-8 text-sm px-4 rounded-md gap-2',
+    sm: 'h-7 text-sm px-2 rounded-md gap-1.5',
+    md: 'h-8 text-sm px-3 rounded-md gap-1.5',
+    lg: 'h-9 text-sm px-4 rounded-md gap-2',
   } as const;
 
   const ICON_SIZE = { sm: 13, md: 14, lg: 16 } as const;
@@ -80,7 +80,7 @@
   const classes = $derived(
     [
       fullWidth ? 'flex w-full' : 'inline-flex',
-      'items-center justify-center font-medium whitespace-nowrap transition-colors',
+      'items-center justify-center font-semibold whitespace-nowrap transition-colors',
       disabled ? DISABLED : VARIANTS[variant],
       SIZES[size],
       inactive ? 'cursor-not-allowed' : 'cursor-pointer',

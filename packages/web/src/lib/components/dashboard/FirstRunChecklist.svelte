@@ -75,7 +75,10 @@
 </script>
 
 {#if checklist.visible && !(dismissedHere && allDone)}
-  <section aria-label="First-run checklist" class="border-border bg-surface border">
+  <section
+    aria-label="First-run checklist"
+    class="border-border bg-surface overflow-hidden rounded-lg border"
+  >
     {#if allDone}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
         <span class="status-word text-success">■ OK</span>

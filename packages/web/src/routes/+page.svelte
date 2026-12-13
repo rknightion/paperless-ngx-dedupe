@@ -1,4 +1,5 @@
 <script lang="ts">
+  import constellation from '$lib/theme/constellation.svg';
   import { invalidateAll } from '$app/navigation';
   import { activity } from '$lib/activity/ActivityStore.svelte';
   import { requestJson } from '$lib/api/client';
@@ -127,14 +128,21 @@
 
 <!-- The shell's main region pads its content; the title row and the stat strip
      run edge to edge, so this cancels that padding and re-applies it below. -->
-<div class="-m-3 md:-m-6">
+<div class="space-y-4">
   <header
-    class="border-border bg-surface flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-3 py-2.5 md:px-6"
+    class="bg-sidebar text-sidebar-ink flex items-center justify-between gap-4 overflow-hidden rounded-xl px-5 py-4 md:px-7 md:py-0"
   >
-    <h1 class="text-ink text-xl font-semibold">Dashboard</h1>
-    <p class="text-muted text-sm">
-      Start with readiness, then move through the work that needs you.
-    </p>
+    <div>
+      <h1 class="text-3xl font-bold tracking-tight md:text-4xl">Dashboard</h1>
+      <p class="mt-1 text-base">Start with readiness, then move through the work that needs you.</p>
+    </div>
+    <img
+      src={constellation}
+      alt=""
+      width="164"
+      height="150"
+      class="hidden h-32 w-40 object-contain sm:block"
+    />
   </header>
 
   <StatStrip
@@ -145,7 +153,7 @@
     reclaimableBytes={data.duplicateStats.reclaimableBytes}
   />
 
-  <div class="flex flex-col gap-6 px-3 pt-5 pb-8 md:px-6">
+  <div class="flex flex-col gap-4 pb-6">
     <FirstRunChecklist checklist={data.firstRunChecklist} />
 
     <ReadinessStrip readiness={data.readiness} automation={data.automation} />
@@ -171,7 +179,7 @@
     <section aria-label="Current activity">
       <h2 class="text-ink text-lg font-semibold">Current activity</h2>
       <p class="text-muted mt-0.5 text-sm">Live updates continue if you navigate elsewhere.</p>
-      <div class="border-border bg-surface mt-3 border">
+      <div class="border-border bg-surface mt-3 rounded-lg border">
         {#if currentActivity.length > 0}
           <ul class="divide-border divide-y">
             {#each currentActivity as job (job.id)}

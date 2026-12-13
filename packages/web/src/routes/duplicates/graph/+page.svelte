@@ -181,7 +181,7 @@
   <!-- Page Header -->
   <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
     <div class="flex items-center gap-3">
-      <h1 class="text-ink text-xl font-semibold">Similarity Graph</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Similarity Graph</h1>
     </div>
     <Button variant="secondary" href="/duplicates">Back to List</Button>
   </div>
