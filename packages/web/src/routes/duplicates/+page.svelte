@@ -125,10 +125,10 @@
 <div class="space-y-4">
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
     <div class="flex items-baseline gap-3">
-      <h1 class="text-ink text-xl font-semibold">Duplicate Groups</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Duplicate Groups</h1>
       <span class="text-muted font-mono text-sm tabular-nums">{data.total}</span>
     </div>
-    <div class="grid grid-cols-2 gap-2 sm:flex">
+    <div class="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap">
       <Button
         variant="ghost"
         href="/api/v1/export/duplicates.csv?{page.url.searchParams.toString()}"
@@ -184,9 +184,11 @@
       ['Ambiguous groups', counts.ambiguous],
       ['Deleted groups', counts.deleted],
     ]}
-    <dl class="border-border bg-surface grid grid-cols-2 border-t border-l lg:grid-cols-4">
+    <dl
+      class="border-border bg-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border lg:grid-cols-4"
+    >
       {#each stats as [label, count] (label)}
-        <div class="border-border border-r border-b px-3 py-3 md:px-6">
+        <div class="bg-surface px-3 py-3 md:px-5">
           <dt class="label-micro">{label}</dt>
           <dd class="text-ink text-2xl font-semibold tabular-nums">{count.toLocaleString()}</dd>
         </div>

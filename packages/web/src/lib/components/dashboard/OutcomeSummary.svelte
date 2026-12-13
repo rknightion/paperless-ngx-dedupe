@@ -49,7 +49,7 @@
     <p class="text-muted mt-0.5 text-sm">A compact view of the work completed and still waiting.</p>
   </div>
 
-  <div class="border-border bg-border grid gap-px border sm:grid-cols-2">
+  <div class="border-border bg-border grid gap-px overflow-hidden rounded-lg border sm:grid-cols-2">
     <div class="bg-surface px-4 py-3">
       <p class="label-micro">Last sync outcome</p>
       <p class="text-ink mt-1 text-base">
@@ -73,7 +73,7 @@
   </div>
 
   {#if aiStats}
-    <div class="border-border bg-surface border">
+    <div class="border-border bg-surface overflow-hidden rounded-lg border">
       <div class="border-border flex items-center justify-between gap-3 border-b px-4 py-3">
         <h3 class="text-ink text-lg font-semibold">AI processing</h3>
         <a href="/ai-processing" class="text-accent hover:text-accent-hover text-sm font-medium">
@@ -116,7 +116,7 @@
   {/if}
 
   {#if jobs.length > 0}
-    <div class="border-border bg-surface border">
+    <div class="border-border bg-surface overflow-hidden rounded-lg border">
       <div class="border-border flex items-center justify-between gap-3 border-b px-4 py-3">
         <h3 class="text-ink text-lg font-semibold">Recent Jobs</h3>
         <a href="/jobs" class="text-accent hover:text-accent-hover text-sm font-medium">View all</a>

@@ -63,9 +63,9 @@
       aria-label={label ? undefined : ariaLabel}
       aria-invalid={error ? 'true' : undefined}
       aria-describedby={describedBy}
-      class="bg-surface-raised text-ink disabled:text-disabled h-7 w-full appearance-none rounded-md border pr-8 pl-2 text-base disabled:cursor-not-allowed disabled:bg-transparent {mono
+      class="bg-surface-raised text-ink disabled:text-disabled h-8 w-full appearance-none rounded-md border pr-8 pl-2 text-base disabled:cursor-not-allowed disabled:bg-transparent {mono
         ? 'font-mono tabular-nums'
-        : ''} {error ? 'border-ember' : 'border-border'}"
+        : ''} {error ? 'border-ember' : 'border-border-hover'}"
     >
       {#each options as option (option.value)}
         <option value={option.value} disabled={option.disabled}>{option.label}</option>

@@ -46,7 +46,7 @@
 
   <div class="grid gap-5 lg:grid-cols-2">
     {#if topCorrespondents.length > 0}
-      <div class="border-border bg-surface border p-4">
+      <div class="border-border bg-surface rounded-lg border p-4">
         <div class="mb-3 flex items-center justify-between gap-3">
           <h3 class="text-ink text-lg font-semibold">Top duplicated correspondents</h3>
           <a href="/duplicates" class="text-accent hover:text-accent-hover text-sm">View groups</a>
@@ -77,7 +77,7 @@
     {/if}
 
     {#if hasConfidenceData}
-      <div class="border-border bg-surface min-w-0 border p-4">
+      <div class="border-border bg-surface min-w-0 rounded-lg border p-4">
         <div class="mb-1 flex items-center justify-between gap-3">
           <h3 class="text-ink text-lg font-semibold">Confidence distribution</h3>
           <a href="/duplicates" class="text-accent hover:text-accent-hover text-sm">View groups</a>

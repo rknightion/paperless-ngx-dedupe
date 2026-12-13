@@ -443,7 +443,7 @@
 <div class="space-y-6">
   <header class="space-y-1">
     <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-ink text-xl font-semibold">Settings</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Settings</h1>
       <span class="text-muted font-mono text-xs">/settings</span>
     </div>
     <p class="text-muted text-sm">
@@ -452,7 +452,11 @@
   </header>
 
   {#if !data.accessProtectionEnabled}
-    <aside role="note" aria-label="Access protection" class="border-border bg-surface border p-4">
+    <aside
+      role="note"
+      aria-label="Access protection"
+      class="border-border bg-surface rounded-lg border p-4"
+    >
       <h2 class="text-ink text-sm font-semibold">Not protected</h2>
       <p class="text-muted mt-1 text-sm">
         Application access protection is off. Anyone who can reach this app can view and change

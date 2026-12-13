@@ -156,8 +156,8 @@
   {@render sectionLabel('Overview')}
 
   <!-- Stat strip: divided cells, mono label, 24px figure, mono note. -->
-  <div class="border-border bg-surface flex flex-wrap border-t border-l">
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+  <div class="border-border bg-border flex flex-wrap gap-px overflow-hidden rounded-xl border">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Total Documents</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.totalDocuments.toLocaleString()}
@@ -166,7 +166,7 @@
         Avg Word Count: {data.stats.averageWordCount.toLocaleString()}
       </p>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">OCR Coverage</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.ocrCoverage.percentage}%
@@ -179,7 +179,7 @@
         />
       </div>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Processing</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.processingStatus.completed} / {data.stats.totalDocuments}
@@ -188,7 +188,7 @@
         {data.stats.processingStatus.pending} pending
       </p>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Duplicate Involvement</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.duplicateInvolvement.percentage}%
@@ -206,14 +206,14 @@
         <h2 class="text-ink text-lg font-semibold">Deduplication activity</h2>
         <p class="text-muted mt-1 text-sm">Cumulative totals across all deduplication sessions.</p>
       </div>
-      <div class="border-border bg-surface flex flex-wrap border-t border-l">
-        <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+      <div class="border-border bg-border flex flex-wrap gap-px overflow-hidden rounded-xl border">
+        <div class="bg-surface min-w-44 flex-1 px-5 py-3">
           <p class="label-micro">Groups Actioned</p>
           <p class="text-ink text-2xl font-semibold tabular-nums">
             {data.stats.usageStats.cumulativeGroupsActioned.toLocaleString()}
           </p>
         </div>
-        <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+        <div class="bg-surface min-w-44 flex-1 px-5 py-3">
           <p class="label-micro">Documents Deleted</p>
           <p class="text-ink text-2xl font-semibold tabular-nums">
             {data.stats.usageStats.cumulativeDocumentsDeleted.toLocaleString()}

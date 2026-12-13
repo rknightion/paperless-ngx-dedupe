@@ -15,13 +15,15 @@
     reclaimableBytes,
   }: Props = $props();
 
-  const cell = 'bg-surface px-3 py-3 md:px-6';
-  const linkCell = `${cell} text-ink hover:bg-canvas-deep block`;
+  const cell = 'bg-surface px-3 py-3 md:px-5';
+  const linkCell = `${cell} text-accent hover:bg-canvas-deep block`;
 </script>
 
 <!-- Divided cells, four at most. The 1px gap over a border-coloured ground is
      the rule between cells, so it holds when the strip folds to two columns. -->
-<div class="bg-border border-border grid grid-cols-2 gap-px border-b md:grid-cols-4">
+<div
+  class="bg-border border-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border md:grid-cols-4"
+>
   <a href="/documents" class={linkCell}>
     <span class="label-micro block">Total Documents</span>
     <span class="block text-2xl font-semibold tabular-nums">{totalDocuments.toLocaleString()}</span>
