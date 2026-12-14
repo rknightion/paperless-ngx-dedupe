@@ -67,8 +67,8 @@ paperless-ngx-dedupe/
 ```mermaid
 graph TD
     Web["packages/web<br/>SvelteKit App"] --> Core["packages/core<br/>Business Logic"]
-    style Core fill:#e8eaf6,stroke:#3f51b5
-    style Web fill:#e8f5e9,stroke:#4caf50
+    style Core fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style Web fill:#e8f5e9,stroke:#4caf50,color:#102e2e
 ```
 
 - **core**: No framework dependencies. All business logic lives here.

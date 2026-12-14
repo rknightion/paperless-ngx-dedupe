@@ -24,8 +24,8 @@ graph TD
     Browser -->|"HTTP"| Web
     Core -->|"REST API"| Paperless
 
-    style Core fill:#e8eaf6,stroke:#3f51b5
-    style Web fill:#e8f5e9,stroke:#4caf50
+    style Core fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style Web fill:#e8f5e9,stroke:#4caf50,color:#102e2e
 ```
 
 ### packages/core
@@ -144,8 +144,8 @@ flowchart LR
     Primary --> Batch["Batch Delete<br/><small>remove non-primary</small>"]
     Batch --> Paperless["Paperless-NGX<br/><small>documents deleted</small>"]
 
-    style Batch fill:#ffcdd2,stroke:#f44336
-    style Paperless fill:#ffcdd2,stroke:#f44336
+    style Batch fill:#ffcdd2,stroke:#f44336,color:#102e2e
+    style Paperless fill:#ffcdd2,stroke:#f44336,color:#102e2e
 ```
 
 ## Database Schema
