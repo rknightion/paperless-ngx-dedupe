@@ -181,6 +181,20 @@ test.describe('Settings Page', () => {
     await expect(page.getByText('Pending Groups')).toBeVisible();
   });
 
+  test('keeps configuration import controls in view on a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'System & backup' }).click();
+    await page
+      .getByRole('heading', { name: 'Import Configuration' })
+      .evaluate((heading) => heading.scrollIntoView({ block: 'center' }));
+
+    await expect(page.getByLabel('Configuration backup file')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  });
+
   test('downloads an accessible redacted diagnostics bundle without environment secrets', async ({
     page,
   }) => {
