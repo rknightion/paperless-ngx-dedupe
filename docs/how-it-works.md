@@ -22,12 +22,12 @@ flowchart LR
     C --> D[LSH]
     D --> E[Score]
     E --> F[Cluster]
-    style A fill:#e8eaf6,stroke:#3f51b5
-    style B fill:#e8eaf6,stroke:#3f51b5
-    style C fill:#e8eaf6,stroke:#3f51b5
-    style D fill:#e8eaf6,stroke:#3f51b5
-    style E fill:#e8eaf6,stroke:#3f51b5
-    style F fill:#e8eaf6,stroke:#3f51b5
+    style A fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style B fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style C fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style D fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style E fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style F fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
 ```
 
 ## Step 1: Document Sync

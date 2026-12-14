@@ -122,15 +122,15 @@ flowchart LR
     G -->|Yes| H[Rate Delay]
     H --> C
     G -->|No| I[Complete]
-    style A fill:#e8eaf6,stroke:#3f51b5
-    style B fill:#e8eaf6,stroke:#3f51b5
-    style C fill:#e8eaf6,stroke:#3f51b5
-    style D fill:#e8eaf6,stroke:#3f51b5
-    style E fill:#e8eaf6,stroke:#3f51b5
-    style F fill:#e8eaf6,stroke:#3f51b5
-    style G fill:#e8eaf6,stroke:#3f51b5
-    style H fill:#e8eaf6,stroke:#3f51b5
-    style I fill:#e8eaf6,stroke:#3f51b5
+    style A fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style B fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style C fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style D fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style E fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style F fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style G fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style H fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style I fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
 ```
 
 Processing runs as a background job with real-time progress via SSE:
