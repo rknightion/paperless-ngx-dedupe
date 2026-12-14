@@ -1506,7 +1506,7 @@
           <p class="text-muted mt-1 text-xs">
             Restore settings from a previously exported backup file.
           </p>
-          <div class="mt-2 flex items-center gap-3">
+          <div class="mt-2 flex flex-wrap items-center gap-3">
             <!-- Native file input: no file-upload primitive exists in the component set. -->
             <input
               aria-label="Configuration backup file"
@@ -1517,7 +1517,7 @@
                 importFile = target.files?.[0] ?? null;
                 importStatus = null;
               }}
-              class="text-ink file:border-border-hover file:text-ink file:hover:bg-canvas-deep text-sm file:mr-3 file:rounded-sm file:border file:bg-transparent file:px-3 file:py-1 file:text-sm file:font-medium"
+              class="text-ink file:border-border-hover file:text-ink file:hover:bg-canvas-deep max-w-full min-w-0 text-sm file:mr-3 file:rounded-sm file:border file:bg-transparent file:px-3 file:py-1 file:text-sm file:font-medium"
             />
             <Button onclick={handleImport} disabled={!importFile || isImporting}>
               {isImporting ? 'Importing...' : 'Import'}
