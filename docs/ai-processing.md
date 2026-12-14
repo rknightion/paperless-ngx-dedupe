@@ -312,8 +312,8 @@ Key details:
 - Structured output via `zodTextFormat`
 - Handles refusal detection and incomplete response detection
 - Reports cached token counts when available
-- When `flexProcessing` is enabled and calls reach OpenAI directly or through a Cloudflare AI Gateway route, models that offer Flex use that tier for ~50% lower costs (with relaxed latency SLA). OpenAI is retiring Flex, and GPT-6.2 models run on the standard tier
-- A reasoning effort of `none` becomes `low` on models that reject it, such as GPT-6.2 Sol and Astra
+- When `flexProcessing` is enabled and calls reach OpenAI directly or through a Cloudflare AI Gateway route, models that offer Flex use that tier for ~50% lower costs (with relaxed latency SLA). OpenAI is retiring Flex, and GPT-6.2 and GPT-6.3 models run on the standard tier
+- For requests to OpenAI directly or through a Cloudflare AI Gateway OpenAI route, a reasoning effort of `none` becomes `low` on models that reject it, such as GPT-6.2 Sol, GPT-6.2 Astra and GPT-6.3 Astra
 
 ## Prompt Customization
 
