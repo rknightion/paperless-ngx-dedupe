@@ -120,8 +120,6 @@ file such as `ROADMAP.md` beside them.
 - A pull request body says how it relates to an issue, on a line of its own: `Closes #N` with the
   `Acceptance evidence` table from `.github/pull_request_template.md` (one row for each acceptance
   criterion of that issue), `Refs #N` when it only relates to one, or `Task: none, <reason>`.
-- A pull request that changes `.github/workflows/` or `.github/actions/` carries no closing keyword:
-  write `Task: none, <reason>`, with `Refs #N` beside it if you like.
 - Contributors never need the project board or the tracker tooling; a maintainer handles both.
 - Issues and pull requests are public, so they carry no real identifiers: no email addresses,
   handles, tenant or account ids, host or device names, addresses, or document contents from a real
