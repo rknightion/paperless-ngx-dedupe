@@ -11,7 +11,7 @@ Source: https://github.com/mattpocock/skills/tree/main/skills/engineering/diagno
 Changes from the source: the glossary and ADR pointers are replaced by the repository's `AGENTS.md`
 and docs; the redaction rule covers personal data and real identifiers as well as secrets; added
 where the loop may run; the human-in-the-loop script template is replaced by asking for one named
-step; the red-first restore procedure lives in `repo-conventions`.
+step; the regression proof procedure lives in `repo-conventions`.
 
 Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
 
@@ -122,16 +122,13 @@ profiler, a timing harness, a query plan), then bisect. Measure first, fix secon
 
 ## Phase 5: Fix and regression test
 
-Write the regression test before the fix, but only at a correct seam: one where the test exercises
-the real bug pattern as it occurs at the call site. A seam that is too shallow (a unit test that
-cannot reproduce the chain that triggered the bug) gives false confidence. If no correct seam exists,
-that is a finding: report it in the pull request or to the person who asked.
+Use the smallest reproducer that exercises the bug as the caller encounters it. A unit test
+that cannot trigger the original failure gives false confidence. If you cannot reproduce it
+safely, report the missing evidence.
 
-With a correct seam: turn the minimal repro into a failing test, watch it fail for the right reason,
-apply the fix, watch it pass, then re-run the Phase 1 loop against the original scenario. `write-tests`
-covers what the test should assert.
-
-To show the test fails without the fix, use the red-first restore in `repo-conventions`.
+Show the test failing on the base for the expected reason and passing on the fix. You can replay
+a later test on the base as described in `repo-conventions`. Recheck the original scenario if the
+test covered only part of it.
 
 ## Phase 6: Clean up
 
