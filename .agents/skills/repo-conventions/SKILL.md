@@ -1,6 +1,6 @@
 ---
 name: repo-conventions
-description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-change, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before proving a check red, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
+description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-change, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before selecting proof, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
 license: MIT
 ---
 
@@ -30,26 +30,28 @@ differences. Rules in the repository's `AGENTS.md` still come first.
   devices or credentials, and stop every process, container and port they start, on failure too.
 - A fork pull request's CI has no secrets. A test that needs one skips with a stated reason and is
   never the only proof of the behaviour.
-- `just test` runs the suite and `just check` is the full gate. Run `just check` once on the final
-  tree.
-- Record the proof that closes an issue in the pull request's `Evidence:` line: the command and
-  its result (format in `commit-and-pr`).
+- Prefer a small black-box test through the actual entry point. Extend an existing fixture or
+  table with the case that would catch the fault. Use unit tests for difficult internal logic.
+  Check the outcome against the requirement, independently of the implementation.
+- Iterate on the fastest check that catches the problem. Leave a slow suite to the final required
+  gate. Keep it if it supplies unique coverage. Run a local gate when the repository requires it
+  or there is no hosted CI. Inspect the exact commit's result before claiming success.
+- Summarise the command, observed behaviour and any gap in the pull request. Link the CI run.
+  Keep scratch output outside the repository and clean up your temporary files after use.
 
-### Red-first restore
+### Which evidence to collect
 
-Every new or changed check is seen failing for the right reason before it passes:
+These rules take precedence over the ordering and full-suite instructions in `write-tests`.
 
-1. Copy the changed production files aside with their modes (`cp -p`, never the test).
-2. `git restore --source=<base> --worktree -- <production paths>`, and move any new untracked
-   production file out of the tree (restore cannot remove a file the base never had).
-3. Run the check and see it fail for the expected reason. If the red numbers equal the green
-   numbers, the pathspec reverted nothing: fix it and rerun.
-4. Copy every file back with `cp -p`, delete again any file the change deletes (the restore
-   brought it back), run again and see it pass.
-5. Confirm `git status` and `git diff --cached` match what they were before.
-
-Never use `git stash` (every worktree of the clone shares it) or `git checkout <base> -- <paths>`
-(it rewrites the index).
+- **Bug or regression.** Show the same check failing on the base for the expected reason and
+  passing on the fix. A test written later can run against an isolated base checkout or a
+  focused CI job. Verify the base revision and keep the new test in both runs. Never revert
+  another person's edits or stash a shared working tree to do this.
+- **Deliberate change.** Compare old and new results against the intended contract, or show that
+  the check rejects a known wrong result. Keep any stricter project or protected-path rules.
+- **New feature.** Exercise a representative user flow and a relevant edge case. No failing
+  first commit is required for a new target.
+- **Refactor.** Compare observable results for the same inputs through the public entry point.
 
 ## audit-tests
 
@@ -64,7 +66,7 @@ Never weaken, skip or delete a test to get a pass.
   pull request, whatever a skill says about hypothetical callers.
 - Never hand-refactor generated, vendored or release-owned files. Change the source and regenerate
   with the recipe `AGENTS.md` names. Release tooling owns the changelog and version files.
-- Prove a refactor with `just check`, and use the `refactor:` commit type.
+- Use the `refactor:` commit type for a behaviour-preserving change.
 
 ## write-docs
 
