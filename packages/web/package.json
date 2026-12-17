@@ -45,7 +45,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@antithesishq/bombadil": "0.8.1",
+    "@antithesishq/bombadil": "0.9.0",
     "@axe-core/playwright": "^4.12.1",
     "@grafana/faro-rollup-plugin": "^0.13.0",
     "@playwright/test": "^1.61.1",
