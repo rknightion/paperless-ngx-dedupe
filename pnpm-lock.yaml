@@ -405,8 +405,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@antithesishq/bombadil':
-        specifier: 0.8.1
-        version: 0.8.1
+        specifier: 0.9.0
+        version: 0.9.0
       '@axe-core/playwright':
         specifier: ^4.12.1
         version: 4.14.1(playwright-core@1.66.0)
@@ -455,8 +455,8 @@ importers:
 
 packages:
 
-  '@antithesishq/bombadil@0.8.1':
-    resolution: {integrity: sha512-Te7Xa2VfQiZI93yY7trWh76xOzUQZRjOGRGxY38c2lHax0Z0blaf+PQO/0yAEUApv9rGSG0SJKv7rtRxsUVXQg==}
+  '@antithesishq/bombadil@0.9.0':
+    resolution: {integrity: sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w==}
     hasBin: true
 
   '@axe-core/playwright@4.14.1':
@@ -3336,7 +3336,7 @@ packages:
 
 snapshots:
 
-  '@antithesishq/bombadil@0.8.1': {}
+  '@antithesishq/bombadil@0.9.0': {}
 
   '@axe-core/playwright@4.14.1(playwright-core@1.66.0)':
     dependencies:
