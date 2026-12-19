@@ -7,7 +7,7 @@ on:
     branches: [main]
     # The acceptance-evidence check reads the pull request body, so it runs in pr-metadata.yml;
     # a body edit does not re-run this workflow.
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
   workflow_call:
 
 permissions:
