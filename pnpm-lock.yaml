@@ -190,7 +190,7 @@ importers:
     dependencies:
       openai:
         specifier: ^7.0.0
-        version: 7.79.0(undici@8.14.1)(zod@4.6.7)
+        version: 7.80.0(undici@8.14.1)(zod@4.6.7)
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -290,7 +290,7 @@ importers:
         version: 6.0.2
       openai:
         specifier: ^6.0.0 || ^7.0.0
-        version: 7.79.0(undici@8.14.1)(zod@4.6.7)
+        version: 7.80.0(undici@8.14.1)(zod@4.6.7)
       pino:
         specifier: ^10.0.0
         version: 10.4.0
@@ -390,7 +390,7 @@ importers:
         version: 6.0.2
       openai:
         specifier: ^7.0.0
-        version: 7.79.0(undici@8.14.1)(zod@4.6.7)
+        version: 7.80.0(undici@8.14.1)(zod@4.6.7)
       phosphor-svelte:
         specifier: ^3.1.1
         version: 3.1.1(svelte@5.62.0(@typescript-eslint/types@8.76.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -2736,8 +2736,8 @@ packages:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
 
-  openai@7.79.0:
-    resolution: {integrity: sha512-7xnV6rv/rJjkCcC2KfMWVWAbsDP3n0nWm3z7AtJuigaCYBevxvTtQt5l/G+PC18hbG5fUVl3G/tHActX2SFpFA==}
+  openai@7.80.0:
+    resolution: {integrity: sha512-rC8hHxlGzmoMkXXA9W+2yGTvUev4tc4BxdFJA5y7Lv0PSP3r/4Smdok/acY2qD9W4kGMjteNaQzBIDHxLBkuUg==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
@@ -5474,7 +5474,7 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  openai@7.79.0(undici@8.14.1)(zod@4.6.7):
+  openai@7.80.0(undici@8.14.1)(zod@4.6.7):
     optionalDependencies:
       undici: 8.14.1
       zod: 4.6.7
