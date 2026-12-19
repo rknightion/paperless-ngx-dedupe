@@ -253,6 +253,7 @@ jobs:
 
   source-maps:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: faro-sourcemaps
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
