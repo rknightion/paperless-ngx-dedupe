@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.2](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.4.1...v1.4.2) (2026-12-19)
+
+
+### Miscellaneous
+
+* **deps:** update dependency svelte to v5.62.0 ([#1259](https://github.com/rknightion/paperless-ngx-dedupe/issues/1259)) ([d178567](https://github.com/rknightion/paperless-ngx-dedupe/commit/d178567d9d660cf65bfa3902ca3381647d31f96a))
+* **deps:** update golang:1.27.5-trixie docker digest to 261318a ([#1255](https://github.com/rknightion/paperless-ngx-dedupe/issues/1255)) ([c861c5b](https://github.com/rknightion/paperless-ngx-dedupe/commit/c861c5b5cc62d32fef681b1a3299ea7b2eb6195d))
+* **deps:** update golang:1.27.5-trixie docker digest to 7431b4b ([#1258](https://github.com/rknightion/paperless-ngx-dedupe/issues/1258)) ([3f1acef](https://github.com/rknightion/paperless-ngx-dedupe/commit/3f1acefc5a9d83bbf601f28d4208a71a8aaf5d77))
+* **deps:** update golang:1.27.5-trixie docker digest to 9e90ede ([#1262](https://github.com/rknightion/paperless-ngx-dedupe/issues/1262)) ([cfccbab](https://github.com/rknightion/paperless-ngx-dedupe/commit/cfccbab48fec983669cbbfeba2d875e88e34a336))
+* **deps:** update node.js to a74d637 ([#1257](https://github.com/rknightion/paperless-ngx-dedupe/issues/1257)) ([bd4c732](https://github.com/rknightion/paperless-ngx-dedupe/commit/bd4c7321c23f6fc9515943d1d46efd51057fa6e2))
+* **deps:** update rknightion/.github action to v1.52.0 ([#1260](https://github.com/rknightion/paperless-ngx-dedupe/issues/1260)) ([cf2ea85](https://github.com/rknightion/paperless-ngx-dedupe/commit/cf2ea857011202908c3a22ab564dca3833086605))
+* **deps:** update rknightion/.github action to v1.52.0 ([#1261](https://github.com/rknightion/paperless-ngx-dedupe/issues/1261)) ([880a15f](https://github.com/rknightion/paperless-ngx-dedupe/commit/880a15f61fee0d50e7ea68f72b0f4d69f577697c))
+
 ## [1.4.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.4.0...v1.4.1) (2026-12-19)
 
 
