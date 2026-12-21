@@ -32,10 +32,11 @@
     ".github/pull_request_template.md": "a458cc1facb3ab840c57679080217cb8f23e6c291af3c76abe81c7553f96b529",
     ".grafana/Dockerfile": "4b617acfc639cae36e90378a482cb0ea49f1718a1f1bade8b6b44e6e4624529e",
     "AGENTS.md": "5e7e1da86449eec6f063c30de8beab8348004e33536ec441bc811a6d7e34beac",
-    "CONTRIBUTING.md": "3836339ee70c24b0385eb67ca7df6e6d70c2d4ae2ca8c5953e29a2baeba670fb"
+    "CONTRIBUTING.md": "3836339ee70c24b0385eb67ca7df6e6d70c2d4ae2ca8c5953e29a2baeba670fb",
+    "DESIGN.md": "e31e7a05e717e5665330bfffec5b166866b7689a99f1fc917c597242e639c1b6"
   },
   "ref": "main",
   "schema": 1,
-  "sha": "0e27905768b621154ad15cdb6b1127456771d91b",
+  "sha": "ac751443978021c1e79adff399ef32f45cd2c92b",
   "source": "rknightion/.github"
 }
