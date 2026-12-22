@@ -86,7 +86,8 @@ list or a permission list on a second page. The docs describe the current releas
   explanation.
 - Admonitions are for warnings and real caveats, used sparingly: `!!! warning "Title"` or
   `!!! note`. Never stack several in a row.
-- Diagrams use a `mermaid` fenced block. Do not add raw HTML, scripts or styles to pages.
+- Diagrams use a `mermaid` fenced block, or an SVG file with its source beside it and alt text that
+  says everything the picture says. Do not add raw HTML, scripts or styles to pages.
 - A new acronym the reader may not know gets a line in `docs/includes/abbreviations.md`.
 
 ## What not to touch
