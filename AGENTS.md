@@ -32,8 +32,12 @@ local gates and landing exceptions. In a maintainer's run, follow `LOOP.md` if t
   after proving the change on a real caller.
 
 See [Contributing](CONTRIBUTING.md) for claims and review, and `.github/docs-style.md` for docs.
-Use only relevant skills in `.agents/skills/`. Apply `repo-conventions` over upstream advice,
-including test order and compatibility. For `review` or `code-review` use `pre-pr-review`.
+Read these in `.agents/skills/<name>/SKILL.md`, where present, before the work they cover:
+`repo-conventions` before any edit or review, `write-tests` before changing tests, `audit-tests`
+before judging tests, `diagnosing-bugs` before fixing a bug, `refactor-change` before a refactor or
+rename, `write-docs` before docs, `github-actions-security-review` before a workflow change,
+`commit-and-pr` before a commit or pull request. `repo-conventions` wins where they differ, including
+test order and compatibility. For `review` or `code-review` use `pre-pr-review`.
 <!-- END vended: rknightion/.github -->
 
 ## Package boundary
