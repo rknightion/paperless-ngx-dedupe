@@ -26,7 +26,7 @@
     ".agents/skills/write-docs/SKILL.md": "522d8171a7067b20880b17f389009d7aaa8d38ec4ffdc46af9ae4147e5353eb7",
     ".agents/skills/write-tests/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/write-tests/SKILL.md": "092e34fafa1f76154ffd44f457cf17f465ada782dd629ed05b4537b09504097e",
-    ".github/docs-style.md": "64e595096fa67732b870c9e22ad0b36ac479e438e6e1cd6fdb8038af26959075",
+    ".github/docs-style.md": "18157787726915de0d7852536c3cc2bc126fcc4aa006ee8ba8e356cd77ca6356",
     ".github/privacy/identifier-patterns.txt": "85cadcfb81ec1dae95543723e6d6eed80fcbd0a4eed4ce2f9ec32acecd42971f",
     ".github/privacy/sweep": "d4959d1b52bb479d7008afbda1f95f2c494c7f128e91b52d67c04a1b27839341",
     ".github/pull_request_template.md": "a458cc1facb3ab840c57679080217cb8f23e6c291af3c76abe81c7553f96b529",
@@ -37,6 +37,6 @@
   },
   "ref": "main",
   "schema": 1,
-  "sha": "ac751443978021c1e79adff399ef32f45cd2c92b",
+  "sha": "937b928bfc0ee858d378b3fb791d03a7f198ea7f",
   "source": "rknightion/.github"
 }
