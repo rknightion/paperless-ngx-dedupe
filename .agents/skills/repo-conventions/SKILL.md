@@ -8,7 +8,8 @@ license: MIT
 
 Source: original to rknightion/.github.
 
-Changes from the source: none.
+Changes from the source: none. The four questions under "New modules and refactors" are adapted
+from `codebase-design` in [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).
 
 The general skills next to this one come from upstream unchanged. They were written for other
 projects, so some advice does not fit here: these projects are released, have users, run on
@@ -36,6 +37,9 @@ differences. Rules in the repository's `AGENTS.md` still come first.
 - Iterate on the fastest check that catches the problem. Leave a slow suite to the final required
   gate. Keep it if it supplies unique coverage. Run a local gate when the repository requires it
   or there is no hosted CI. Inspect the exact commit's result before claiming success.
+- Change a test when the intended behaviour changed, or when its source shows the test is wrong.
+  The source is a vendor document, a standard, an issue or a maintainer decision: name it. An old
+  test shows what the code did, not what it should do. Never change a test just to get a pass.
 - Summarise the command, observed behaviour and any gap in the pull request. Link the CI run.
   Keep scratch output outside the repository and clean up your temporary files after use.
 
@@ -68,6 +72,20 @@ Never weaken, skip or delete a test to get a pass.
   with the recipe `AGENTS.md` names. Release tooling owns the changelog and version files.
 - Use the `refactor:` commit type for a behaviour-preserving change.
 
+## New modules and refactors
+
+Ask four questions about a new module or a refactor.
+
+1. If you deleted this module, would its work disappear, or come back in every caller? If it
+   disappears, delete the module.
+2. Is what a caller must know much smaller than what the module does?
+3. Is there a second real implementation yet? If not, do not add an interface.
+4. Do the tests go through the same interface the callers use?
+
+Before writing a helper, search for one that already does the job. Reuse or extend it when it fits.
+Write a new one when sharing would tie together things that change for different reasons, and say
+so in one line.
+
 ## write-docs
 
 - User-facing reference (metrics, config keys, flags, chart values) stays, generated from the source
@@ -89,8 +107,11 @@ Never weaken, skip or delete a test to get a pass.
 
 ## audit-decisions and audit-performance
 
-- The ledger or report goes in the pull request description, never in a file: no `specs/`,
-  `decisions.md`, ledger or roadmap files.
+- The audit ledger or performance report goes in the pull request description, never in a file.
+  `audit-decisions` tells an audit to write `decisions.md` beside the plan or under `specs/`: do not.
+- A product with many standing decisions may keep one `docs/decisions.md`, edited in place, with
+  each decision, its reason and date, and `AGENTS.md` points to it. It is not an audit ledger.
+  Still no numbered decision records, ledger files or roadmap files.
 - Needs-owner also covers a change to a published contract and anything outward-facing or
   irreversible.
 - The pull request is public: no personal data, credentials or real identifiers in the ledger.

@@ -75,8 +75,8 @@ Only these block. Everything else is a nit, however strong the argument.
 5. **A change in behaviour inside a diff described as a refactor**, or a description that claims
    something the code does not do.
 6. **A test that cannot fail**: an assertion weakened, skipped or deleted without a change in
-   intended behaviour, a bug fix with no test that fails on the base, a test that stubs the thing it
-   claims to test.
+   intended behaviour or a named source showing the test was wrong, a bug fix with no test that
+   fails on the base, a test that stubs the thing it claims to test.
 
 Say what would overturn each blocker, as a question the author can answer. A comment at the call site
 does not settle it: review as though it were absent, then read it.
