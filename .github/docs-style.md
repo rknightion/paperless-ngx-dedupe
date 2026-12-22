@@ -10,7 +10,51 @@ each project repository owns its own pages.
 The reader runs or integrates the project: an operator installing it, a platform engineer wiring it
 into Grafana Cloud or another backend, or a user of the integration. They are not contributors.
 Contributor and agent notes belong in `AGENTS.md`, `CONTRIBUTING.md` or code comments, never in
-`docs/`.
+`docs/`. [Design records](#design-records) are the one exception.
+
+## Page kinds
+
+Each page does one job for one reader. Say which in its front matter:
+
+```yaml
+---
+description: Install the exporter with Helm and check that it sends data.
+kind: guide
+reader: operator
+---
+```
+
+| Field | Value | Use it for |
+| --- | --- | --- |
+| `kind` | `guide` | Doing a task |
+| `kind` | `explanation` | Understanding something |
+| `kind` | `reference` | Looking something up |
+| `kind` | `design` | A record of how something was designed |
+| `reader` | `operator` | Someone who installs and runs it |
+| `reader` | `user` | Someone who uses what it provides |
+| `reader` | `integrator` | Someone who connects another system to it |
+| `reader` | `contributor` | Someone who changes the project |
+
+- Split a page that does two jobs, and link the parts.
+- Index, changelog and error pages need neither field.
+- Do not use `status` for any of this. The docs theme uses that field for icons in the menu.
+- A generated page gets its fields from its generator.
+
+## Design records
+
+A design document stays in `docs/` and stays published, marked as a design:
+
+```yaml
+kind: design
+reader: contributor
+design_status: built
+```
+
+- `design_status` is `proposed`, `approved`, `built` or `superseded`.
+- Open the page, before its first section, with a line that says it records a design and links to the
+  page on how it works today.
+- Put design pages in one "Design records" group, last in the `nav` in `docs.toml`.
+- Where a design explains something a user needs, write that part as its own explanation page.
 
 ## Truth comes first
 
@@ -69,7 +113,7 @@ list or a permission list on a second page. The docs describe the current releas
   unique across the whole site. Never let a wrapped line start with `#`.
 - Do not skip heading levels. Keep headings short and descriptive.
 - A new page must be added to the `nav` in `docs.toml`, or the build has no route to it.
-- Optional front matter: a `description:` of one sentence (about 120 to 160 characters) that is
+- Front matter holds the [page kind](#page-kinds) fields. Optionally add a `description:` of one sentence (about 120 to 160 characters) that is
   specific to the page. Do not set `title:` in front matter unless the page already does.
 - Link to other pages with relative `.md` paths (`[Configuration](configuration.md)`). Link to
   files in the repository with a full `https://github.com/<owner>/<repo>/blob/main/<path>` URL.
@@ -84,6 +128,8 @@ list or a permission list on a second page. The docs describe the current releas
   placeholders like `<release-tag>`.
 - Use tables for reference material with a fixed shape (setting, default, meaning). Use prose for
   explanation.
+- On a hand-written settings page, list every setting in a table whose first column is headed
+  `Setting`, with the exact name in backticks. A check can then compare the page with the code.
 - Admonitions are for warnings and real caveats, used sparingly: `!!! warning "Title"` or
   `!!! note`. Never stack several in a row.
 - Diagrams use a `mermaid` fenced block, or an SVG file with its source beside it and alt text that
