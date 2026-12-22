@@ -57,7 +57,7 @@ jobs:
 
       - name: Slowest tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@6001fe94c1d4d38717d6e412712d7ff40577143f # v1.60.0
+        uses: rknightion/.github/.github/actions/test-timings@10c13a8cd215620006fdf5f9ce2cdc4a78fb5334 # v1.61.0
         with:
           paths: |
             packages/core/test-results/junit.xml
@@ -149,7 +149,7 @@ jobs:
 
       - name: Slowest end-to-end tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@6001fe94c1d4d38717d6e412712d7ff40577143f # v1.60.0
+        uses: rknightion/.github/.github/actions/test-timings@10c13a8cd215620006fdf5f9ce2cdc4a78fb5334 # v1.61.0
         with:
           title: Slowest end-to-end tests
           paths: packages/web/test-results/junit.xml
@@ -298,7 +298,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@6001fe94c1d4d38717d6e412712d7ff40577143f # v1.60.0
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@10c13a8cd215620006fdf5f9ce2cdc4a78fb5334 # v1.61.0
     with:
       runs-on: ubuntu-26.04
       check-actionlint: false
@@ -313,7 +313,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@6001fe94c1d4d38717d6e412712d7ff40577143f # v1.60.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@10c13a8cd215620006fdf5f9ce2cdc4a78fb5334 # v1.61.0
     with:
       enforce: true
 
