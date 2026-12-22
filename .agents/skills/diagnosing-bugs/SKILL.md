@@ -13,7 +13,7 @@ and docs; the redaction rule covers personal data and real identifiers as well a
 where the loop may run; the human-in-the-loop script template is replaced by asking for one named
 step; the regression proof procedure lives in `repo-conventions`.
 
-Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
+Inside the owner's agent loop, a `LOOP.md` in the repository, if there is one, overrides this skill where they differ.
 
 A discipline for hard bugs. Skip a phase only when you can say why.
 

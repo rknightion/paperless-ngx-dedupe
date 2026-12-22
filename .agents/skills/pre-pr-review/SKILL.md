@@ -16,7 +16,7 @@ replaced by blockers that fit any repository; the lenses drop the framework-spec
 do-not-report list names `just check`; added the acceptance evidence review, the compatibility
 rule and the table for requesting a review when needed.
 
-Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
+Inside the owner's agent loop, a `LOOP.md` in the repository, if there is one, overrides this skill where they differ.
 
 ## When a review is needed
 

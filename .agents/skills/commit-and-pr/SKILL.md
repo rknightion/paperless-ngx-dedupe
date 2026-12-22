@@ -14,7 +14,7 @@ Changes from the source: the fixed type list is replaced by the types in the rep
 subject, and added the closing forms, the evidence line and acceptance evidence table, the `Task:` line, pathspec
 staging and fork rules.
 
-Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
+Inside the owner's agent loop, a `LOOP.md` in the repository, if there is one, overrides this skill where they differ.
 
 Commit, push or open a pull request only when the person you work for has asked you to. Work on a
 branch. Contributors always land through a pull request; anything else about landing is the
