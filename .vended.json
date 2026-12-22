@@ -9,7 +9,7 @@
     ".agents/skills/commit-and-pr/LICENSE": "96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd",
     ".agents/skills/commit-and-pr/SKILL.md": "85a270e7b507807cd018a6a0305a1dbf379255234de336964bf04dcb04b841c4",
     ".agents/skills/diagnosing-bugs/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
-    ".agents/skills/diagnosing-bugs/SKILL.md": "a4c85d658079db2ef5a7f28d35184b6b2db2903afb546fa1b8d44cae96a23bfc",
+    ".agents/skills/diagnosing-bugs/SKILL.md": "f7122b0999ba67c6845701542c8ab7a3285ad5594fa4d6f87def32acf4caf8ae",
     ".agents/skills/eli5/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/eli5/SKILL.md": "268c996bcc62796e31ca74105929c77907e4b4e1abda3341b9a01b9cd2059004",
     ".agents/skills/find-state-machines/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
@@ -37,6 +37,6 @@
   },
   "ref": "main",
   "schema": 1,
-  "sha": "e23fbae4075c384e327f38710eb8bde91c7335ca",
+  "sha": "1d22eff7d0adf157e6093e75e1574cbc4fb0d7d6",
   "source": "rknightion/.github"
 }
