@@ -128,7 +128,8 @@ safely, report the missing evidence.
 
 Show the test failing on the base for the expected reason and passing on the fix. You can replay
 a later test on the base as described in `repo-conventions`. Recheck the original scenario if the
-test covered only part of it.
+test covered only part of it. If you forced the red by mutating code or a fixture, `diff` against a
+pristine copy to prove the mutation landed before you trust it.
 
 ## Phase 6: Clean up
 
