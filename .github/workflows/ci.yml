@@ -55,6 +55,14 @@ jobs:
       - name: Run web unit tests
         run: pnpm --filter @paperless-dedupe/web exec vitest run --reporter=default --reporter=junit --outputFile.junit=./test-results/junit.xml
 
+      - name: Slowest tests
+        if: ${{ !cancelled() }}
+        uses: rknightion/.github/.github/actions/test-timings@fe8d004133e266da966872cb0adebffbac4003ad # v1.57.0
+        with:
+          paths: |
+            packages/core/test-results/junit.xml
+            packages/web/test-results/junit.xml
+
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -138,6 +146,13 @@ jobs:
         run: just test-e2e
         env:
           CI: true
+
+      - name: Slowest end-to-end tests
+        if: ${{ !cancelled() }}
+        uses: rknightion/.github/.github/actions/test-timings@fe8d004133e266da966872cb0adebffbac4003ad # v1.57.0
+        with:
+          title: Slowest end-to-end tests
+          paths: packages/web/test-results/junit.xml
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
