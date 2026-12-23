@@ -1,6 +1,8 @@
 ---
 title: Paperless-NGX 3 Compatibility
 description: Understand Paperless-NGX 3 API compatibility, version negotiation, authentication, and permissions required by the dedupe service.
+kind: reference
+reader: operator
 ---
 
 # Paperless-NGX 3 Compatibility

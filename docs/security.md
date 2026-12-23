@@ -1,6 +1,8 @@
 ---
 title: Security
 description: What Paperless NGX Dedupe reads and writes, where document text goes, credential scope, and how to report a vulnerability.
+kind: explanation
+reader: operator
 ---
 
 # Security

@@ -1,6 +1,8 @@
 ---
 title: API Reference
 description: Use the Paperless NGX Dedupe REST API for synchronization, duplicate analysis, AI processing, configuration, and review.
+kind: reference
+reader: integrator
 ---
 
 # API Reference
@@ -58,8 +60,7 @@ Errors return:
   each `path` is an array of strings and each `message` is a sanitized string.
 
 The fixed messages and validation issue contract are defined in
-`packages/core/src/contracts/api.ts`. The legacy `apiError(code, 'text')` form discards
-its message string; new code should use the context form described in `AGENTS.md`.
+`packages/core/src/contracts/api.ts`.
 
 ### Endpoints That Do Not Use the Envelope
 

@@ -1,6 +1,8 @@
 ---
 title: AI Processing
 description: Configure AI-assisted document classification and metadata suggestions with reviewable results and per-field confidence scores.
+kind: guide
+reader: operator
 ---
 
 # AI Processing

@@ -1,22 +1,25 @@
----
-title: Development
-description: Development guide — local setup, build commands, testing, code conventions, and project structure
----
+# Development guide
 
-# Development Guide
+This guide covers reporting and proposing changes, setting up a local development environment, running
+tests and the layout of the project. The rules for a pull request are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-This guide covers setting up a local development environment, running tests, and understanding the project structure.
+## Ways to contribute
+
+- **Bug reports**: [open an issue](https://github.com/rknightion/paperless-ngx-dedupe/issues/new) with reproduction steps.
+- **Feature requests**: start a [GitHub Discussion](https://github.com/rknightion/paperless-ngx-dedupe/discussions).
+- **Documentation**: improve or fix pages under `docs/`. Each page of the docs site has a pencil icon that opens it for editing.
+- **Code**: fix bugs or implement features through pull requests.
 
 ## Prerequisites
 
-- **Node.js** 24 or later
+- **Node.js** 24.22.1 or later on the 24 line, or 26.12.1 or later
 - **pnpm**, the version pinned by `packageManager` in the root `package.json` (Corepack installs it)
 - **Git**
 
 ## Setup
 
 ```bash
-# Clone the repository
+# Clone the repository (outside contributors: clone your fork)
 git clone https://github.com/rknightion/paperless-ngx-dedupe.git
 cd paperless-ngx-dedupe
 
@@ -32,8 +35,10 @@ pnpm dev
 # Opens at http://localhost:5173
 ```
 
-!!! note "Compiled background workers"
-    Background jobs load compiled core JavaScript outside Vite, so they need a current core build. `just docker-dev` and `just dev-jobs` keep core compiled while the development server runs. Plain `just run` (`pnpm dev`) uses any existing build and does not keep it current.
+`pnpm dev` is useful for UI and API development, but background workers (sync, analysis, batch delete)
+are not reliable there. Use Docker for full end-to-end behaviour.
+
+> **Compiled background workers:** Background jobs load compiled core JavaScript outside Vite, so they need a current core build. `just docker-dev` and `just dev-jobs` keep core compiled while the development server runs. Plain `just run` (`pnpm dev`) uses any existing build and does not keep it current.
 
 ## Project Structure
 
@@ -76,19 +81,19 @@ graph TD
 
 ## Build Commands
 
-| Command | Description |
-|---------|-------------|
-| `pnpm dev` | Start SvelteKit dev server at http://localhost:5173 |
-| `pnpm build` | Build all packages in order: core, web |
-| `pnpm check` | TypeScript type-check all packages |
-| `pnpm test` | Run Vitest unit tests (core then web) |
-| `just coverage` | Run core unit tests with the coverage thresholds enforced by CI |
-| `pnpm test:e2e` | Run Playwright E2E tests (requires `pnpm build` first) |
-| `pnpm lint` | ESLint check |
-| `pnpm lint:fix` | ESLint auto-fix |
-| `pnpm format` | Prettier check |
-| `pnpm format:fix` | Prettier auto-fix |
-| `pnpm docker:dev` | Build and run in Docker via compose.dev.yml |
+| Command                | Description                                                         |
+| ---------------------- | ------------------------------------------------------------------- |
+| `pnpm dev`             | Start SvelteKit dev server at http://localhost:5173                 |
+| `pnpm build`           | Build all packages in order: core, web                              |
+| `pnpm check`           | TypeScript type-check all packages                                  |
+| `pnpm test`            | Run Vitest unit tests (core then web)                               |
+| `just coverage`        | Run core unit tests with the coverage thresholds enforced by CI     |
+| `pnpm test:e2e`        | Run Playwright E2E tests (requires `pnpm build` first)              |
+| `pnpm lint`            | ESLint check                                                        |
+| `pnpm lint:fix`        | ESLint auto-fix                                                     |
+| `pnpm format`          | Prettier check                                                      |
+| `pnpm format:fix`      | Prettier auto-fix                                                   |
+| `pnpm docker:dev`      | Build and run in Docker via compose.dev.yml                         |
 | `pnpm docker:validate` | Build image, check worker files, and run a local worker smoke check |
 
 ## Testing
@@ -154,3 +159,37 @@ pnpm docker:validate
 The `Dockerfile` is the source of truth for the build stages. The runtime stage uses the same digest-pinned Node image as the build stage, with tini init, compiled core code for worker threads, and the OTEL preload script.
 
 The container runs as a non-root user using `PUID`/`PGID` (defaults: `1000:1000`). Data is persisted at `/app/data` (mounted from `./docker-data` by default). The healthcheck hits `/api/v1/health` on port 3000.
+
+## Commit messages
+
+This project uses [Conventional Commits](https://www.conventionalcommits.org/) with
+[Release Please](https://github.com/googleapis/release-please) for automated releases:
+
+```text
+type(scope): description
+
+[optional body]
+```
+
+The types are listed in [CONTRIBUTING.md](CONTRIBUTING.md#the-pull-request).
+
+**Scopes:** `core`, `web`, `db`, `dedup`, `sync`, `jobs`, `api`, `docs`, `ui`, `settings`, `export`, `ai`, `dashboard`, `schema`, `types`
+
+**Examples:**
+
+```text
+feat(dedup): add support for custom shingle functions
+fix(web): prevent duplicate SSE connections on reconnect
+docs: update API reference with batch endpoint examples
+```
+
+## Before you open a pull request
+
+Make sure the checks pass (`pnpm lint && pnpm format && pnpm check && pnpm test`), fix style with
+`pnpm lint:fix && pnpm format:fix`, and update the documentation if your change affects
+user-facing behaviour. TypeScript strict mode is enabled.
+
+## Licence
+
+By contributing, you agree that your contributions will be licensed under the
+[GNU General Public License v3](LICENSE).

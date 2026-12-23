@@ -96,7 +96,8 @@ See the [Getting Started Guide](https://m7kni.io/paperless-ngx-dedupe/getting-st
 
 ## Development
 
-Discover tasks with `just --list`, or inspect one with `just --show <recipe>`.
+[DEVELOPMENT.md](DEVELOPMENT.md) covers local setup, testing and the project layout. Discover tasks with
+`just --list`, or inspect one with `just --show <recipe>`.
 
 ```bash
 just setup            # Install dependencies

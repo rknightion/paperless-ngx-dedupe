@@ -10,8 +10,6 @@ Allow: /architecture/
 Allow: /api-reference/
 Allow: /sdk-reference/
 Allow: /cli-reference/
-Allow: /development/
-Allow: /contributing/
 Allow: /troubleshooting/
 Allow: /changelog/
 

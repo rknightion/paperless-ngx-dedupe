@@ -1,6 +1,8 @@
 ---
 title: How It Works
 description: The MinHash/LSH deduplication pipeline — shingling, signatures, candidate detection, scoring, and clustering
+kind: explanation
+reader: user
 ---
 
 # How It Works

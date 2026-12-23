@@ -1,6 +1,8 @@
 ---
 title: Configuration
 description: Environment variables and deduplication settings for Paperless NGX Dedupe
+kind: reference
+reader: operator
 ---
 
 # Configuration Reference
