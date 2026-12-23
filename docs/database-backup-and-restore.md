@@ -1,3 +1,9 @@
+---
+description: Download a snapshot of the Paperless NGX Dedupe database and restore it while the app is stopped.
+kind: guide
+reader: operator
+---
+
 # Database backup and offline restore
 
 Paperless NGX Dedupe can download a consistent snapshot of its SQLite database

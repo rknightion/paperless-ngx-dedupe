@@ -1,6 +1,8 @@
 ---
 title: Observability
 description: OpenTelemetry traces, metrics, and logs; Grafana Faro frontend instrumentation; and Pyroscope continuous profiling for Paperless NGX Dedupe
+kind: guide
+reader: operator
 ---
 
 # Observability Guide

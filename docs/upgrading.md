@@ -1,6 +1,8 @@
 ---
 title: Upgrading Paperless NGX Dedupe
 description: Safe upgrade steps for Paperless NGX Dedupe, including backups and post-upgrade checks
+kind: guide
+reader: operator
 ---
 
 # Upgrading Paperless NGX Dedupe

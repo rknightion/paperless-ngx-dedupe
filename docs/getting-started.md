@@ -1,6 +1,8 @@
 ---
 title: Getting Started
 description: First run walkthrough for Paperless NGX Dedupe — sync documents, run analysis, and review duplicates
+kind: guide
+reader: user
 ---
 
 # Getting Started

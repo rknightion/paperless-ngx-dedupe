@@ -50,12 +50,6 @@ Reference = [
 ]
 
 [[site.nav]]
-Development = [
-    "development.md",
-    { Contributing = "contributing.md" },
-]
-
-[[site.nav]]
 Support = [
     { FAQ = "faq.md" },
     { Troubleshooting = "troubleshooting.md" },

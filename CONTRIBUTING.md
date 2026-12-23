@@ -23,8 +23,8 @@ end-to-end suite is outside it: for a change to `packages/web`, run `just build`
 
 A schema change is two edits, the Drizzle table in `packages/core/src/schema/sqlite/` and a pre-DDL
 migration in `packages/core/src/db/migrate.ts`; `AGENTS.md` has the detail. The user documentation
-lives in `docs/`, and [docs/contributing.md](./docs/contributing.md) is the published version of
-this guide for the docs site. Never put a real Paperless-NGX address, token or document content in
+lives in `docs/`. [DEVELOPMENT.md](./DEVELOPMENT.md) covers local setup, build and test commands,
+the project layout and commit scopes. Never put a real Paperless-NGX address, token or document content in
 an issue, pull request, test or doc.
 <!-- vended:repo-facts:end -->
 

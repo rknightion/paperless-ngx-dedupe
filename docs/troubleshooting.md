@@ -1,6 +1,8 @@
 ---
 title: Troubleshooting
 description: Common issues and solutions for Paperless NGX Dedupe — connection, sync, analysis, database, Docker, and performance
+kind: guide
+reader: operator
 ---
 
 # Troubleshooting

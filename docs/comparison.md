@@ -1,6 +1,8 @@
 ---
 title: Comparison
 description: When Paperless NGX Dedupe is worth running alongside Paperless-NGX, and when the built-in checksum check or a manual review are enough.
+kind: explanation
+reader: operator
 ---
 
 # When to Use This

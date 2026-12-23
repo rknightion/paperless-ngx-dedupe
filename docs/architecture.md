@@ -1,6 +1,8 @@
 ---
 title: Architecture
 description: Technical architecture of the Paperless NGX Dedupe monorepo — packages, data flow, database schema, and worker threads
+kind: explanation
+reader: contributor
 ---
 
 # Architecture
