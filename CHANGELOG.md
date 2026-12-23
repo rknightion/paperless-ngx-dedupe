@@ -1,5 +1,67 @@
 # Changelog
 
+## [1.4.2](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.4.1...v1.4.2) (2026-12-23)
+
+
+### Miscellaneous
+
+* **deps:** lock file maintenance ([#1272](https://github.com/rknightion/paperless-ngx-dedupe/issues/1272)) ([1928d94](https://github.com/rknightion/paperless-ngx-dedupe/commit/1928d94fc9e921332bd6bb618a072ec91ffb48c2))
+* **deps:** lock file maintenance ([#1273](https://github.com/rknightion/paperless-ngx-dedupe/issues/1273)) ([986dd5c](https://github.com/rknightion/paperless-ngx-dedupe/commit/986dd5ce9eb2138f2781d8e02d4ade849b494588))
+* **deps:** lock file maintenance ([#1274](https://github.com/rknightion/paperless-ngx-dedupe/issues/1274)) ([0673239](https://github.com/rknightion/paperless-ngx-dedupe/commit/0673239f456855765ad5ffc4b4f2d5bd47c448fe))
+* **deps:** lock file maintenance ([#1275](https://github.com/rknightion/paperless-ngx-dedupe/issues/1275)) ([9fdc801](https://github.com/rknightion/paperless-ngx-dedupe/commit/9fdc801a1929fa71bbf4cf24bd20cf91a1c139e0))
+* **deps:** update dependency @sveltejs/adapter-node to v6.0.8 ([#1294](https://github.com/rknightion/paperless-ngx-dedupe/issues/1294)) ([134028b](https://github.com/rknightion/paperless-ngx-dedupe/commit/134028bd54a42c202c27f5f50e5f46b10bf638f0))
+* **deps:** update dependency @sveltejs/kit to v3.6.0 ([#1295](https://github.com/rknightion/paperless-ngx-dedupe/issues/1295)) ([d9d3a80](https://github.com/rknightion/paperless-ngx-dedupe/commit/d9d3a802f6d3585a6c8f898715dfed336abf29e3))
+* **deps:** update dependency @sveltejs/kit to v3.7.0 ([#1322](https://github.com/rknightion/paperless-ngx-dedupe/issues/1322)) ([70d906a](https://github.com/rknightion/paperless-ngx-dedupe/commit/70d906a70b24d8f509b382a1a2d179c29ca73c5c))
+* **deps:** update dependency @sveltejs/vite-plugin-svelte to v7.4.0 ([#1284](https://github.com/rknightion/paperless-ngx-dedupe/issues/1284)) ([f0fb5bc](https://github.com/rknightion/paperless-ngx-dedupe/commit/f0fb5bc3cbcb533af83c7b1330b2df05e259e49f))
+* **deps:** update dependency globals to v17.15.1 ([#1283](https://github.com/rknightion/paperless-ngx-dedupe/issues/1283)) ([efdd081](https://github.com/rknightion/paperless-ngx-dedupe/commit/efdd081fecf3ba90d25b7f77eb9126bf6b185fb9))
+* **deps:** update dependency just to v1.60.0 ([#1265](https://github.com/rknightion/paperless-ngx-dedupe/issues/1265)) ([8d043df](https://github.com/rknightion/paperless-ngx-dedupe/commit/8d043dfc5f9d60967d8895b55224910665018dcc))
+* **deps:** update dependency openai to v7.80.0 ([#1264](https://github.com/rknightion/paperless-ngx-dedupe/issues/1264)) ([e423e72](https://github.com/rknightion/paperless-ngx-dedupe/commit/e423e720a0a547af01511ba5e8794d16e3bd5d9b))
+* **deps:** update dependency openai to v7.81.0 ([#1318](https://github.com/rknightion/paperless-ngx-dedupe/issues/1318)) ([cdbe8db](https://github.com/rknightion/paperless-ngx-dedupe/commit/cdbe8dbe0a5f3ea2b8425b896476d6993f023871))
+* **deps:** update dependency openai to v7.82.0 ([#1326](https://github.com/rknightion/paperless-ngx-dedupe/issues/1326)) ([16cbf05](https://github.com/rknightion/paperless-ngx-dedupe/commit/16cbf0572475cedf23dee5dafb86e35ba9e78bfc))
+* **deps:** update dependency openai to v7.82.1 ([#1330](https://github.com/rknightion/paperless-ngx-dedupe/issues/1330)) ([2ed9b94](https://github.com/rknightion/paperless-ngx-dedupe/commit/2ed9b94982caede42187bbb7b5900addfa524637))
+* **deps:** update dependency svelte to v5.62.0 ([#1259](https://github.com/rknightion/paperless-ngx-dedupe/issues/1259)) ([d178567](https://github.com/rknightion/paperless-ngx-dedupe/commit/d178567d9d660cf65bfa3902ca3381647d31f96a))
+* **deps:** update dependency svelte to v5.63.0 ([#1271](https://github.com/rknightion/paperless-ngx-dedupe/issues/1271)) ([3d9eb07](https://github.com/rknightion/paperless-ngx-dedupe/commit/3d9eb07ab96461cb7c4a0d33563bfe4d14aab126))
+* **deps:** update dependency svelte-check to v4.8.2 ([#1292](https://github.com/rknightion/paperless-ngx-dedupe/issues/1292)) ([52de19d](https://github.com/rknightion/paperless-ngx-dedupe/commit/52de19dd3f989da7fb01516ea0b8f198a149c778))
+* **deps:** update dependency vite to v8.4.5 ([#1276](https://github.com/rknightion/paperless-ngx-dedupe/issues/1276)) ([0b9ad3d](https://github.com/rknightion/paperless-ngx-dedupe/commit/0b9ad3d5bff705501e811d09d5e4043ce8f4df6d))
+* **deps:** update dorny/test-reporter action to v3.3.2 ([#1325](https://github.com/rknightion/paperless-ngx-dedupe/issues/1325)) ([92b28ca](https://github.com/rknightion/paperless-ngx-dedupe/commit/92b28ca5af93be970ef70f233300a9c2773d5941))
+* **deps:** update dorny/test-reporter action to v3.3.3 ([#1327](https://github.com/rknightion/paperless-ngx-dedupe/issues/1327)) ([5886133](https://github.com/rknightion/paperless-ngx-dedupe/commit/588613362c3cbe5daee850d02ab88423550b48ea))
+* **deps:** update golang:1.27.5-trixie docker digest to 261318a ([#1255](https://github.com/rknightion/paperless-ngx-dedupe/issues/1255)) ([c861c5b](https://github.com/rknightion/paperless-ngx-dedupe/commit/c861c5b5cc62d32fef681b1a3299ea7b2eb6195d))
+* **deps:** update golang:1.27.5-trixie docker digest to 7431b4b ([#1258](https://github.com/rknightion/paperless-ngx-dedupe/issues/1258)) ([3f1acef](https://github.com/rknightion/paperless-ngx-dedupe/commit/3f1acefc5a9d83bbf601f28d4208a71a8aaf5d77))
+* **deps:** update golang:1.27.5-trixie docker digest to 9e90ede ([#1262](https://github.com/rknightion/paperless-ngx-dedupe/issues/1262)) ([cfccbab](https://github.com/rknightion/paperless-ngx-dedupe/commit/cfccbab48fec983669cbbfeba2d875e88e34a336))
+* **deps:** update linters & formatters to v8.77.0 ([#1281](https://github.com/rknightion/paperless-ngx-dedupe/issues/1281)) ([1f1981b](https://github.com/rknightion/paperless-ngx-dedupe/commit/1f1981b3c52421e15dcd95ac183c01b165427836))
+* **deps:** update node.js to a74d637 ([#1257](https://github.com/rknightion/paperless-ngx-dedupe/issues/1257)) ([bd4c732](https://github.com/rknightion/paperless-ngx-dedupe/commit/bd4c7321c23f6fc9515943d1d46efd51057fa6e2))
+* **deps:** update rknightion/.github action to v1.52.0 ([#1260](https://github.com/rknightion/paperless-ngx-dedupe/issues/1260)) ([cf2ea85](https://github.com/rknightion/paperless-ngx-dedupe/commit/cf2ea857011202908c3a22ab564dca3833086605))
+* **deps:** update rknightion/.github action to v1.52.0 ([#1261](https://github.com/rknightion/paperless-ngx-dedupe/issues/1261)) ([880a15f](https://github.com/rknightion/paperless-ngx-dedupe/commit/880a15f61fee0d50e7ea68f72b0f4d69f577697c))
+* **deps:** update rknightion/.github action to v1.52.2 ([#1267](https://github.com/rknightion/paperless-ngx-dedupe/issues/1267)) ([9422710](https://github.com/rknightion/paperless-ngx-dedupe/commit/942271074d429a3afdd166001a8af056880c712c))
+* **deps:** update rknightion/.github action to v1.52.2 ([#1268](https://github.com/rknightion/paperless-ngx-dedupe/issues/1268)) ([a13bb96](https://github.com/rknightion/paperless-ngx-dedupe/commit/a13bb963d0aefe88bea4ca73c11873241d6d7de4))
+* **deps:** update rknightion/.github action to v1.52.3 ([#1269](https://github.com/rknightion/paperless-ngx-dedupe/issues/1269)) ([5bd36b7](https://github.com/rknightion/paperless-ngx-dedupe/commit/5bd36b7628dfefd191313283c5ff610f2ebace45))
+* **deps:** update rknightion/.github action to v1.52.3 ([#1270](https://github.com/rknightion/paperless-ngx-dedupe/issues/1270)) ([8f6eeeb](https://github.com/rknightion/paperless-ngx-dedupe/commit/8f6eeeb8c2569cfa9b8d8901a12bd94e206aadb1))
+* **deps:** update rknightion/.github action to v1.53.0 ([#1282](https://github.com/rknightion/paperless-ngx-dedupe/issues/1282)) ([7d9f347](https://github.com/rknightion/paperless-ngx-dedupe/commit/7d9f3470c1c3d6a7bc7539d47b3183ba00751ccd))
+* **deps:** update rknightion/.github action to v1.54.0 ([#1293](https://github.com/rknightion/paperless-ngx-dedupe/issues/1293)) ([18729dd](https://github.com/rknightion/paperless-ngx-dedupe/commit/18729dd6292c82199d77ace8d63a7cb40f3e8c08))
+* **deps:** update rknightion/.github action to v1.54.1 ([#1306](https://github.com/rknightion/paperless-ngx-dedupe/issues/1306)) ([33f5d10](https://github.com/rknightion/paperless-ngx-dedupe/commit/33f5d10cb5081fd5a271c0321a5ed4db7cc157ea))
+* **deps:** update rknightion/.github action to v1.54.2 ([#1307](https://github.com/rknightion/paperless-ngx-dedupe/issues/1307)) ([b67b7b4](https://github.com/rknightion/paperless-ngx-dedupe/commit/b67b7b43c4553dafe17eed4dd4f3cc7e11d2b0b6))
+* **deps:** update rknightion/.github action to v1.56.0 ([#1311](https://github.com/rknightion/paperless-ngx-dedupe/issues/1311)) ([bfb2340](https://github.com/rknightion/paperless-ngx-dedupe/commit/bfb23400ed63574f082abdcef405bc23fa7447a1))
+* **deps:** update rknightion/.github action to v1.58.0 ([#1317](https://github.com/rknightion/paperless-ngx-dedupe/issues/1317)) ([9d2d390](https://github.com/rknightion/paperless-ngx-dedupe/commit/9d2d390c66611fe789e7fed136051200eed2bab3))
+* **deps:** update rknightion/.github action to v1.60.0 ([#1319](https://github.com/rknightion/paperless-ngx-dedupe/issues/1319)) ([efb44e2](https://github.com/rknightion/paperless-ngx-dedupe/commit/efb44e269edd49514fab54311f2b4bc885c4d43c))
+* **deps:** update rknightion/.github action to v1.61.0 ([#1321](https://github.com/rknightion/paperless-ngx-dedupe/issues/1321)) ([1ec3d93](https://github.com/rknightion/paperless-ngx-dedupe/commit/1ec3d93fe8b6c389e0eff125b8aa56ef8b3ec468))
+* **deps:** update rknightion/.github action to v1.63.0 ([#1323](https://github.com/rknightion/paperless-ngx-dedupe/issues/1323)) ([1deb0a8](https://github.com/rknightion/paperless-ngx-dedupe/commit/1deb0a88d8cd581ee80a568be8c6bedbd0e5bcd8))
+* **deps:** update rknightion/.github action to v1.64.0 ([#1329](https://github.com/rknightion/paperless-ngx-dedupe/issues/1329)) ([d62fcf2](https://github.com/rknightion/paperless-ngx-dedupe/commit/d62fcf23b8720d91708796243926ec449bfd38db))
+* leave the vended DESIGN.md out of Prettier ([#1278](https://github.com/rknightion/paperless-ngx-dedupe/issues/1278)) ([f1ed63c](https://github.com/rknightion/paperless-ngx-dedupe/commit/f1ed63cc4cd26141921dc5b4b83652c5259b5b66))
+* **vended:** sync from rknightion/.github main ([#1277](https://github.com/rknightion/paperless-ngx-dedupe/issues/1277)) ([e7dbddd](https://github.com/rknightion/paperless-ngx-dedupe/commit/e7dbdddf39855e27c1dac12393b32f21278766fd))
+* **vended:** sync from rknightion/.github main ([#1296](https://github.com/rknightion/paperless-ngx-dedupe/issues/1296)) ([94ba811](https://github.com/rknightion/paperless-ngx-dedupe/commit/94ba811277ac9850505fb2e409d223a265581be6))
+* **vended:** sync from rknightion/.github main ([#1310](https://github.com/rknightion/paperless-ngx-dedupe/issues/1310)) ([67048ff](https://github.com/rknightion/paperless-ngx-dedupe/commit/67048ff8136b72fb40d4265a0fcb69843af721ef))
+* **vended:** sync from rknightion/.github main ([#1312](https://github.com/rknightion/paperless-ngx-dedupe/issues/1312)) ([b66d247](https://github.com/rknightion/paperless-ngx-dedupe/commit/b66d2477b583bb89dc48700fc3215133e050092b))
+* **vended:** sync from rknightion/.github main ([#1314](https://github.com/rknightion/paperless-ngx-dedupe/issues/1314)) ([91db545](https://github.com/rknightion/paperless-ngx-dedupe/commit/91db5450b7123707a0497d2168ae314debe456b5))
+* **vended:** sync from rknightion/.github main ([#1316](https://github.com/rknightion/paperless-ngx-dedupe/issues/1316)) ([71a793a](https://github.com/rknightion/paperless-ngx-dedupe/commit/71a793a046bb21aefe2b9e2c6a43c78e18f19ed4))
+* **vended:** sync from rknightion/.github main ([#1320](https://github.com/rknightion/paperless-ngx-dedupe/issues/1320)) ([b365da2](https://github.com/rknightion/paperless-ngx-dedupe/commit/b365da298ba8ae47f2514617ad87946091ad35b2))
+* **vended:** sync from rknightion/.github main ([#1328](https://github.com/rknightion/paperless-ngx-dedupe/issues/1328)) ([d8b713d](https://github.com/rknightion/paperless-ngx-dedupe/commit/d8b713dba3a89d1d007e80d81a2497b479946289))
+
+
+### Documentation
+
+* give every docs page a kind and a reader ([#1331](https://github.com/rknightion/paperless-ngx-dedupe/issues/1331)) ([b0f8874](https://github.com/rknightion/paperless-ngx-dedupe/commit/b0f88745db578db07b235b2be0f4795d6b173640))
+* optimise README and visuals for GitHub discoverability ([#1266](https://github.com/rknightion/paperless-ngx-dedupe/issues/1266)) ([3030b6d](https://github.com/rknightion/paperless-ngx-dedupe/commit/3030b6d4b3aa119d2a9bca72ac286046720b8306))
+
 ## [1.4.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.4.0...v1.4.1) (2026-12-19)
 
 
