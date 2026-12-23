@@ -84,7 +84,7 @@ jobs:
 
       - name: Unit test report
         if: ${{ !cancelled() }}
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@c9a691337b7c0053f69eec18fb1e79155dc2bd6c # v3.3.2
         with:
           name: Unit Test Results
           path: packages/*/test-results/junit.xml
@@ -172,7 +172,7 @@ jobs:
 
       - name: E2E test report
         if: ${{ !cancelled() }}
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@c9a691337b7c0053f69eec18fb1e79155dc2bd6c # v3.3.2
         with:
           name: E2E Test Results
           path: packages/web/test-results/junit.xml
