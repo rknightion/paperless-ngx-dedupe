@@ -72,5 +72,6 @@ jobs:
       # A called workflow inherits NO secrets unless they are passed.
       # release-please.yml passes these; auto-rc.yml did not, so RC publishes
       # emitted no build telemetry — silently, since the publish still succeeded.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
-      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+      BAO_ADDR: ${{ secrets.BAO_ADDR }}
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}

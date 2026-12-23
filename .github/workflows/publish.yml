@@ -5,9 +5,12 @@ on:
     inputs:
       release_tag: { required: false, type: string, default: "" }
     secrets:
-      OTEL_EXPORTER_OTLP_ENDPOINT:
+      # For the lease of the build tracing token. A build without them has no tracing.
+      BAO_ADDR:
         required: false
-      OTEL_EXPORTER_OTLP_HEADERS:
+      TS_WIF_CLIENT_ID:
+        required: false
+      TS_WIF_AUDIENCE:
         required: false
   workflow_dispatch:
     inputs:
@@ -28,8 +31,11 @@ jobs:
     with:
       release-tag: ${{ inputs.release_tag }}
       otel-tracing: true
+      otel-bao-role: grafana-paperless-ngx-dedupe
+      otel-grafana-role: ci-traces-write
       trivy-ignore-file: .trivyignore.yaml
       trivy-ignore-unfixed: true
     secrets:
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
-      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+      BAO_ADDR: ${{ secrets.BAO_ADDR }}
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}
