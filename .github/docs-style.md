@@ -24,16 +24,16 @@ reader: operator
 ---
 ```
 
-| Field | Value | Use it for |
-| --- | --- | --- |
-| `kind` | `guide` | Doing a task |
-| `kind` | `explanation` | Understanding something |
-| `kind` | `reference` | Looking something up |
-| `kind` | `design` | A record of how something was designed |
-| `reader` | `operator` | Someone who installs and runs it |
-| `reader` | `user` | Someone who uses what it provides |
-| `reader` | `integrator` | Someone who connects another system to it |
-| `reader` | `contributor` | Someone who changes the project |
+| Field    | Value         | Use it for                                |
+| -------- | ------------- | ----------------------------------------- |
+| `kind`   | `guide`       | Doing a task                              |
+| `kind`   | `explanation` | Understanding something                   |
+| `kind`   | `reference`   | Looking something up                      |
+| `kind`   | `design`      | A record of how something was designed    |
+| `reader` | `operator`    | Someone who installs and runs it          |
+| `reader` | `user`        | Someone who uses what it provides         |
+| `reader` | `integrator`  | Someone who connects another system to it |
+| `reader` | `contributor` | Someone who changes the project           |
 
 - Split a page that does two jobs, and link the parts.
 - Index, changelog and error pages need neither field.
