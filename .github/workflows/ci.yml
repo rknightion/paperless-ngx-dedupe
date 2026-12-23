@@ -57,7 +57,7 @@ jobs:
 
       - name: Slowest tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/test-timings@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
         with:
           paths: |
             packages/core/test-results/junit.xml
@@ -149,7 +149,7 @@ jobs:
 
       - name: Slowest end-to-end tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/test-timings@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
         with:
           title: Slowest end-to-end tests
           paths: packages/web/test-results/junit.xml
@@ -265,7 +265,7 @@ jobs:
 
       # A token that can only manage source maps, for this job only.
       - name: Lease a Grafana token
-        uses: rknightion/.github/.github/actions/bao-grafana@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/bao-grafana@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
         with:
           role: grafana-paperless-sourcemaps
           grafana-role: ci-paperless-sourcemaps
@@ -280,7 +280,7 @@ jobs:
 
       - name: Revoke the Grafana token
         if: always()
-        uses: rknightion/.github/.github/actions/bao-revoke@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/bao-revoke@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
         with:
           token-file: ${{ runner.temp }}/bao-grafana-token
 
@@ -300,7 +300,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
     with:
       runs-on: ubuntu-26.04
       check-actionlint: false
@@ -315,7 +315,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
     with:
       enforce: true
 
