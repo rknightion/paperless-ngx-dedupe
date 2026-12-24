@@ -643,7 +643,7 @@ test.describe('Settings Page', () => {
 
     // Search for a specific seeded document in the picker
     await page.locator('#prompt-preview-search').fill('Test Document 3');
-    await previewPanel.getByRole('button', { name: 'Search' }).click();
+    await previewPanel.getByRole('button', { name: 'Search', exact: true }).click();
     const docSelect = page.locator('#prompt-preview-document');
     await expect(docSelect).toContainText('#3 Test Document 3');
 
@@ -699,16 +699,16 @@ test.describe('Settings Page', () => {
 
     await previewPanel.getByRole('button', { name: 'Test Prompt' }).click();
 
-    expect(capturedBody).not.toBeNull();
-    expect(capturedBody?.promptTemplate).toBe(unsavedPrompt);
-    expect(typeof capturedBody?.documentId).toBe('string');
-
     const resultBox = page.getByTestId('prompt-preview-result');
     await expect(resultBox).toHaveAttribute('role', 'status');
     await expect(resultBox).toContainText('Charlie Contract 2024');
     await expect(resultBox).toContainText('legal, 2024');
     await expect(resultBox).toContainText('180 prompt + 36 completion tokens');
     await expect(resultBox).toContainText('$0.0004');
+
+    expect(capturedBody).not.toBeNull();
+    expect(capturedBody?.promptTemplate).toBe(unsavedPrompt);
+    expect(typeof capturedBody?.documentId).toBe('string');
 
     // Budget exhausted failure renders redacted alert
     await page.unroute('**/api/v1/ai/prompt-preview');
