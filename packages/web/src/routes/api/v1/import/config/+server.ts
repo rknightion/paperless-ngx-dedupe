@@ -28,7 +28,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   try {
     body = parseUniqueJson(await request.text());
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'import_config',
+      retryable: false,
+    });
   }
 
   try {

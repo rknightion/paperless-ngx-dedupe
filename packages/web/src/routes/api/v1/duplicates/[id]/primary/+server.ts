@@ -16,12 +16,19 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   try {
     body = await request.json();
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'set_duplicate_primary',
+      retryable: false,
+    });
   }
 
   const result = bodySchema.safeParse(body);
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid request body', result.error.issues);
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'set_duplicate_primary',
+      retryable: false,
+      validationIssues: result.error.issues,
+    });
   }
 
   let updated: boolean;
@@ -40,7 +47,10 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   }
 
   if (!updated) {
-    return apiError(ErrorCode.NOT_FOUND, `Duplicate group not found: ${params.id}`);
+    return apiError(ErrorCode.NOT_FOUND, {
+      operation: 'set_duplicate_primary',
+      retryable: false,
+    });
   }
 
   return apiSuccess({ groupId: params.id, documentId: result.data.documentId });

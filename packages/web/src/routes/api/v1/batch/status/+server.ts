@@ -23,12 +23,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   try {
     body = await request.json();
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'batch_set_duplicate_status',
+      retryable: false,
+    });
   }
 
   const result = bodySchema.safeParse(body);
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid request body', result.error.issues);
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'batch_set_duplicate_status',
+      retryable: false,
+      validationIssues: result.error.issues,
+    });
   }
 
   try {

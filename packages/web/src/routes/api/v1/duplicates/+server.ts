@@ -39,11 +39,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   });
 
   if (!paginationResult.success) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'Invalid pagination parameters',
-      paginationResult.error.issues,
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'list_duplicate_groups',
+      retryable: false,
+      validationIssues: paginationResult.error.issues,
+    });
   }
 
   const filtersResult = duplicateGroupFiltersSchema.safeParse({
@@ -56,11 +56,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   });
 
   if (!filtersResult.success) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'Invalid filter parameters',
-      filtersResult.error.issues,
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'list_duplicate_groups',
+      retryable: false,
+      validationIssues: filtersResult.error.issues,
+    });
   }
 
   const result = getDuplicateGroups(locals.db, filtersResult.data, paginationResult.data);

@@ -31,7 +31,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 
   const paperlessId = Number(params.paperlessId);
   if (isNaN(paperlessId) || paperlessId <= 0) {
-    return apiError(ErrorCode.BAD_REQUEST, 'Invalid paperless document ID');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'delete_paperless_duplicate_document',
+      retryable: false,
+    });
   }
 
   const duplicateMemberMatch = locals.db
@@ -42,10 +45,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     .get();
 
   if (!duplicateMemberMatch) {
-    return apiError(
-      ErrorCode.NOT_FOUND,
-      'Document is not part of a duplicate group member and cannot be deleted here',
-    );
+    return apiError(ErrorCode.NOT_FOUND, {
+      operation: 'delete_paperless_duplicate_document',
+      retryable: false,
+    });
   }
 
   const config = locals.config;
@@ -62,7 +65,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 
       const alreadyMissing = upstream.status === 404;
       if (!upstream.ok && !alreadyMissing) {
-        return apiError(ErrorCode.BAD_GATEWAY, `Paperless returned ${upstream.status}`);
+        return apiError(ErrorCode.BAD_GATEWAY, {
+          operation: 'delete_paperless_duplicate_document',
+          retryable: true,
+        });
       }
 
       removeDocumentFromAllGroups(locals.db, duplicateMemberMatch.localId);
@@ -78,6 +84,9 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
         retryable: true,
       });
     }
-    return apiError(ErrorCode.BAD_GATEWAY, 'Failed to connect to Paperless-NGX');
+    return apiError(ErrorCode.BAD_GATEWAY, {
+      operation: 'delete_paperless_duplicate_document',
+      retryable: true,
+    });
   }
 };

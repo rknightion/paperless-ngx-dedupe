@@ -7,7 +7,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const resultIds: string[] = body?.resultIds ?? [];
 
   if (resultIds.length === 0) {
-    return apiError(ErrorCode.BAD_REQUEST, 'No result IDs provided');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_batch_reject', retryable: false });
   }
 
   const rejected = batchRejectAiResults(locals.db, resultIds);

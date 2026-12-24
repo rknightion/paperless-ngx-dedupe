@@ -14,13 +14,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     runtime.acceptingGate.assertAccepting();
 
     if (!locals.config.AI_ENABLED) {
-      return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+      return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_apply_all', retryable: false });
     }
     if (!locals.config.AI_BULK_ALL_ENABLED) {
-      return apiError(
-        ErrorCode.UNAUTHORIZED,
-        'Bulk apply-all is disabled. Set AI_BULK_ALL_ENABLED=true to enable it.',
-      );
+      return apiError(ErrorCode.UNAUTHORIZED, { operation: 'ai_apply_all', retryable: false });
     }
 
     let planToken: string | undefined;
@@ -34,7 +31,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       }
     }
     if (typeof planToken !== 'string' || planToken.length < 16) {
-      return apiError(ErrorCode.BAD_REQUEST, 'A reviewed AI apply plan token is required');
+      return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_apply_all', retryable: false });
     }
 
     return runtime.acceptingGate.run(async () => {
@@ -51,7 +48,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       );
     }
     if (error instanceof JobAlreadyRunningError) {
-      return apiError(ErrorCode.JOB_ALREADY_RUNNING, error.message);
+      return apiError(ErrorCode.JOB_ALREADY_RUNNING, {
+        operation: 'ai_apply_all',
+        retryable: false,
+      });
     }
     throw error;
   }

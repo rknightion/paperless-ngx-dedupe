@@ -24,7 +24,10 @@ const processBodySchema = z.object({
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'manual_ai_processing',
+      retryable: false,
+    });
   }
 
   let reprocess = false;
@@ -34,7 +37,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (contentType?.includes('application/json')) {
     try {
       const parsed = processBodySchema.safeParse(await request.json());
-      if (!parsed.success) return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid process scope');
+      if (!parsed.success) {
+        return apiError(ErrorCode.VALIDATION_FAILED, {
+          operation: 'manual_ai_processing',
+          retryable: false,
+        });
+      }
       const body = parsed.data;
       if (body.scope) {
         const resolved = resolveProcessScope(locals.db, body.scope);
@@ -45,7 +53,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         documentIds = body.documentIds;
       }
     } catch {
-      return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid process request');
+      return apiError(ErrorCode.VALIDATION_FAILED, {
+        operation: 'manual_ai_processing',
+        retryable: false,
+      });
     }
   }
   if (documentIds !== undefined && documentIds.length === 0) {
@@ -69,7 +80,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       );
     }
     if (error instanceof OperationConflictError) {
-      return apiError(ErrorCode.JOB_ALREADY_RUNNING, error.message);
+      return apiError(ErrorCode.JOB_ALREADY_RUNNING, {
+        operation: 'manual_ai_processing',
+        retryable: false,
+      });
     }
     throw error;
   }

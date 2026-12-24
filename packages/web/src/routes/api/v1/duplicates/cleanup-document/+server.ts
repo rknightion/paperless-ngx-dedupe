@@ -10,7 +10,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body.documentId !== 'string' || !body.documentId) {
-    return apiError(ErrorCode.BAD_REQUEST, 'documentId is required');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'cleanup_duplicate_document',
+      retryable: false,
+    });
   }
 
   try {

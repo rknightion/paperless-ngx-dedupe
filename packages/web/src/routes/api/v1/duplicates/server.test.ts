@@ -141,7 +141,7 @@ describe('duplicate inbox API', () => {
     await expect(response.json()).resolves.toMatchObject({
       error: {
         code: 'VALIDATION_FAILED',
-        operation: 'api_request',
+        operation: 'list_duplicate_groups',
         retryable: false,
         validationIssues: expect.any(Array),
       },
