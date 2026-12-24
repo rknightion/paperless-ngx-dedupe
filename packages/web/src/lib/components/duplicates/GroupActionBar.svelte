@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
@@ -57,9 +57,16 @@
   let mergeGeneration = 0;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
+  let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
 
   onDestroy(() => deleteStream?.close());
+
+  async function closeRecycleBinPrompt() {
+    showRecycleBinPrompt = false;
+    await tick();
+    await goto(returnHref);
+  }
 
   async function previewMerge(enabled: boolean) {
     mergeMetadata = enabled;
@@ -205,6 +212,7 @@
     </Button>
 
     <Button
+      bind:ref={deleteButtonRef}
       variant="destructive"
       ariaLabel="Delete Duplicates"
       describedBy={deleteCountId}
@@ -290,17 +298,9 @@
   <ModalDialog
     open
     title="Delete Complete"
-    onclose={() => {
-      showRecycleBinPrompt = false;
-      void goto(returnHref);
-    }}
+    fallbackFocus={deleteButtonRef}
+    onclose={() => void closeRecycleBinPrompt()}
   >
-    <RecycleBinPrompt
-      {deletionRun}
-      onclose={() => {
-        showRecycleBinPrompt = false;
-        void goto(returnHref);
-      }}
-    />
+    <RecycleBinPrompt {deletionRun} onclose={() => void closeRecycleBinPrompt()} />
   </ModalDialog>
 {/if}

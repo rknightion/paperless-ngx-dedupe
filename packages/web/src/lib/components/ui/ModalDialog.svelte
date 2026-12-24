@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from 'svelte';
-  import { focusFirstOrContainer, trapFocusInContainer } from './modal-focus';
+  import { focusFirstOrContainer, isFocusableElement, trapFocusInContainer } from './modal-focus';
 
   interface Props {
     open: boolean;
@@ -43,11 +43,11 @@
     const target = restoreFocus;
     const fallback = untrack(() => fallbackFocus);
     restoreFocus = null;
-    if (target && target.isConnected && target !== document.body) {
+    if (isFocusableElement(target)) {
       target.focus();
       return;
     }
-    if (fallback && fallback.isConnected) {
+    if (isFocusableElement(fallback)) {
       fallback.focus();
     }
   }

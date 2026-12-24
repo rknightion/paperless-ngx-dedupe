@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
-  import { trapFocusInContainer } from './modal-focus';
+  import { isFocusableElement, trapFocusInContainer } from './modal-focus';
 
   interface Props {
     open: boolean;
@@ -57,7 +57,7 @@
   function restoreFocusTarget() {
     const target = restoreFocus;
     restoreFocus = null;
-    if (target && target.isConnected && target !== document.body) {
+    if (isFocusableElement(target)) {
       target.focus();
     }
   }

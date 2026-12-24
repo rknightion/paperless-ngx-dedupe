@@ -20,6 +20,12 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   });
 }
 
+export function isFocusableElement(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected || el === document.body) return false;
+  if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) return false;
+  return !el.closest('[inert], dialog:not([open])');
+}
+
 export function focusFirstOrContainer(container: HTMLElement): void {
   const first = getFocusableElements(container)[0];
   (first ?? container).focus();
