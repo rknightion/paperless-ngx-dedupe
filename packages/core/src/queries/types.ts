@@ -1,3 +1,4 @@
+import { type PaperlessConnectionFailureCategory } from '../paperless/diagnostics.js';
 import { type PaperlessFileMetadata } from '../paperless/types.js';
 import { z } from 'zod';
 
@@ -488,8 +489,10 @@ export interface LocalReadiness {
 }
 
 export interface PaperlessReadiness {
-  status: 'connected' | 'unavailable';
+  status: 'checking' | 'connected' | 'unavailable';
   apiVersion: string | null;
+  category?: PaperlessConnectionFailureCategory | null;
+  message?: string | null;
 }
 
 export interface Readiness extends LocalReadiness {

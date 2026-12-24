@@ -73,8 +73,9 @@ export class AiExtractionError extends Error {
     public readonly requestId?: string,
     public readonly retryAfterMs?: number,
     public readonly usage?: AiProviderUsage,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'AiExtractionError';
   }
 }

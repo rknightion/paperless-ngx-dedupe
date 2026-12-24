@@ -52,7 +52,131 @@ test.describe('Settings Page', () => {
     await page.goto('/settings');
 
     await page.getByRole('button', { name: 'Test Connection' }).click();
-    await expect(page.getByRole('status')).toContainText('Connected!');
+    await expect(page.getByTestId('paperless-connection-status')).toContainText('Connected!');
+  });
+
+  test('failed Paperless connection test surfaces redacted category in the live region', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/config/test-connection', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            connected: false,
+            category: 'authentication',
+            message: 'Paperless-NGX authentication failed (authentication)',
+            hint: 'Check PAPERLESS_API_TOKEN or PAPERLESS_USERNAME and PAPERLESS_PASSWORD.',
+          },
+        }),
+      });
+    });
+
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Test Connection' }).click();
+
+    const status = page.getByTestId('paperless-connection-status');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(status).toContainText('authentication');
+    await expect(status).toContainText('PAPERLESS_API_TOKEN');
+  });
+
+  test('AI settings accepts free-text custom model ID alongside presets and persists across reload', async ({
+    page,
+    request,
+  }) => {
+    const original = (await (await request.get('/api/v1/ai/config')).json()).data;
+    try {
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing' }).click();
+
+      const presetSelect = page.locator('#ai-model-preset');
+      const modelInput = page.locator('#ai-model');
+
+      await expect(presetSelect).toBeVisible();
+      await expect(modelInput).toBeVisible();
+
+      await presetSelect.selectOption('gpt-5.4-mini');
+      await expect(modelInput).toHaveValue('gpt-5.4-mini');
+
+      await modelInput.fill('custom-gateway/llama-3.3-70b');
+      await expect(presetSelect).toHaveValue('__custom__');
+
+      const saveResponse = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/ai/config') && res.request().method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Save AI Configuration' }).click();
+      expect((await saveResponse).ok()).toBe(true);
+
+      await page.reload();
+      await page.getByRole('tab', { name: 'AI Processing' }).click();
+      await expect(page.locator('#ai-model')).toHaveValue('custom-gateway/llama-3.3-70b');
+      await expect(page.locator('#ai-model-preset')).toHaveValue('__custom__');
+
+      await page.locator('#ai-model').fill('   ');
+      await page.getByRole('button', { name: 'Save AI Configuration' }).click();
+      await expect(page.getByText('Model ID is required')).toBeVisible();
+    } finally {
+      await request.put('/api/v1/ai/config', { data: original });
+    }
+  });
+
+  test('AI connection test announces success and redacted failure category in live region', async ({
+    page,
+    request,
+  }) => {
+    const invalidRes = await request.post('/api/v1/ai/test-connection', {
+      data: { apiKey: 'sk-client-supplied', baseURL: 'https://attacker.example.test' },
+    });
+    expect(invalidRes.status()).toBe(400);
+
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'AI Processing' }).click();
+    await page.locator('#ai-model').fill('custom-test-model');
+
+    let capturedBody: unknown;
+    await page.route('**/api/v1/ai/test-connection', async (route) => {
+      capturedBody = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            connected: true,
+            model: 'custom-test-model',
+            apiStyle: 'responses',
+            usage: { promptTokens: 45, completionTokens: 20 },
+          },
+        }),
+      });
+    });
+
+    await page.getByRole('button', { name: 'Test AI Connection' }).click();
+    expect(capturedBody).toEqual({ model: 'custom-test-model' });
+    const status = page.getByTestId('ai-connection-status');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(status).toContainText('Connected! Model custom-test-model (responses)');
+
+    await page.unroute('**/api/v1/ai/test-connection');
+    await page.route('**/api/v1/ai/test-connection', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            connected: false,
+            category: 'api_style_mismatch',
+            message: 'AI endpoint rejected the configured API style (api_style_mismatch)',
+            hint: 'This endpoint may not support the Responses API. Try setting AI_OPENAI_API_STYLE=chat or verify the model ID.',
+          },
+        }),
+      });
+    });
+
+    await page.getByRole('button', { name: 'Test AI Connection' }).click();
+    await expect(status).toContainText('api_style_mismatch');
+    await expect(status).toContainText('AI_OPENAI_API_STYLE=chat');
   });
 
   test('shows read-only maintenance, retention and storage reporting', async ({ page }) => {

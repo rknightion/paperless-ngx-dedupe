@@ -34,6 +34,8 @@ export const load: PageServerLoad = async ({ locals }) => {
     isDefaultPrompt: aiConfig ? aiConfig.promptTemplate === DEFAULT_EXTRACTION_PROMPT : true,
     isDefaultTagAliasMap: aiConfig ? aiConfig.tagAliasMap === DEFAULT_TAG_ALIAS_MAP : true,
     hasOpenAiKey: !!locals.config.AI_OPENAI_API_KEY,
+    hasCustomAiBaseUrl: Boolean(locals.config.AI_OPENAI_BASE_URL),
+    aiApiStyle: locals.config.AI_OPENAI_API_STYLE,
     automation: getAutomationSettings(locals.sqlite),
     webhookSync: {
       ...getWebhookSyncSettings(locals.sqlite),

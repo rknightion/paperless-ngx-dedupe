@@ -95,4 +95,90 @@ describe('requestJson', () => {
       id: 'safe',
     });
   });
+
+  it('preserves status-consistent safe error codes like JOB_ALREADY_RUNNING and READ_ONLY without trusting message text', async () => {
+    const alreadyRunning = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'JOB_ALREADY_RUNNING',
+            message: 'secret internal detail',
+          },
+        }),
+        { status: 409 },
+      ),
+    );
+    expect(alreadyRunning.safeError).toMatchObject({
+      code: 'JOB_ALREADY_RUNNING',
+      message: 'The operation is already running',
+      retryable: false,
+    });
+    expect(JSON.stringify(alreadyRunning.safeError)).not.toContain('secret internal detail');
+
+    const readOnly = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'READ_ONLY',
+            message: 'secret internal detail',
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+    expect(readOnly.safeError).toMatchObject({
+      code: 'READ_ONLY',
+      message: 'Paperless mutations are disabled in read-only mode',
+      retryable: false,
+    });
+  });
+
+  it('preserves VALIDATION_FAILED on HTTP 403 and reserves READ_ONLY strictly for explicit READ_ONLY responses', async () => {
+    const validation403 = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'secret internal detail',
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+    expect(validation403.safeError).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: 'Validation failed',
+      retryable: false,
+    });
+    expect(JSON.stringify(validation403.safeError)).not.toContain('secret internal detail');
+
+    const unknownCode403 = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'FORBIDDEN_UNKNOWN',
+            message: 'secret proxy detail',
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+    expect(unknownCode403.safeError).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The request was rejected',
+      retryable: false,
+    });
+    expect(unknownCode403.safeError.code).not.toBe('READ_ONLY');
+    expect(unknownCode403.safeError.message).not.toContain('read-only');
+    expect(JSON.stringify(unknownCode403.safeError)).not.toContain('secret proxy detail');
+
+    const noCode403 = await requestFailure(new Response('Forbidden', { status: 403 }));
+    expect(noCode403.safeError).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The request was rejected',
+      retryable: false,
+    });
+    expect(noCode403.safeError.code).not.toBe('READ_ONLY');
+    expect(noCode403.safeError.message).not.toContain('read-only');
+  });
 });

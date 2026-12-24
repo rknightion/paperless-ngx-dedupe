@@ -73,6 +73,15 @@ describe('setAiConfig', () => {
     expect(config.model).toBe('gpt-5.4');
   });
 
+  it('persists free-text custom model IDs and rejects empty or whitespace-only model IDs', () => {
+    const updated = setAiConfig(db, { model: '  anthropic/claude-sonnet-4:free  ' });
+    expect(updated.model).toBe('anthropic/claude-sonnet-4:free');
+    expect(getAiConfig(db).model).toBe('anthropic/claude-sonnet-4:free');
+
+    expect(() => setAiConfig(db, { model: '' })).toThrow();
+    expect(() => setAiConfig(db, { model: '   ' })).toThrow();
+  });
+
   it('merges partial updates with existing config', () => {
     setAiConfig(db, { provider: 'openai' });
     setAiConfig(db, { model: 'gpt-5.4-nano' });

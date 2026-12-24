@@ -31,7 +31,10 @@ export const POST: RequestHandler = async ({ request }) => {
       );
     }
     if (error instanceof OperationConflictError) {
-      return apiError(ErrorCode.JOB_ALREADY_RUNNING, error.message);
+      return apiError(ErrorCode.JOB_ALREADY_RUNNING, {
+        operation: 'manual_analysis',
+        retryable: false,
+      });
     }
     throw error;
   }
