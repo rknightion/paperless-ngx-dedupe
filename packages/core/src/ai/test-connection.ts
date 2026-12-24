@@ -312,19 +312,29 @@ export function classifyAiConnectionError(
   return 'http_error';
 }
 
-export function describeAiConnectionFailure(
-  category: AiConnectionFailureCategory,
-): AiConnectionTestFailure {
+export function describeAiFailure(category: AiConnectionFailureCategory): {
+  category: AiConnectionFailureCategory;
+  message: string;
+  hint: string;
+} {
   const details = AI_FAILURE_DETAILS[category];
   return {
-    connected: false,
     category,
     message: details.message,
     hint: details.hint,
   };
 }
 
-function resolvePricingForConnectionTest(
+export function describeAiConnectionFailure(
+  category: AiConnectionFailureCategory,
+): AiConnectionTestFailure {
+  return {
+    connected: false,
+    ...describeAiFailure(category),
+  };
+}
+
+export function resolveBudgetModelPricing(
   db: AppDatabase,
   model: string,
   baseURL: string | undefined,
@@ -346,7 +356,7 @@ function resolvePricingForConnectionTest(
   return null;
 }
 
-function shouldReconcileZeroOnFailure(
+export function shouldReconcileZeroOnFailure(
   category: AiConnectionFailureCategory,
   error: unknown,
 ): boolean {
@@ -393,7 +403,7 @@ export async function testAiConnection(
     if (monthlyBudgetUsd <= 0) {
       return describeAiConnectionFailure('budget_exceeded');
     }
-    const pricing = resolvePricingForConnectionTest(
+    const pricing = resolveBudgetModelPricing(
       options.db,
       model,
       options.baseURL,

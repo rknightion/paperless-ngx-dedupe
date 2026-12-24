@@ -346,6 +346,15 @@ The prompt uses markdown sections for structure.
 !!! tip "Enable reference data for better matching"
     Turning on `includeCorrespondents`, `includeDocumentTypes`, and `includeTags` helps the model reuse your existing names rather than inventing new ones. This is especially useful for established libraries.
 
+### Live Prompt Preview
+
+Inside the expanded **Prompt Template** editor in **Settings > AI Processing**, you can pick one
+synced document and run **Test Prompt** against your unsaved draft without saving settings or
+writing AI results or Paperless-NGX metadata. Each preview run makes a paid AI API call and counts
+against the configured monthly AI budget. Previews return normalized suggestions, confidence scores,
+and token usage, while keeping raw OCR text, assembled prompts, and raw provider errors out of the
+response. See the [prompt preview API](api-reference.md#post-apiv1aiprompt-preview).
+
 ## Tips
 
 !!! info "Best practices"
