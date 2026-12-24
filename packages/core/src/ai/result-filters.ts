@@ -1,7 +1,24 @@
 import { and, eq, like, sql, type SQL } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document } from '../schema/sqlite/documents.js';
-import { type AiResultFilters } from './queries.js';
+
+export interface AiResultFilters {
+  status?: string;
+  search?: string;
+  sort?:
+    | 'newest'
+    | 'oldest'
+    | 'confidence_asc'
+    | 'confidence_desc'
+    | 'applied_newest'
+    | 'applied_oldest';
+  changedOnly?: boolean;
+  failed?: boolean;
+  minConfidence?: number;
+  maxConfidence?: number;
+  provider?: string;
+  model?: string;
+}
 
 export interface AiConfidenceScores {
   title: number;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
+  createRevertSelectionFromAppliedFields,
   fieldSelections,
   initializeFieldSelection,
   resetStore,
@@ -71,6 +72,40 @@ describe('AI field selection', () => {
 
     const toggled = toggleAiFieldSelection(disabled, 'created');
     expect(toggled.created).toBe(true);
+  });
+
+  it('derives reviewed revert field selections from audited appliedFields', () => {
+    expect(createRevertSelectionFromAppliedFields(null)).toBeNull();
+    expect(createRevertSelectionFromAppliedFields([])).toBeNull();
+    expect(createRevertSelectionFromAppliedFields(['unknownField'])).toBeNull();
+
+    expect(createRevertSelectionFromAppliedFields(['created'])).toEqual({
+      title: false,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: true,
+      processedTag: false,
+      customFieldIds: [],
+    });
+
+    expect(
+      createRevertSelectionFromAppliedFields([
+        'title',
+        'created',
+        'processedTag:12',
+        'customField:9',
+        'customField:3',
+      ]),
+    ).toEqual({
+      title: true,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: true,
+      processedTag: true,
+      customFieldIds: [3, 9],
+    });
   });
 
   it('toggles one custom field without changing any other reviewed field', () => {

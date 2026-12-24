@@ -460,4 +460,73 @@ test.describe('unified AI review inbox', () => {
       bulkGroup.getByRole('checkbox', { name: 'Document date', exact: true }),
     ).not.toBeChecked();
   });
+
+  test('reverts a date-only applied result from the AI history page using a reviewed revert plan', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    db.prepare(
+      `UPDATE ai_processing_result
+       SET applied_status = 'partial',
+           applied_fields_json = '["created"]',
+           current_created = '2024-04-01',
+           suggested_created = '2024-05-20',
+           pre_apply_title = NULL,
+           pre_apply_correspondent_name = NULL,
+           pre_apply_created = '2024-04-01',
+           applied_created = '2024-05-20'
+       WHERE id = 'ai-review-audit'`,
+    ).run();
+    db.close();
+
+    await fetch('http://localhost:18923/api/documents/4/', {
+      method: 'PATCH',
+      headers: {
+        Authorization: 'Token test-token-e2e',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ created_date: '2024-05-20' }),
+    });
+
+    await page.goto('/ai-processing/history');
+    const detailResponse = page.waitForResponse((response) =>
+      response.url().endsWith('/api/v1/ai/results/ai-review-audit'),
+    );
+    await page.getByRole('row').filter({ hasText: 'Test Document 4' }).click();
+    expect((await detailResponse).status()).toBe(200);
+
+    const previewReq = page.waitForRequest(
+      (req) =>
+        req.url().endsWith('/api/v1/ai/results/ai-review-audit/revert/preview') &&
+        req.method() === 'POST',
+    );
+    const revertReq = page.waitForRequest(
+      (req) =>
+        req.url().endsWith('/api/v1/ai/results/ai-review-audit/revert') && req.method() === 'POST',
+    );
+
+    await page.getByRole('button', { name: 'Revert changes', exact: true }).click();
+
+    expect((await previewReq).postDataJSON()).toEqual({
+      selection: {
+        title: false,
+        correspondent: false,
+        documentType: false,
+        tags: false,
+        created: true,
+        processedTag: false,
+        customFieldIds: [],
+      },
+    });
+    expect(typeof (await revertReq).postDataJSON().planToken).toBe('string');
+
+    await expect
+      .poll(async () => {
+        const res = await fetch('http://localhost:18923/api/documents/4/', {
+          headers: { Authorization: 'Token test-token-e2e' },
+        });
+        return ((await res.json()) as { created: string }).created;
+      })
+      .toBe('2024-04-01T00:00:00Z');
+  });
 });

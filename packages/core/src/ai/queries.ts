@@ -12,7 +12,10 @@ import {
   buildAiResultFilterConditions,
   parseAiConfidence,
   type AiConfidenceScores,
+  type AiResultFilters,
 } from './result-filters.js';
+
+export type { AiResultFilters };
 
 export interface ApplySnapshot {
   preApply: {
@@ -43,24 +46,6 @@ export interface AppliedTagAudit {
   tagRemoved: number[];
   processedTagId: number | null;
   processedTagAdded: boolean;
-}
-
-export interface AiResultFilters {
-  status?: string;
-  search?: string;
-  sort?:
-    | 'newest'
-    | 'oldest'
-    | 'confidence_asc'
-    | 'confidence_desc'
-    | 'applied_newest'
-    | 'applied_oldest';
-  changedOnly?: boolean;
-  failed?: boolean;
-  minConfidence?: number;
-  maxConfidence?: number;
-  provider?: string;
-  model?: string;
 }
 
 export interface AiResultSummary {

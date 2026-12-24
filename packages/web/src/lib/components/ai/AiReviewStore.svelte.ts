@@ -63,6 +63,48 @@ export function createDefaultBatchFieldSelection(): AiFieldSelection {
   };
 }
 
+/**
+ * Build a reviewed revert selection from the audited `appliedFields` recorded on an AI result.
+ * Returns null when no revertible field was recorded.
+ */
+export function createRevertSelectionFromAppliedFields(
+  appliedFields: readonly string[] | null | undefined,
+): AiFieldSelection | null {
+  if (!appliedFields || appliedFields.length === 0) return null;
+  const customFieldIds = appliedFields
+    .filter((field) => field.startsWith('customField:'))
+    .map((field) => Number(field.slice('customField:'.length)))
+    .filter((id) => Number.isInteger(id) && id > 0)
+    .filter((id, index, list) => list.indexOf(id) === index)
+    .sort((a, b) => a - b);
+
+  const selection: AiFieldSelection = {
+    title: appliedFields.includes('title'),
+    correspondent: appliedFields.includes('correspondent'),
+    documentType: appliedFields.includes('documentType'),
+    tags: appliedFields.includes('tags'),
+    created: appliedFields.includes('created'),
+    processedTag: appliedFields.some(
+      (field) => field === 'processedTag' || field.startsWith('processedTag:'),
+    ),
+    customFieldIds,
+  };
+
+  if (
+    !selection.title &&
+    !selection.correspondent &&
+    !selection.documentType &&
+    !selection.tags &&
+    !selection.created &&
+    !selection.processedTag &&
+    selection.customFieldIds.length === 0
+  ) {
+    return null;
+  }
+
+  return selection;
+}
+
 export function createDefaultFieldSelection(
   result: AiResultSummary,
   extractEnabled: ExtractEnabled = {
