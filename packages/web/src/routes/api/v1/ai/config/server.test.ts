@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 
 const mocks = vi.hoisted(() => ({
   PolicyError: class extends Error {
@@ -12,7 +11,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@paperless-dedupe/core', () => ({
   CustomFieldPolicyError: mocks.PolicyError,
-  aiConfigSchema: z.object({ model: z.string() }).strict(),
   getAiConfig: mocks.getAiConfig,
   setAiConfig: mocks.setAiConfig,
   validateTagAliasYaml: mocks.validateTagAliasYaml,
@@ -81,4 +79,34 @@ describe('AI config API JSON boundary', () => {
       expect(mocks.setAiConfig).toHaveBeenCalledWith({}, expectedSent);
     },
   );
+
+  it.each([
+    ['promptTemplate', '{"promptTemplate":null}', { promptTemplate: null }],
+    ['tagAliasMap', '{"tagAliasMap":null}', { tagAliasMap: null }],
+  ])(
+    'passes explicit null for %s reset without filling omitted keys',
+    async (_field, body, sent) => {
+      mocks.setAiConfig.mockReturnValue({ model: 'gpt-6-luna', ...sent });
+
+      const response = await PUT({
+        request: jsonRequest(body),
+        locals: { config: { AI_ENABLED: true }, db: {} },
+      } as never);
+
+      expect(response.status).toBe(200);
+      expect(mocks.setAiConfig).toHaveBeenCalledWith({}, sent);
+      expect(mocks.validateTagAliasYaml).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects null for non-resettable fields', async () => {
+    const response = await PUT({
+      request: jsonRequest('{"model":null}'),
+      locals: { config: { AI_ENABLED: true }, db: {} },
+    } as never);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: { code: 'VALIDATION_FAILED' } });
+    expect(mocks.setAiConfig).not.toHaveBeenCalled();
+  });
 });
