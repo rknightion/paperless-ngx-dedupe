@@ -1,4 +1,4 @@
-import { type DuplicateDeletionPlanPreview } from '@paperless-dedupe/core';
+import type { DuplicateDeletionPlanPreview } from '@paperless-dedupe/core';
 
 export type DuplicateDeletionPreviewGroup = DuplicateDeletionPlanPreview['groups'][number];
 export type DuplicateDeletionPreviewDocument =

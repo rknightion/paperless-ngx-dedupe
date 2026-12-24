@@ -19,7 +19,7 @@
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { goto } from '$app/navigation';
-  import { type DuplicateGroupMember } from '@paperless-dedupe/core';
+  import type { DuplicateGroupMember } from '@paperless-dedupe/core';
   import {
     Button,
     Checkbox,
