@@ -19,6 +19,11 @@
     selectResult,
     removeSelection,
   } from '$lib/components/ai/AiReviewStore.svelte';
+  import {
+    aiMutationCopy,
+    resolveAiMutationOutcome,
+    type AiMutationOperation,
+  } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import type {
     AiResultSummary,
@@ -57,6 +62,7 @@
   let preflightData = $state<ApplyPreflightResult | null>(null);
   let preflightLoading = $state(false);
   let _applyJobId = $state<string | null>(null);
+  let activeOperation = $state<AiMutationOperation>('apply');
   let applyProgress = $state(0);
   let applyMessage = $state('');
   let isApplying = $state(false);
@@ -192,41 +198,40 @@
     }
   }
 
-  function connectApplySSE(id: string) {
+  function connectMutationSSE(id: string, operation: AiMutationOperation) {
+    const copy = aiMutationCopy(operation);
     applySseConnection?.close();
+    activeOperation = operation;
     isApplying = true;
     _applyJobId = id;
     applyProgress = 0;
-    applyMessage = 'Applying changes...';
+    applyMessage = copy.initialMessage;
     applySseConnection = connectJobSSE(id, {
       onProgress: (d) => {
         applyProgress = d.progress;
-        applyMessage = d.message ?? 'Applying...';
+        applyMessage = d.message ?? copy.fallbackMessage;
+      },
+      onConnectionStateChange: (state) => {
+        if (state === 'reconnecting') {
+          applyMessage = copy.reconnectingMessage;
+        }
       },
       onComplete: (d) => {
         isApplying = false;
         _applyJobId = null;
         applySseConnection = null;
-        const sseData = d as { status?: string; applied?: number; failed?: number };
-        if (sseData.status === 'failed') {
-          addToast('error', 'Bulk apply failed');
-        } else {
-          const applied = sseData.applied ?? 0;
-          const failedCount = sseData.failed ?? 0;
-          if (failedCount > 0) {
-            addToast('warning', `Bulk apply: ${applied} succeeded, ${failedCount} failed`);
-          } else {
-            addToast('success', `Applied ${applied} results`);
-          }
+        const outcome = resolveAiMutationOutcome(operation, d);
+        addToast(outcome.toastType, outcome.message);
+        if (outcome.clearSelection) {
+          selectedIds.clear();
         }
-        selectedIds.clear();
         invalidateAll();
       },
-      onError: () => {
+      onDisconnect: () => {
         isApplying = false;
         _applyJobId = null;
         applySseConnection = null;
-        addToast('error', 'Lost connection during bulk apply');
+        addToast('warning', copy.disconnectedMessage);
         invalidateAll();
       },
     });
@@ -243,7 +248,7 @@
       });
       const json = await res.json();
       if (res.ok && json.data?.jobId) {
-        connectApplySSE(json.data.jobId);
+        connectMutationSSE(json.data.jobId, 'apply');
       } else if (res.ok) {
         const { applied, failed } = json.data;
         if (failed > 0) {
@@ -363,7 +368,7 @@
       });
       const body = await response.json();
       if (response.ok && body.data?.jobId) {
-        connectApplySSE(body.data.jobId);
+        connectMutationSSE(body.data.jobId, 'revert');
       } else {
         addToast('error', 'Failed to queue the reviewed revert');
       }
@@ -500,13 +505,13 @@
   {/if}
 {/if}
 
-<!-- Apply Progress Panel -->
+<!-- Apply / Revert Progress Panel -->
 {#if isApplying}
   <div class="panel">
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2.5 text-sm font-medium">
         <CircleNotchIcon class="text-accent h-3.5 w-3.5 animate-spin" />
-        <span class="text-ink">Applying changes...</span>
+        <span class="text-ink">{aiMutationCopy(activeOperation).heading}</span>
       </div>
     </div>
     <div class="mt-3">

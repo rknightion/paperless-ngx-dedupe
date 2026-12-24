@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import {
-    deletionRunFromCompletion,
+    deletionDisconnectedOutcome,
+    resolveDeletionOutcome,
+    type FeedbackTone,
     type UndoDeletionRun,
-  } from '$lib/components/duplicates/UndoDeletion.svelte';
+  } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -40,7 +43,7 @@
   );
 
   let isUpdating = $state(false);
-  let error = $state<string | null>(null);
+  let feedback = $state<{ tone: Exclude<FeedbackTone, 'success'>; message: string } | null>(null);
   const deleteCountId = $props.id();
   const deleteCount = $derived(Math.max(0, memberCount - 1));
 
@@ -53,6 +56,9 @@
   let mergeGeneration = 0;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
+  let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
+
+  onDestroy(() => deleteStream?.close());
 
   async function previewMerge(enabled: boolean) {
     mergeMetadata = enabled;
@@ -84,7 +90,7 @@
 
   async function setStatus(newStatus: string) {
     isUpdating = true;
-    error = null;
+    feedback = null;
     try {
       const res = await fetch(`/api/v1/duplicates/${groupId}/status`, {
         method: 'PUT',
@@ -94,7 +100,7 @@
       if (!res.ok) throw new Error('Failed to update status');
       onaction?.();
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Unknown error';
+      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
     } finally {
       isUpdating = false;
     }
@@ -105,7 +111,7 @@
     if (mergeMetadata && (mergeLoading || !mergePlanToken || mergeError)) return;
     showDeleteConfirm = false;
     isUpdating = true;
-    error = null;
+    feedback = null;
     try {
       const res = await fetch('/api/v1/batch/delete-non-primary', {
         method: 'POST',
@@ -122,20 +128,41 @@
       const jobId = json.data?.jobId;
       if (jobId) {
         deleteProgress = { progress: 0, message: 'Starting...' };
-        connectJobSSE(jobId, {
+        deleteStream?.close();
+        deleteStream = connectJobSSE(jobId, {
           onProgress: (data) => {
             deleteProgress = { progress: data.progress, message: data.message ?? '' };
           },
-          onComplete: (event) => {
-            deletionRun = deletionRunFromCompletion(event);
-            deleteProgress = null;
-            isUpdating = false;
-            showRecycleBinPrompt = true;
+          onConnectionStateChange: (state) => {
+            if (state === 'reconnecting' && deleteProgress) {
+              deleteProgress = {
+                ...deleteProgress,
+                message: 'Connection interrupted, reconnecting...',
+              };
+            }
           },
-          onError: () => {
+          onComplete: (event) => {
+            deleteStream = null;
             deleteProgress = null;
             isUpdating = false;
-            error = 'Delete operation failed';
+            const outcome = resolveDeletionOutcome(event);
+            deletionRun = outcome.deletionRun;
+            showRecycleBinPrompt = outcome.openRecycleBinPrompt;
+            if (outcome.outcome !== 'completed') {
+              feedback = {
+                tone: outcome.tone === 'error' ? 'error' : 'warning',
+                message: outcome.message,
+              };
+            }
+          },
+          onDisconnect: () => {
+            deleteStream = null;
+            deleteProgress = null;
+            isUpdating = false;
+            const outcome = deletionDisconnectedOutcome();
+            deletionRun = outcome.deletionRun;
+            showRecycleBinPrompt = outcome.openRecycleBinPrompt;
+            feedback = { tone: 'warning', message: outcome.message };
           },
         });
       } else {
@@ -143,7 +170,7 @@
         onaction?.();
       }
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Unknown error';
+      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
       isUpdating = false;
     }
   }
@@ -219,8 +246,13 @@
     </div>
   {/if}
 
-  {#if error}
-    <span class="text-ember text-sm">{error}</span>
+  {#if feedback}
+    <span
+      role={feedback.tone === 'error' ? 'alert' : 'status'}
+      class="text-sm {feedback.tone === 'error' ? 'text-ember' : 'text-warn'}"
+    >
+      {feedback.message}
+    </span>
   {/if}
 </div>
 
