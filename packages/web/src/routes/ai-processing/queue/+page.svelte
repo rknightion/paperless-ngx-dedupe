@@ -310,8 +310,11 @@
                 <!-- Table selection toggles (header and rows) stay inline: they are bare
                      icon-state toggles inside table cells, not Button-shaped actions. -->
                 <button
+                  type="button"
                   onclick={toggleSelectAll}
                   class="text-muted hover:text-ink transition-colors"
+                  aria-label={allSelected ? 'Deselect all' : 'Select all'}
+                  aria-pressed={allSelected}
                   title={allSelected ? 'Deselect all' : 'Select all'}
                 >
                   {#if allSelected}

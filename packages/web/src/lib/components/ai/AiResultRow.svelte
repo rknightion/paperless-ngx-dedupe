@@ -96,6 +96,7 @@
     {#if result.appliedStatus === 'pending_review' && !result.errorMessage}
       <span class="inline-flex gap-1">
         <button
+          type="button"
           onclick={(e) => {
             e.stopPropagation();
             onapply();
@@ -105,17 +106,19 @@
           aria-label="Apply suggestions"
           title={readOnly ? 'Paperless is read-only' : 'Apply suggestions'}
         >
-          <CheckIcon class="h-3.5 w-3.5" />
+          <CheckIcon class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
+          type="button"
           onclick={(e) => {
             e.stopPropagation();
             onreject();
           }}
           class="border-border text-muted hover:bg-canvas-deep hover:text-ink flex h-6 w-6 items-center justify-center rounded-sm border bg-transparent"
+          aria-label="Reject suggestions"
           title="Reject suggestions"
         >
-          <XIcon class="h-3.5 w-3.5" />
+          <XIcon class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </span>
     {:else}

@@ -97,8 +97,14 @@
     >
       <ArrowSquareOutIcon class="h-4 w-4" />
     </a>
-    <button onclick={onpreview} class="text-muted hover:text-accent shrink-0" title="Quick preview">
-      <EyeIcon class="h-4 w-4" />
+    <button
+      type="button"
+      onclick={onpreview}
+      class="text-muted hover:text-accent shrink-0"
+      aria-label="Quick preview"
+      title="Quick preview"
+    >
+      <EyeIcon class="h-4 w-4" aria-hidden="true" />
     </button>
     <RichTooltip position="left">
       <ConfidenceBadge score={group.confidenceScore} />

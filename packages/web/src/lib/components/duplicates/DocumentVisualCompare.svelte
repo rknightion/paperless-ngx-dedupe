@@ -89,20 +89,24 @@
       <div class="flex items-center gap-1">
         {#if secondaryCount > 1 && onnavigate}
           <button
+            type="button"
             onclick={() => onnavigate(secondaryIndex - 1)}
             disabled={!hasPrev}
             class="border-border-hover text-ink-light hover:bg-canvas-deep disabled:text-disabled disabled:border-border inline-flex h-[26px] w-[26px] items-center justify-center rounded-sm border disabled:cursor-not-allowed max-md:size-8"
+            aria-label="Previous document"
             title="Previous document"
           >
-            <CaretLeftIcon class="h-4 w-4" />
+            <CaretLeftIcon class="h-4 w-4" aria-hidden="true" />
           </button>
           <button
+            type="button"
             onclick={() => onnavigate(secondaryIndex + 1)}
             disabled={!hasNext}
             class="border-border-hover text-ink-light hover:bg-canvas-deep disabled:text-disabled disabled:border-border inline-flex h-[26px] w-[26px] items-center justify-center rounded-sm border disabled:cursor-not-allowed max-md:size-8"
+            aria-label="Next document"
             title="Next document"
           >
-            <CaretRightIcon class="h-4 w-4" />
+            <CaretRightIcon class="h-4 w-4" aria-hidden="true" />
           </button>
         {/if}
         <button

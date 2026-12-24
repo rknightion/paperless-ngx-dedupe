@@ -74,10 +74,12 @@
         </p>
       </div>
       <button
+        type="button"
         onclick={onclose}
+        aria-label="Close"
         class="text-muted hover:text-ink -mt-1 -mr-1 p-1.5 transition-colors"
       >
-        <XIcon class="h-4 w-4" />
+        <XIcon class="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
 
@@ -160,6 +162,7 @@
     <!-- Footer -->
     <div class="border-border flex items-center justify-end border-t px-6 py-4">
       <button
+        type="button"
         onclick={onclose}
         class="border-border text-ink hover:bg-canvas-deep h-7 rounded-sm border px-3 text-sm font-medium"
       >
