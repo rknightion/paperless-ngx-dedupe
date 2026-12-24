@@ -116,7 +116,7 @@
   {/if}
 
   {#if jobs.length > 0}
-    <div class="border-border bg-surface overflow-hidden rounded-lg border">
+    <div class="border-border bg-surface rounded-lg border">
       <div class="border-border flex items-center justify-between gap-3 border-b px-4 py-3">
         <h3 class="text-ink text-lg font-semibold">Recent Jobs</h3>
         <a href="/jobs" class="text-accent hover:text-accent-hover text-sm font-medium">View all</a>

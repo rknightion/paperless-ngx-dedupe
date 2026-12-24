@@ -772,13 +772,16 @@
       </div>
       <div class="mt-3 grid gap-6 sm:grid-cols-2">
         <div>
-          <label for="w-jaccard" class="text-muted flex items-center gap-1.5 text-sm">
-            Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="w-jaccard">
+              Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
+            </label>
             <InfoIcon
               text="Measures structural overlap using MinHash fingerprints of word n-grams. Best for catching near-identical documents, OCR re-scans, or minor edits. A value of 0 disables this factor."
               position="top"
+              label="More information about Jaccard weight"
             />
-          </label>
+          </div>
           <!-- Native range slider: no slider primitive exists in the component set. -->
           <input
             id="w-jaccard"
@@ -790,13 +793,16 @@
           />
         </div>
         <div>
-          <label for="w-fuzzy" class="text-muted flex items-center gap-1.5 text-sm">
-            Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="w-fuzzy">
+              Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
+            </label>
             <InfoIcon
               text="Compares document text using character-level edit distance after sorting words. Resilient to paragraph reordering. Best for catching reworded sentences, different formatting, or OCR errors."
               position="top"
+              label="More information about Fuzzy weight"
             />
-          </label>
+          </div>
           <!-- Native range slider: no slider primitive exists in the component set. -->
           <input
             id="w-fuzzy"
@@ -845,13 +851,16 @@
         <span class="text-ink font-mono text-sm font-medium">{penaltyStrength}%</span>
       </div>
       <div class="mt-3">
-        <label for="w-penalty" class="text-muted flex items-center gap-1.5 text-sm">
-          Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
+        <div class="text-muted flex items-center gap-1.5 text-sm">
+          <label for="w-penalty">
+            Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
+          </label>
           <InfoIcon
             text="Controls how strongly the discriminative classifier reduces the confidence score when documents have different dates, amounts, invoice numbers, or routes. Targets false positives from template-based documents like monthly invoices, bank statements, and travel tickets."
             position="top"
+            label="More information about Discriminative Penalty strength"
           />
-        </label>
+        </div>
         <!-- Native range slider: no slider primitive exists in the component set. -->
         <input
           id="w-penalty"
@@ -891,13 +900,14 @@
       {#if showAdvanced}
         <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label for="num-perms" class="text-muted flex items-center gap-1.5 text-sm">
-              Permutations
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="num-perms">Permutations</label>
               <InfoIcon
                 text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
                 position="top"
+                label="More information about Permutations"
               />
-            </label>
+            </div>
             <TextField
               id="num-perms"
               type="number"
@@ -908,13 +918,14 @@
             />
           </div>
           <div>
-            <label for="num-bands" class="text-muted flex items-center gap-1.5 text-sm">
-              LSH Bands
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="num-bands">LSH Bands</label>
               <InfoIcon
                 text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
                 position="top"
+                label="More information about LSH Bands"
               />
-            </label>
+            </div>
             <TextField
               id="num-bands"
               type="number"
@@ -925,13 +936,14 @@
             />
           </div>
           <div>
-            <label for="ngram-size" class="text-muted flex items-center gap-1.5 text-sm">
-              N-gram Size
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="ngram-size">N-gram Size</label>
               <InfoIcon
                 text="Number of consecutive words per shingle. Smaller values (2) catch short overlapping phrases; larger values (4–5) require longer matching sequences. Default: 3."
                 position="top"
+                label="More information about N-gram Size"
               />
-            </label>
+            </div>
             <TextField
               id="ngram-size"
               type="number"
@@ -942,13 +954,14 @@
             />
           </div>
           <div>
-            <label for="min-words" class="text-muted flex items-center gap-1.5 text-sm">
-              Min Words
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="min-words">Min Words</label>
               <InfoIcon
                 text="Documents with fewer words than this are skipped during fingerprinting. Prevents false matches on very short documents like cover pages. Default: 20."
                 position="top"
+                label="More information about Min Words"
               />
-            </label>
+            </div>
             <TextField
               id="min-words"
               type="number"
@@ -959,13 +972,14 @@
             />
           </div>
           <div>
-            <label for="fuzzy-sample" class="text-muted flex items-center gap-1.5 text-sm">
-              Fuzzy Sample Size
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="fuzzy-sample">Fuzzy Sample Size</label>
               <InfoIcon
                 text="Maximum number of characters sampled from each document for fuzzy text comparison. Higher values are more accurate but slower. Default: 10,000."
                 position="top"
+                label="More information about Fuzzy Sample Size"
               />
-            </label>
+            </div>
             <TextField
               id="fuzzy-sample"
               type="number"
@@ -1092,16 +1106,14 @@
 
       <!-- Reasoning Effort -->
       <div class="mt-4">
-        <label
-          for="ai-reasoning-effort"
-          class="text-ink flex items-center gap-1.5 text-sm font-medium"
-        >
-          Reasoning Effort
+        <div class="text-ink flex items-center gap-1.5 text-sm font-medium">
+          <label for="ai-reasoning-effort">Reasoning Effort</label>
           <InfoIcon
             text="Controls how much the model reasons before answering. 'Low' (default) is recommended - fast and cost-effective for classification. Higher levels increase thinking tokens which are billed as output tokens, potentially doubling costs at 'High'. 'None' disables reasoning entirely."
             position="bottom"
+            label="More information about Reasoning Effort"
           />
-        </label>
+        </div>
         <Select
           id="ai-reasoning-effort"
           options={reasoningEffortOptions}
@@ -1138,6 +1150,7 @@
           <InfoIcon
             text="Tags listed here will never be added or removed by AI. If a document already has one of these tags (e.g. 'email' added by Paperless-NGX mail rules), it will be preserved. Comma-separated, case-insensitive."
             position="top"
+            label="More information about Protected tags"
           />
         </div>
       </div>
@@ -1435,13 +1448,14 @@
         {#if showAiAdvanced}
           <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label for="ai-max-content" class="text-muted flex items-center gap-1.5 text-sm">
-                Max Content Length
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-max-content">Max Content Length</label>
                 <InfoIcon
                   text="Maximum number of characters (not tokens) sent to the AI per document. Documents longer than this are truncated, keeping the first 60% and last 40%. Default 8,000 chars (~2,000 tokens) balances accuracy with cost. Increase for long documents but be aware this directly increases token usage and cost."
                   position="top"
+                  label="More information about Max Content Length"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-max-content"
                 type="number"
@@ -1452,13 +1466,14 @@
               />
             </div>
             <div>
-              <label for="ai-batch" class="text-muted flex items-center gap-1.5 text-sm">
-                Concurrency
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-batch">Concurrency</label>
                 <InfoIcon
                   text="Number of documents processed in parallel. Documents are sent to the AI provider concurrently up to this limit. Default: 10."
                   position="top"
+                  label="More information about Concurrency"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-batch"
                 type="number"
@@ -1469,13 +1484,14 @@
               />
             </div>
             <div>
-              <label for="ai-delay" class="text-muted flex items-center gap-1.5 text-sm">
-                Rate Delay (ms)
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-delay">Rate Delay (ms)</label>
                 <InfoIcon
                   text="Milliseconds between launching each AI request. Set to 0 for auto-pacing based on your provider's rate limits at 85% utilization. Default: 0 (auto)."
                   position="top"
+                  label="More information about Rate Delay"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-delay"
                 type="number"
@@ -1486,13 +1502,14 @@
               />
             </div>
             <div>
-              <label for="ai-retries" class="text-muted flex items-center gap-1.5 text-sm">
-                Max Retries
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-retries">Max Retries</label>
                 <InfoIcon
                   text="Number of automatic retries when an AI request fails (e.g., network error or rate limit). The SDK handles exponential backoff between retries. Default: 3. Set to 0 to disable retries."
                   position="top"
+                  label="More information about Max Retries"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-retries"
                 type="number"
@@ -1514,13 +1531,14 @@
         </p>
 
         <div class="mt-3">
-          <label for="ai-conf-global" class="text-muted flex items-center gap-1.5 text-sm">
-            Global Minimum
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="ai-conf-global">Global Minimum</label>
             <InfoIcon
               text="Use confidence to prioritize review. Set to 0 to disable the global threshold."
               position="top"
+              label="More information about Global Minimum confidence"
             />
-          </label>
+          </div>
           <div class="mt-1 flex items-center gap-3">
             <!-- Native range slider: no slider primitive exists in the component set. -->
             <input
