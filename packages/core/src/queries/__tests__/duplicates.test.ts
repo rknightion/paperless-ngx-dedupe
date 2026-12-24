@@ -156,6 +156,72 @@ describe('duplicate inbox contract', () => {
     ).toBe('grp-2');
   });
 
+  it('getPreviousDuplicateGroupId and getNextDuplicateGroupId respect minConfidence and maxConfidence bounds', () => {
+    insertTestData(db);
+    db.update(duplicateGroup)
+      .set({ confidenceScore: 0.95 })
+      .where(eq(duplicateGroup.id, 'grp-1'))
+      .run();
+    db.update(duplicateGroup)
+      .set({ confidenceScore: 0.85 })
+      .where(eq(duplicateGroup.id, 'grp-2'))
+      .run();
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-3',
+        confidenceScore: 0.75,
+        algorithmVersion: 'v1',
+        status: 'pending',
+        createdAt: '2024-01-01T00:00:00Z',
+        updatedAt: '2024-01-01T00:00:00Z',
+      })
+      .run();
+
+    // With maxConfidence=0.9, 0.85 is the first item so Previous must be null and Next is 0.75.
+    expect(
+      duplicateQueries
+        .listDuplicateInbox(db, { queue: 'pending', maxConfidence: 0.9, limit: 10 })
+        .items.map((item) => item.id),
+    ).toEqual(['grp-2', 'grp-3']);
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBeNull();
+    expect(
+      duplicateQueries.getNextDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        afterGroupId: 'grp-2',
+      }),
+    ).toBe('grp-3');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        beforeGroupId: 'grp-3',
+      }),
+    ).toBe('grp-2');
+
+    // With minConfidence=0.8, 0.85 is the last item so Next must be null and Previous is 0.95.
+    expect(
+      duplicateQueries.getNextDuplicateGroupId(db, {
+        queue: 'pending',
+        minConfidence: 0.8,
+        afterGroupId: 'grp-2',
+      }),
+    ).toBeNull();
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        minConfidence: 0.8,
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBe('grp-1');
+  });
+
   it('exports the duplicate inbox schema and query', () => {
     expect(queryTypes).toHaveProperty('duplicateInboxQuerySchema');
     expect(duplicateQueries).toHaveProperty('listDuplicateInbox');

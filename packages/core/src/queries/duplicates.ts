@@ -122,11 +122,25 @@ function duplicateInboxBeforeWhere(cursor: {
   );
 }
 
+function duplicateInboxConfidenceWhere(bounds: { minConfidence?: number; maxConfidence?: number }) {
+  if (bounds.minConfidence === undefined && bounds.maxConfidence === undefined) return undefined;
+  return and(
+    bounds.minConfidence === undefined
+      ? undefined
+      : gte(duplicateGroup.confidenceScore, bounds.minConfidence),
+    bounds.maxConfidence === undefined
+      ? undefined
+      : lte(duplicateGroup.confidenceScore, bounds.maxConfidence),
+  );
+}
+
 function getAdjacentDuplicateGroupId(
   db: AppDatabase,
   query: {
     queue: DuplicateInboxQueue;
     correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
     groupId: string;
     direction: 'next' | 'previous';
   },
@@ -167,6 +181,7 @@ function getAdjacentDuplicateGroupId(
         and(
           duplicateInboxQueueWhere(query.queue),
           duplicateInboxCorrespondentWhere(query.correspondent),
+          duplicateInboxConfidenceWhere(query),
           positionWhere,
         ),
       )
@@ -179,11 +194,19 @@ function getAdjacentDuplicateGroupId(
 /** Find the next queue row even after the current group leaves that queue. */
 export function getNextDuplicateGroupId(
   db: AppDatabase,
-  query: { queue: DuplicateInboxQueue; correspondent?: string; afterGroupId: string },
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
+    afterGroupId: string;
+  },
 ): string | null {
   return getAdjacentDuplicateGroupId(db, {
     queue: query.queue,
     correspondent: query.correspondent,
+    minConfidence: query.minConfidence,
+    maxConfidence: query.maxConfidence,
     groupId: query.afterGroupId,
     direction: 'next',
   });
@@ -192,11 +215,19 @@ export function getNextDuplicateGroupId(
 /** Find the previous queue row even after the current group leaves that queue. */
 export function getPreviousDuplicateGroupId(
   db: AppDatabase,
-  query: { queue: DuplicateInboxQueue; correspondent?: string; beforeGroupId: string },
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
+    beforeGroupId: string;
+  },
 ): string | null {
   return getAdjacentDuplicateGroupId(db, {
     queue: query.queue,
     correspondent: query.correspondent,
+    minConfidence: query.minConfidence,
+    maxConfidence: query.maxConfidence,
     groupId: query.beforeGroupId,
     direction: 'previous',
   });
@@ -207,14 +238,7 @@ export function listDuplicateInbox(
   query: DuplicateInboxQuery,
 ): DuplicateInboxPage {
   const correspondentWhere = duplicateInboxCorrespondentWhere(query.correspondent);
-  const confidenceWhere = and(
-    query.minConfidence === undefined
-      ? undefined
-      : gte(duplicateGroup.confidenceScore, query.minConfidence),
-    query.maxConfidence === undefined
-      ? undefined
-      : lte(duplicateGroup.confidenceScore, query.maxConfidence),
-  );
+  const confidenceWhere = duplicateInboxConfidenceWhere(query);
   const cursor = query.cursor ? decodeDuplicateInboxCursor(query.cursor) : null;
   const cursorWhere = cursor ? duplicateInboxAfterWhere(cursor) : undefined;
   const where = and(
