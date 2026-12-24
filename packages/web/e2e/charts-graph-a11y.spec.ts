@@ -214,9 +214,11 @@ test.describe('Charts and similarity graph accessibility', () => {
 
     // Move by Tab from document list into connection list and activate a connection via Space
     const connectionsList = explorer.getByRole('list', { name: 'Graph connections' });
-    const ignoredEdgeButton = connectionsList.getByRole('button', {
-      name: /Test Document 3 .* Test Document 4.*82\.0% confidence/,
-    });
+    const ignoredEdgeButton = connectionsList
+      .getByRole('button', {
+        name: /Test Document [345] .* Test Document [345].*82\.0% confidence.*Ignored/,
+      })
+      .first();
     let reachedEdge = false;
     for (let step = 0; step < 15; step++) {
       await page.keyboard.press('Tab');

@@ -79,9 +79,9 @@ test.describe('Documents Page', () => {
 
     await expect(page.getByLabel('Search title or OCR')).toHaveValue('invoice');
     await expect(page.getByLabel('OCR content')).toHaveValue('false');
-    await expect(page.getByLabel('Correspondent')).toHaveValue('Alice Corp');
-    await expect(page.getByLabel('Document type')).toHaveValue('Invoice');
-    await expect(page.getByLabel('Tag')).toHaveValue('finance');
+    await expect(page.getByLabel('Correspondent', { exact: true })).toHaveValue('Alice Corp');
+    await expect(page.getByLabel('Document type', { exact: true })).toHaveValue('Invoice');
+    await expect(page.getByLabel('Tag', { exact: true })).toHaveValue('finance');
     await expect(page.getByLabel('Custom field ID', { exact: true })).toHaveValue('7');
     await expect(page.getByLabel('Custom field value', { exact: true })).toHaveValue('[1,2]');
     await expect(page.getByLabel('Duplicate involvement')).toHaveValue('involved');
