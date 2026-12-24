@@ -49,7 +49,7 @@ server that implements Chat Completions instead; restart after changing either e
 Chat requests use `response_format` with the same classification schema and `max_completion_tokens`
 for the output limit; with a base URL it also sends the legacy `max_tokens`, and an effort of `none`
 is sent explicitly instead of omitted, so servers such as Ollama turn thinking off. Refusals, truncated output and invalid JSON remain per-document failures;
-reported prompt, completion and cached token usage is retained even for rejected output. Model names are entered manually, and extraction quality depends on the model.
+reported prompt, completion and cached token usage is retained even for rejected output. Extraction quality depends on the model.
 Failures remain isolated to each document. Scheduled processing uses cached prices or the custom prices described below.
 
 Leaving both variables unset keeps the default OpenAI endpoint, authentication requirement and request behaviour.
@@ -61,7 +61,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | Setting | Default | Range | Description |
 | --- | --- | --- | --- |
 | `provider` | `openai` | `openai` | LLM provider to use |
-| `model` | `gpt-6-luna` | see below | Model identifier |
+| `model` | `gpt-6-luna` | 1 to 200 characters after trimming | Model identifier |
 | `customInputPricePerMTok` | `0` | finite number, 0 or greater | USD per million input tokens when no cached model price exists |
 | `customOutputPricePerMTok` | `0` | finite number, 0 or greater | USD per million output tokens when no cached model price exists |
 | `promptTemplate` | built-in | string | Prompt template with placeholders |
@@ -96,6 +96,12 @@ explicit opt-in and is disabled by default. It creates results for review; it ne
 suggestions to Paperless automatically.
 
 ### Available Models
+
+Choose a preset in **Settings > AI Processing**, or enter a custom model ID supported by your
+endpoint. Use **Test AI Connection** to test the entered ID before saving it. The test makes a
+real structured-output request with synthetic input, not your documents, so your provider may
+charge for it. The result reports token usage or a failure category and hint. For the timeout,
+budget rules and API response, see the [API reference](api-reference.md).
 
 | Model ID | Name |
 | --- | --- |
