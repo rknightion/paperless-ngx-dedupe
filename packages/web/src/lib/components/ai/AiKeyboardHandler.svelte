@@ -1,6 +1,10 @@
 <script lang="ts">
   import type { AiFieldSelection, AiResultSummary } from '@paperless-dedupe/core';
-  import { isAiKeyboardActionAllowed, shouldIgnoreAiShortcutTarget } from './ai-keyboard';
+  import { Button } from '$lib/components';
+  import KeyboardShortcutsDialog from '$lib/components/KeyboardShortcutsDialog.svelte';
+  import { isOpenModalDialogPresent } from '$lib/keyboard/shortcut-guard';
+  import { shortcutsPreference } from '$lib/shortcuts-preference.svelte';
+  import { resolveAiShortcut } from './ai-keyboard';
   import {
     selectNextResult,
     selectPrevResult,
@@ -18,96 +22,99 @@
   }
 
   let { results, onapply, onreject, searchInputRef }: Props = $props();
+  let helpOpen = $state(false);
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
-      return;
-    }
+  const shortcuts = [
+    ['j', 'Next result'],
+    ['k', 'Previous result'],
+    ['a', 'Apply selected fields'],
+    ['r', 'Reject result'],
+    ['1', 'Toggle correspondent'],
+    ['2', 'Toggle document type'],
+    ['3', 'Toggle tags'],
+    ['/', 'Focus search'],
+    ['?', 'Show shortcut help'],
+    ['Esc', 'Close details'],
+  ] as const;
 
-    // Skip if focus is in an input, textarea, select, or contenteditable
-    const target = e.target as HTMLElement;
-    if (shouldIgnoreAiShortcutTarget(target)) {
-      return;
-    }
+  function handleKeydown(event: KeyboardEvent) {
+    const id = getActiveResultId();
+    const activeResult = results.find((item) => item.id === id);
+    const selection = id ? fieldSelections.get(id) : null;
+    const hasFieldSelection = Boolean(
+      selection &&
+      (selection.title ||
+        selection.correspondent ||
+        selection.documentType ||
+        selection.tags ||
+        selection.processedTag ||
+        selection.customFieldIds.length > 0),
+    );
 
-    switch (e.key) {
-      case 'j':
-        e.preventDefault();
+    const action = resolveAiShortcut(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        repeat: event.repeat,
+        isComposing: event.isComposing,
+        defaultPrevented: event.defaultPrevented,
+        target: event.target instanceof HTMLElement ? event.target : null,
+      },
+      {
+        enabled: shortcutsPreference.enabled,
+        dialogOpen: isOpenModalDialogPresent(),
+        hasActiveDetail: Boolean(id),
+        activeResult,
+        hasFieldSelection,
+      },
+    );
+    if (!action) return;
+
+    event.preventDefault();
+    switch (action) {
+      case 'next':
         selectNextResult(results);
         break;
-      case 'k':
-        e.preventDefault();
+      case 'prev':
         selectPrevResult(results);
         break;
-      case 'a': {
-        const id = getActiveResultId();
-        const result = results.find((item) => item.id === id);
-        const selection = id ? fieldSelections.get(id) : null;
-        if (
-          id &&
-          isAiKeyboardActionAllowed(result, 'apply') &&
-          selection &&
-          (selection.title ||
-            selection.correspondent ||
-            selection.documentType ||
-            selection.tags ||
-            selection.processedTag ||
-            selection.customFieldIds.length > 0)
-        ) {
-          e.preventDefault();
-          onapply(id, selection);
-        }
+      case 'apply':
+        if (id && selection) onapply(id, selection);
         break;
-      }
-      case 'r': {
-        const id = getActiveResultId();
-        const result = results.find((item) => item.id === id);
-        if (id && isAiKeyboardActionAllowed(result, 'reject')) {
-          e.preventDefault();
-          onreject(id);
-        }
+      case 'reject':
+        if (id) onreject(id);
         break;
-      }
-      case '1':
-        {
-          const id = getActiveResultId();
-          const result = results.find((item) => item.id === id);
-          if (id && isAiKeyboardActionAllowed(result, 'toggle-field')) {
-            e.preventDefault();
-            toggleField(id, 'correspondent');
-          }
-        }
+      case 'toggle-correspondent':
+        if (id) toggleField(id, 'correspondent');
         break;
-      case '2':
-        {
-          const id = getActiveResultId();
-          const result = results.find((item) => item.id === id);
-          if (id && isAiKeyboardActionAllowed(result, 'toggle-field')) {
-            e.preventDefault();
-            toggleField(id, 'documentType');
-          }
-        }
+      case 'toggle-document-type':
+        if (id) toggleField(id, 'documentType');
         break;
-      case '3':
-        {
-          const id = getActiveResultId();
-          const result = results.find((item) => item.id === id);
-          if (id && isAiKeyboardActionAllowed(result, 'toggle-field')) {
-            e.preventDefault();
-            toggleField(id, 'tags');
-          }
-        }
+      case 'toggle-tags':
+        if (id) toggleField(id, 'tags');
         break;
-      case '/':
-        e.preventDefault();
+      case 'search':
         searchInputRef?.focus();
         break;
-      case 'Escape':
-        e.preventDefault();
+      case 'close-detail':
         closeDetail();
+        break;
+      case 'help':
+        helpOpen = true;
         break;
     }
   }
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
+<Button variant="secondary" size="sm" onclick={() => (helpOpen = true)}>
+  Keyboard shortcuts (?)
+</Button>
+<KeyboardShortcutsDialog
+  bind:open={helpOpen}
+  {shortcuts}
+  note="Shortcuts pause while typing or a dialog is open. Applying always opens a preflight preview first."
+/>

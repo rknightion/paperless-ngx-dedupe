@@ -1,19 +1,10 @@
+import { isShortcutModifierBlocked, type ShortcutEventLike } from '$lib/keyboard/shortcut-guard';
+
 export type DuplicateKeyboardAction =
   'not-duplicate' | 'keep-all' | 'delete' | 'skip' | 'compare' | 'primary' | 'help';
 
-interface ShortcutEvent {
-  key: string;
-  ctrlKey?: boolean;
-  altKey?: boolean;
-  metaKey?: boolean;
-  shiftKey?: boolean;
-  repeat?: boolean;
-  isComposing?: boolean;
-  defaultPrevented?: boolean;
-  target?: { tagName?: string; isContentEditable?: boolean } | null;
-}
-
 export interface DuplicateShortcutState {
+  enabled?: boolean;
   dialogOpen: boolean;
   pending: boolean;
   canDelete: boolean;
@@ -24,23 +15,21 @@ export interface DuplicateShortcutState {
 
 /** Resolve review keys without changing focus, preventing defaults or performing an action. */
 export function resolveDuplicateShortcut(
-  event: ShortcutEvent,
+  event: ShortcutEventLike,
   state: DuplicateShortcutState,
 ): DuplicateKeyboardAction | null {
   if (
-    event.defaultPrevented ||
-    event.repeat ||
-    event.isComposing ||
+    state.enabled === false ||
     state.dialogOpen ||
-    event.ctrlKey ||
-    event.altKey ||
-    event.metaKey ||
-    event.shiftKey
-  )
+    isShortcutModifierBlocked(event, { allowShift: event.key === '?' })
+  ) {
     return null;
+  }
   const target = event.target;
-  if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? ''))
+  const tagName = target?.tagName?.toUpperCase() ?? '';
+  if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName)) {
     return null;
+  }
   if (event.key === '?') return 'help';
   if (event.key === 'n' && state.pending) return 'not-duplicate';
   if (event.key === 'k' && state.pending) return 'keep-all';

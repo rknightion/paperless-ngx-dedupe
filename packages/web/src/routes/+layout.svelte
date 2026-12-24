@@ -6,6 +6,7 @@
   import ActivityLiveRegion from '$lib/components/activity/ActivityLiveRegion.svelte';
   import ThemeToggle from '$lib/components/ui/ThemeToggle.svelte';
   import { type IconComponent } from '$lib/components/ui/icon-types';
+  import { shortcutsPreference } from '$lib/shortcuts-preference.svelte';
   import { theme } from '$lib/theme/ThemeStore.svelte';
   import '../app.css';
   import mark from '$lib/theme/mark-dark.svg';
@@ -108,6 +109,7 @@
     // The inline script in app.html has already painted the class; this only
     // adopts the stored preference and starts following the OS.
     const stopTheme = theme.init();
+    const stopShortcuts = shortcutsPreference.init();
     void activity.start();
     if (data.faroEnabled) {
       initFaroRouteTracking();
@@ -123,6 +125,7 @@
       query.removeEventListener('change', onChange);
       activity.stop();
       stopTheme();
+      stopShortcuts();
     };
   });
 

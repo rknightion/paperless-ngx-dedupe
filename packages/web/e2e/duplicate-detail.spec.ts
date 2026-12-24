@@ -379,8 +379,7 @@ test.describe('Duplicate review shortcuts', () => {
       await page.keyboard.type('nkds?p');
       await expect(page.getByLabel('Synthetic typing target')).toHaveValue('nkds?p');
       await page.getByLabel('Synthetic typing target').evaluate((e) => e.remove());
-      for (const key of ['Control+n', 'Alt+k', 'Meta+d', 'Shift+N', 'Shift+?'])
-        await page.keyboard.press(key);
+      for (const key of ['Control+n', 'Alt+k', 'Meta+d', 'Shift+N']) await page.keyboard.press(key);
       expect(
         (await (await request.get(`/api/v1/duplicates/${seed.groupIds[0]}`)).json()).data.status,
       ).toBe('pending');
@@ -417,7 +416,7 @@ test.describe('Duplicate review shortcuts', () => {
     await expect(
       page.getByRole('button', { name: 'Keyboard shortcuts (?)', exact: true }),
     ).toBeVisible();
-    await page.keyboard.press('?');
+    await page.keyboard.press('Shift+?');
     const help = page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true });
     await expect(help).toBeVisible();
     for (const key of ['n', 'k', 'd', 's', '1–9', 'p', '?'])
@@ -428,6 +427,10 @@ test.describe('Duplicate review shortcuts', () => {
     expect(
       (await (await request.get(`/api/v1/duplicates/${seed.groupIds[0]}`)).json()).data.status,
     ).toBe('pending');
+    await page.keyboard.press('Escape');
+    await expect(help).not.toBeVisible();
+    await page.keyboard.press('?');
+    await expect(help).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(help).not.toBeVisible();
     await page.keyboard.press('s');
