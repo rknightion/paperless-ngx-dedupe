@@ -270,7 +270,7 @@ test.describe('Settings Page', () => {
       await expect(promptInput).toHaveValue(/You are a document classification assistant/);
 
       await page.getByRole('button', { name: 'Show Custom Tag Alias Map' }).click();
-      const aliasInput = page.getByLabel('Tag Alias Map');
+      const aliasInput = page.getByLabel('Tag Alias Map', { exact: true });
       await expect(aliasInput).toHaveValue(customAliases);
 
       const aliasRevertResponse = page.waitForResponse(
@@ -300,8 +300,10 @@ test.describe('Settings Page', () => {
         /You are a document classification assistant/,
       );
       await page.getByRole('button', { name: 'Show Tag Alias Map' }).click();
-      await expect(page.getByLabel('Tag Alias Map')).not.toHaveValue(customAliases);
-      await expect(page.getByLabel('Tag Alias Map')).not.toHaveValue('');
+      await expect(page.getByLabel('Tag Alias Map', { exact: true })).not.toHaveValue(
+        customAliases,
+      );
+      await expect(page.getByLabel('Tag Alias Map', { exact: true })).not.toHaveValue('');
 
       const persisted = (await (await request.get('/api/v1/ai/config')).json()).data;
       expect(persisted.batchSize).toBe(17);
@@ -356,9 +358,11 @@ test.describe('Settings Page', () => {
         .first()
         .click();
 
-      await expect(page.locator('#ai-processing').getByRole('alert')).toContainText(
-        'Reset failed on server',
-      );
+      await expect(
+        page.locator('#ai-processing').getByRole('alert').filter({
+          hasText: 'Reset failed on server',
+        }),
+      ).toBeVisible();
       await expect(page.getByText('Prompt reverted to default')).toHaveCount(0);
       await expect(page.getByLabel('Prompt Template')).toHaveValue(customPrompt);
 
@@ -369,11 +373,13 @@ test.describe('Settings Page', () => {
         .last()
         .click();
 
-      await expect(page.locator('#ai-processing').getByRole('alert')).toContainText(
-        'Reset failed on server',
-      );
+      await expect(
+        page.locator('#ai-processing').getByRole('alert').filter({
+          hasText: 'Reset failed on server',
+        }),
+      ).toBeVisible();
       await expect(page.getByText('Tag alias map reverted to default')).toHaveCount(0);
-      await expect(page.getByLabel('Tag Alias Map')).toHaveValue(customAliases);
+      await expect(page.getByLabel('Tag Alias Map', { exact: true })).toHaveValue(customAliases);
 
       await page.unroute('**/api/v1/ai/config');
       const persisted = (await (await request.get('/api/v1/ai/config')).json()).data;
