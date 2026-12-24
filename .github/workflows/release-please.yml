@@ -45,7 +45,7 @@ jobs:
       # failure here is infrastructure, not the commit.
       - name: Mint a scoped release token
         id: bao
-        uses: rknightion/.github/.github/actions/broker-token@48053f28285f785efb61965a7dbb265e4cc76e90 # v1.64.4
+        uses: rknightion/.github/.github/actions/broker-token@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
         with:
           permission-set: release-please-paperless-ngx-dedupe
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
