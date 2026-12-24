@@ -84,7 +84,7 @@ The Node adapter limits request bodies independently of API validation. Large ba
 | `AI_OPENAI_BASE_URL` | No | - | Absolute http or https endpoint for an OpenAI-compatible server or Cloudflare AI Gateway route |
 | `AI_OPENAI_GATEWAY_TOKEN` | No | - | Cloudflare AI Gateway token; requires an https gateway base URL |
 | `AI_OPENAI_API_STYLE` | No | `responses` | `responses` for Responses API or `chat` for JSON-schema Chat Completions |
-| `AI_OPENAI_TIMEOUT_MS` | No | `900000` | Per-attempt AI request timeout in milliseconds; positive integer |
+| `AI_OPENAI_TIMEOUT_MS` | No | `900000` for batch; `60000` for single-result reprocess | Per-attempt AI request timeout in milliseconds; positive integer overriding both defaults |
 
 The API key is required when `AI_ENABLED=true` unless `AI_OPENAI_BASE_URL` is set. Runtime settings (model, prompt, etc.) are configured in the Settings page or via API. See [AI Processing](ai-processing.md) for full details.
 
