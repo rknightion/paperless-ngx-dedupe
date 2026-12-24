@@ -527,7 +527,11 @@
       </div>
     </div>
     <div class="mt-3">
-      <ProgressBar progress={applyProgress} message={applyMessage} />
+      <ProgressBar
+        progress={applyProgress}
+        message={applyMessage}
+        ariaLabel={aiMutationCopy(activeOperation).heading}
+      />
     </div>
   </div>
 {/if}

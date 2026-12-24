@@ -212,6 +212,7 @@
         <ProgressBar
           progress={data.stats.ocrCoverage.percentage / 100}
           message="{data.stats.ocrCoverage.withContent} of {data.stats.totalDocuments} documents"
+          ariaLabel="OCR Coverage"
           animated={false}
         />
       </div>

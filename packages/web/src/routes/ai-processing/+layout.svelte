@@ -459,7 +459,12 @@
         </Button>
       </div>
       <div class="mt-3">
-        <ProgressBar progress={jobProgress} phaseProgress={jobPhaseProgress} message={jobMessage} />
+        <ProgressBar
+          progress={jobProgress}
+          phaseProgress={jobPhaseProgress}
+          message={jobMessage}
+          ariaLabel="AI document processing progress"
+        />
       </div>
     </div>
   {/if}

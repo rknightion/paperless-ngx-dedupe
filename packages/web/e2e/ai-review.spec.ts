@@ -183,7 +183,7 @@ test.describe('unified AI review inbox', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/ai-processing/review');
     const result = page
-      .locator('main [role="button"]')
+      .getByRole('main')
       .getByRole('checkbox', { name: 'Select Test Document 1', exact: true });
     await result.focus();
     await page.keyboard.press('Space');
@@ -331,7 +331,7 @@ test.describe('unified AI review inbox', () => {
     const detailResponse = page.waitForResponse((response) =>
       response.url().includes('/api/v1/ai/results/ai-review-audit?mode=inbox'),
     );
-    await page.getByRole('button', { name: /Test Document 4 Partial/ }).click();
+    await page.getByRole('button', { name: 'Test Document 4', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
 
     await expect(page.getByRole('heading', { name: 'Apply Audit' })).toBeVisible();

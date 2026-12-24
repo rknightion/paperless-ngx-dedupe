@@ -297,15 +297,19 @@
                     ? 'bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'
                     : 'hover:bg-canvas-deep'}"
                   onclick={() => openDetail(result.id)}
-                  onkeydown={(e) => e.key === 'Enter' && openDetail(result.id)}
-                  tabindex="0"
-                  role="button"
                 >
                   <td class="py-2 pr-3 pl-6">
                     <div class="min-w-0">
-                      <p class="text-ink line-clamp-2 text-base font-medium">
+                      <button
+                        type="button"
+                        class="text-ink hover:text-accent line-clamp-2 text-left text-base font-medium hover:underline"
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          openDetail(result.id);
+                        }}
+                      >
                         {result.documentTitle}
-                      </p>
+                      </button>
                       <p
                         class="status-word {aiStatusWord(result.appliedStatus)
                           .colorClass} sm:hidden"
@@ -396,6 +400,7 @@
     <!-- Detail Drawer -->
     {#if activeResultId}
       <aside
+        aria-label="AI result details"
         class="border-border bg-canvas sticky top-4 max-h-[calc(100vh-8rem)] w-[380px] shrink-0 overflow-y-auto border-l"
       >
         {#if detailLoadState === 'loading'}
