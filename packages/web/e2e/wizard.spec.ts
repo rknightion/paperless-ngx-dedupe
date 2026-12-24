@@ -341,7 +341,9 @@ test.describe('Bulk Operations Wizard', () => {
 
     expect(previewRequests).toBe(1);
     expect(previewDocumentCount).toBe(2);
-    await expect(page.locator('dd').filter({ hasText: 'non-primary' })).toHaveText('2 non-primary');
+    await expect(page.locator('dd').filter({ hasText: /^\d+ non-primary$/ })).toHaveText(
+      '2 non-primary',
+    );
     expect(submittedPayloads).toEqual([]);
 
     const executeButton = page.getByRole('button', { name: 'Execute', exact: true });
