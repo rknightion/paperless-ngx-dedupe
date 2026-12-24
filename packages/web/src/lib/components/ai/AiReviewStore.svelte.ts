@@ -28,12 +28,6 @@ export const activeReviewState = $state<{
 export function getActiveResultId(): string | null {
   return activeReviewState.resultId;
 }
-export function getActiveResultDetail(): AiResultDetail | null {
-  return activeReviewState.detail;
-}
-export function getDetailLoadState(): 'idle' | 'loading' | 'loaded' | 'error' {
-  return activeReviewState.loadState;
-}
 
 // ── Toasts ──
 let _toasts = $state<Toast[]>([]);
@@ -125,12 +119,6 @@ export function removeSelection(id: string): void {
   selectedIds.delete(id);
 }
 
-export function pruneSelection(validIds: Set<string>): void {
-  for (const id of selectedIds) {
-    if (!validIds.has(id)) selectedIds.delete(id);
-  }
-}
-
 // ── Detail Functions ──
 export function selectResult(id: string): void {
   activeReviewState.resultId = id;
@@ -180,17 +168,6 @@ export function selectPrevResult(results: AiResultSummary[]): void {
 }
 
 // ── Field Selection Functions ──
-export function getFieldSelection(
-  resultId: string,
-  result: AiResultSummary,
-  extractEnabled?: ExtractEnabled,
-): AiFieldSelection {
-  if (!fieldSelections.has(resultId)) {
-    fieldSelections.set(resultId, createDefaultFieldSelection(result, extractEnabled));
-  }
-  return fieldSelections.get(resultId)!;
-}
-
 export function initializeFieldSelection(
   resultId: string,
   result: AiResultSummary,

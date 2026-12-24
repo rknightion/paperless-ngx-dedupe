@@ -104,7 +104,6 @@ export { migrateDatabase } from './db/migrate.js';
 // Reviewed mutations
 export {
   claimDuplicateDeletionPlan,
-  consumeDuplicateDeletionPlan,
   completeDuplicateDeletionPlan,
   createDuplicateDeletionPlan,
   finalizeDuplicateGroupLocally,
@@ -388,7 +387,6 @@ export {
   batchSetStatus,
   buildGroupWhere,
   archiveAndDeleteMembers,
-  backfillDeletedGroupArchives,
   removeMemberFromGroup,
   removeDocumentFromAllGroups,
   StatusTransitionError,
@@ -513,16 +511,7 @@ export type {
   UnprocessedDocumentFilters,
 } from './ai/queries.js';
 export { normalizeSuggestedLabel, normalizeSuggestedTags } from './ai/normalize.js';
-export { discoverCustomFieldCandidates } from './ai/custom-field-discovery.js';
-export type {
-  CustomFieldCandidate,
-  CustomFieldDiscoveryOptions,
-  CustomFieldDiscoveryResult,
-} from './ai/custom-field-discovery.js';
-export {
-  adaptCustomFieldDiscoveryV2ToLegacy,
-  scanCustomFieldCandidatesV2,
-} from './ai/custom-field-discovery-v2.js';
+export { scanCustomFieldCandidatesV2 } from './ai/custom-field-discovery-v2.js';
 export type {
   CustomFieldCandidateV2,
   CustomFieldDiscoveryOptionsV2,

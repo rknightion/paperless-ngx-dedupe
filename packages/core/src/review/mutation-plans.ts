@@ -545,9 +545,6 @@ export function claimDuplicateDeletionPlan(
   }
 }
 
-/** @deprecated Use claimDuplicateDeletionPlan with the durable job identity. */
-export const consumeDuplicateDeletionPlan = claimDuplicateDeletionPlan;
-
 export function getDuplicateDeletionCheckpointState(
   sqlite: Database.Database,
   planId: string,
