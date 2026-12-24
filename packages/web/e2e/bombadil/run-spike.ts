@@ -149,12 +149,14 @@ export const MOCK_AI_EXTRACTION_RESPONSE = {
   correspondent: 'Alice Corp',
   documentType: 'Invoice',
   tags: ['finance'],
+  created: '2024-03-15',
   customFields: [],
   confidence: {
     title: 0.9,
     correspondent: 0.9,
     documentType: 0.9,
     tags: 0.9,
+    created: 0.9,
   },
   evidence: 'Mocked local OpenAI stub response',
 };

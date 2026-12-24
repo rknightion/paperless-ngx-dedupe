@@ -7,6 +7,7 @@ import { document } from '../../schema/sqlite/documents.js';
 import { getAiResultGroups } from '../grouping.js';
 import { computeApplyPreflight } from '../preflight.js';
 import { type AiResultFilters, getAiResults, listAiReviewInbox } from '../queries.js';
+import { computeAiAverageConfidence, parseAiConfidence } from '../result-filters.js';
 import { resolveProcessScope, resolveResultIdsForApplyScope } from '../scopes.js';
 
 function createMockClient(): PaperlessClient {
@@ -333,6 +334,273 @@ describe('AI filter and confidence parity across views and actions', () => {
       high: 1,
       medium: 1,
       low: 2,
+    });
+  });
+
+  it('includes suggested date changes in changedOnly and ignores null suggestedCreated', () => {
+    db.insert(document)
+      .values([
+        {
+          id: 'doc-date-changed',
+          paperlessId: 20,
+          title: 'Date changed doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-date-null',
+          paperlessId: 21,
+          title: 'Null suggested date doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-date-same',
+          paperlessId: 22,
+          title: 'Same date doc',
+          createdDate: '2024-03-15',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+
+    db.insert(aiProcessingResult)
+      .values([
+        {
+          id: 'res-date-changed',
+          documentId: 'doc-date-changed',
+          paperlessId: 20,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-01-01',
+          suggestedCreated: '2024-03-15',
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.95}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'res-date-null',
+          documentId: 'doc-date-null',
+          paperlessId: 21,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-01-01',
+          suggestedCreated: null,
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.0}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-02T00:00:00Z',
+        },
+        {
+          id: 'res-date-same',
+          documentId: 'doc-date-same',
+          paperlessId: 22,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-03-15',
+          suggestedCreated: '2024-03-15',
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.95}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-03T00:00:00Z',
+        },
+      ])
+      .run();
+
+    const inbox = listAiReviewInbox(db, { queue: 'review', changedOnly: true, limit: 20 });
+    expect(inbox.items.map((item) => item.id)).toEqual(['res-date-changed']);
+
+    const offsetList = getAiResults(db, { changedOnly: true }, 20, 0);
+    expect(offsetList.items.map((item) => item.id)).toEqual(['res-date-changed']);
+  });
+
+  it('maintains SQL and JS confidence parity across 4-field, 5-field (integer and real), and malformed created values', async () => {
+    db.insert(document)
+      .values([
+        {
+          id: 'doc-4f',
+          paperlessId: 30,
+          title: 'Four field high',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-5f-int',
+          paperlessId: 31,
+          title: 'Five field integer created',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-5f-real',
+          paperlessId: 32,
+          title: 'Five field real created',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-malformed-created',
+          paperlessId: 33,
+          title: 'Malformed string created',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+
+    db.insert(aiProcessingResult)
+      .values([
+        {
+          id: 'res-4f',
+          documentId: 'doc-4f',
+          paperlessId: 30,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          suggestedTitle: 'A',
+          // 4-field average: 3.6 / 4 = 0.90 (high)
+          confidenceJson: '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'res-5f-int',
+          documentId: 'doc-5f-int',
+          paperlessId: 31,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          suggestedTitle: 'B',
+          suggestedCreated: '2024-03-15',
+          // 5-field average with integer created=1: (0.8 + 0.8 + 0.8 + 0.8 + 1) / 5 = 0.84 (high)
+          confidenceJson:
+            '{"title":0.8,"correspondent":0.8,"documentType":0.8,"tags":0.8,"created":1}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-02T00:00:00Z',
+        },
+        {
+          id: 'res-5f-real',
+          documentId: 'doc-5f-real',
+          paperlessId: 32,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          suggestedTitle: 'C',
+          suggestedCreated: '2024-03-15',
+          // 5-field average with real created=0.2: (0.9 + 0.9 + 0.9 + 0.9 + 0.2) / 5 = 0.76 (medium)
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.2}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-03T00:00:00Z',
+        },
+        {
+          id: 'res-malformed-created',
+          documentId: 'doc-malformed-created',
+          paperlessId: 33,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          suggestedTitle: 'D',
+          // Malformed non-numeric created must fall back to 4-field average: 3.6 / 4 = 0.90 (high)
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":"bad"}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-04T00:00:00Z',
+        },
+      ])
+      .run();
+
+    // Verify JS average helper matches expected values
+    expect(
+      computeAiAverageConfidence(
+        parseAiConfidence('{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9}'),
+      ),
+    ).toBeCloseTo(0.9, 6);
+    expect(
+      computeAiAverageConfidence(
+        parseAiConfidence(
+          '{"title":0.8,"correspondent":0.8,"documentType":0.8,"tags":0.8,"created":1}',
+        ),
+      ),
+    ).toBeCloseTo(0.84, 6);
+    expect(
+      computeAiAverageConfidence(
+        parseAiConfidence(
+          '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.2}',
+        ),
+      ),
+    ).toBeCloseTo(0.76, 6);
+    expect(
+      computeAiAverageConfidence(
+        parseAiConfidence(
+          '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":"bad"}',
+        ),
+      ),
+    ).toBeCloseTo(0.9, 6);
+
+    // SQL sorting matches JS averages: 0.90 (newer first: res-malformed-created, res-4f), 0.84 (res-5f-int), 0.76 (res-5f-real)
+    const inbox = listAiReviewInbox(db, { queue: 'review', limit: 20 });
+    expect(inbox.items.map((item) => item.id)).toEqual([
+      'res-malformed-created',
+      'res-4f',
+      'res-5f-int',
+      'res-5f-real',
+    ]);
+
+    const highResults = getAiResults(db, { minConfidence: 0.8 }, 20, 0);
+    expect(highResults.items.map((item) => item.id).sort()).toEqual([
+      'res-4f',
+      'res-5f-int',
+      'res-malformed-created',
+    ]);
+
+    const mediumResults = getAiResults(db, { minConfidence: 0.5, maxConfidence: 0.79 }, 20, 0);
+    expect(mediumResults.items.map((item) => item.id)).toEqual(['res-5f-real']);
+
+    const bands = getAiResultGroups(db, 'confidenceBand');
+    const bandCounts = Object.fromEntries(bands.groups.map((group) => [group.key, group.count]));
+    expect(bandCounts).toEqual({
+      'High Confidence (>=80%)': 3,
+      'Medium Confidence (50-79%)': 1,
+    });
+
+    const preflight = await computeApplyPreflight(
+      db,
+      createMockClient(),
+      { type: 'all_pending' },
+      { fields: ['title'], allowClearing: false, createMissingEntities: true },
+    );
+    expect(preflight.confidenceDistribution).toEqual({
+      high: 3,
+      medium: 1,
+      low: 0,
     });
   });
 });

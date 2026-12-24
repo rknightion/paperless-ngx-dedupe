@@ -78,6 +78,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `extractCorrespondent` | `true` | boolean | Include correspondent recommendations in results |
 | `extractDocumentType` | `true` | boolean | Include document-type recommendations in results |
 | `extractTags` | `true` | boolean | Include tag recommendations in results |
+| `extractCreated` | `true` | boolean | Include document creation date (`YYYY-MM-DD`) recommendations in results |
 | `extractCustomFields` | `false` | boolean | Recommend values for existing Paperless custom fields |
 | `reasoningEffort` | `low` | `none`, `low`, `medium`, `high` | Reasoning effort level |
 | `maxRetries` | `10` | 0--20 | Batch runs cap SDK retries at 2 and also re-queue rate-limited and unavailable-provider requests for up to 3 passes. Single-result reprocess caps the configured retry count at 2. |
@@ -86,6 +87,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `confidenceThresholdCorrespondent` | `0` | 0--1 | Per-field override for correspondent |
 | `confidenceThresholdDocumentType` | `0` | 0--1 | Per-field override for document type |
 | `confidenceThresholdTags` | `0` | 0--1 | Per-field override for tags |
+| `confidenceThresholdCreated` | `0` | 0 to 1 | Per-field override for document creation date |
 | `protectedTagsEnabled` | `false` | boolean | Preserve configured tags during reviewed apply |
 | `protectedTagNames` | `["email"]` | string array | Tags protected from AI-driven changes |
 | `tagAliasesEnabled` | `false` | boolean | Normalize suggested tags through the alias map |
@@ -273,8 +275,11 @@ suggestion's per-field confidence score is checked against configurable threshol
 
 - **Global threshold** (`confidenceThresholdGlobal`) -- floor applied to all fields
 - **Per-field thresholds** (`confidenceThresholdTitle`, `confidenceThresholdCorrespondent`,
-  `confidenceThresholdDocumentType`, `confidenceThresholdTags`) -- per-field overrides; the
-  effective threshold is the higher of global and per-field
+  `confidenceThresholdDocumentType`, `confidenceThresholdTags`, `confidenceThresholdCreated`):
+  per-field overrides; the effective threshold is the higher of global and per-field.
+
+Bulk apply never preselects document date suggestions; operators must explicitly opt in before
+applying dates across multiple documents.
 
 Thresholds do not authorize mutation. Every result remains review-only until an operator previews
 and explicitly applies a selected set of fields.

@@ -144,6 +144,9 @@ export async function migrateDatabase(sqlite: Database.Database): Promise<void> 
   // Pre-DDL migration: add title-related columns to ai_processing_result
   migrateAiTitleColumns(sqlite);
 
+  // Pre-DDL migration: add created-date columns to ai_processing_result and ai_result_revision
+  migrateAiCreatedColumns(sqlite);
+
   // Compatibility migrations run independently of the stored schema hash so
   // released intermediate schemas are canonical before generated DDL executes.
   migrateJobExecutionToken(sqlite);
@@ -1916,6 +1919,34 @@ function migrateAiTitleColumns(sqlite: Database.Database): void {
   }
   if (!tableHasColumn(sqlite, 'ai_processing_result', 'applied_title')) {
     sqlite.exec(`ALTER TABLE ai_processing_result ADD COLUMN applied_title TEXT`);
+  }
+}
+
+/**
+ * Add created-date columns to ai_processing_result and ai_result_revision for
+ * document date extraction, apply snapshots, and revert tracking.
+ * Existing rows get NULL, which is correct (date extraction is new).
+ */
+function migrateAiCreatedColumns(sqlite: Database.Database): void {
+  if (tableHasColumn(sqlite, 'ai_processing_result', 'applied_status')) {
+    if (!tableHasColumn(sqlite, 'ai_processing_result', 'suggested_created')) {
+      sqlite.exec(`ALTER TABLE ai_processing_result ADD COLUMN suggested_created TEXT`);
+    }
+    if (!tableHasColumn(sqlite, 'ai_processing_result', 'current_created')) {
+      sqlite.exec(`ALTER TABLE ai_processing_result ADD COLUMN current_created TEXT`);
+    }
+    if (!tableHasColumn(sqlite, 'ai_processing_result', 'pre_apply_created')) {
+      sqlite.exec(`ALTER TABLE ai_processing_result ADD COLUMN pre_apply_created TEXT`);
+    }
+    if (!tableHasColumn(sqlite, 'ai_processing_result', 'applied_created')) {
+      sqlite.exec(`ALTER TABLE ai_processing_result ADD COLUMN applied_created TEXT`);
+    }
+  }
+
+  if (tableHasColumn(sqlite, 'ai_result_revision', 'result_id')) {
+    if (!tableHasColumn(sqlite, 'ai_result_revision', 'suggested_created')) {
+      sqlite.exec(`ALTER TABLE ai_result_revision ADD COLUMN suggested_created TEXT`);
+    }
   }
 }
 

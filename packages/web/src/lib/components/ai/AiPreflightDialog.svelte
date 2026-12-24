@@ -126,6 +126,12 @@
               <span class="text-ink font-mono tabular-nums">{preflight.fieldsChanged.tags}</span>
             </div>
             <div class="flex items-center justify-between text-sm">
+              <span class="text-muted">Document date</span>
+              <span class="text-ink font-mono tabular-nums">
+                {preflight.fieldsChanged.created}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-sm">
               <span class="text-muted">Custom fields</span>
               <span class="text-ink font-mono tabular-nums">
                 {preflight.fieldsChanged.customFields}

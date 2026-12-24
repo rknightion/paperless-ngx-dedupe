@@ -38,6 +38,7 @@ export function replaceAiResultWithRevision(
         suggestedCorrespondent: existing.suggestedCorrespondent,
         suggestedDocumentType: existing.suggestedDocumentType,
         suggestedTagsJson: existing.suggestedTagsJson,
+        suggestedCreated: existing.suggestedCreated,
         suggestedCustomFieldsJson: existing.suggestedCustomFieldsJson,
         confidenceJson: existing.confidenceJson,
         evidence: existing.evidence,

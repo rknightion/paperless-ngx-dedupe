@@ -25,7 +25,7 @@ an unsupported hard-coded API version.
 | Document sync and lookup | `/api/documents/`, `/api/documents/{id}/` | Compatible |
 | Correspondents, document types, tags, storage paths | Matching paginated endpoints | Compatible |
 | Custom-field definitions and values | `/api/custom_fields/`, document `custom_fields` | Compatible; select option IDs preserved |
-| Apply AI metadata | `PATCH /api/documents/{id}/` | Compatible; custom fields use safe read-modify-write |
+| Apply AI metadata | `PATCH /api/documents/{id}/` | Compatible; sends `created` as `YYYY-MM-DD` on API v9 and v10 (`created_date` on older v2 API versions) and uses safe read-modify-write for custom fields |
 | Delete and bulk actions | Document `DELETE`, `/api/documents/bulk_edit/` | Compatible for the operations used by this app |
 | System metrics | `/api/status/`, `/api/statistics/`, entity endpoints | Compatible |
 | Preview and thumbnail proxying | Document `preview` and `thumb` endpoints | Compatible |

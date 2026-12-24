@@ -428,6 +428,19 @@ export class PaperlessClient {
     if (update.correspondent !== undefined) body.correspondent = update.correspondent;
     if (update.documentType !== undefined) body.document_type = update.documentType;
     if (update.tags !== undefined) body.tags = update.tags;
+    if (update.created !== undefined) {
+      const apiVer = this.detectedApiVersion ? Number.parseInt(this.detectedApiVersion, 10) : NaN;
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(update.created);
+      if (!Number.isNaN(apiVer) && apiVer < 9 && isDateOnly) {
+        // Paperless-NGX < 2.16 (API v1-v8) models Document.created as a DateTimeField
+        // and accepts YYYY-MM-DD through created_date (midnight in the server timezone).
+        body.created_date = update.created;
+      } else {
+        // Paperless-NGX 2.16+ and 3.x (API v9-v10) model Document.created as a DateField
+        // accepting YYYY-MM-DD directly and deprecate created_date.
+        body.created = update.created;
+      }
+    }
     if (update.customFields !== undefined) body.custom_fields = update.customFields;
 
     await this.fetchWithRetry(this.buildUrl(`/api/documents/${id}/`), {

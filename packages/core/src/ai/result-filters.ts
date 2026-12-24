@@ -1,34 +1,63 @@
 import { and, eq, like, sql, type SQL } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document } from '../schema/sqlite/documents.js';
-import { type AiResultFilters } from './queries.js';
+
+export interface AiResultFilters {
+  status?: string;
+  search?: string;
+  sort?:
+    | 'newest'
+    | 'oldest'
+    | 'confidence_asc'
+    | 'confidence_desc'
+    | 'applied_newest'
+    | 'applied_oldest';
+  changedOnly?: boolean;
+  failed?: boolean;
+  minConfidence?: number;
+  maxConfidence?: number;
+  provider?: string;
+  model?: string;
+}
 
 export interface AiConfidenceScores {
   title: number;
   correspondent: number;
   documentType: number;
   tags: number;
+  created?: number;
 }
 
 /**
- * Shared 4-field confidence formula (missing or null fields count as 0).
- * Matches the AI review inbox ranking across list, grouped, scoped, and preflight surfaces.
+ * Shared confidence formula across list, grouped, scoped, and preflight surfaces.
+ * Uses the 4-field average for legacy rows without `$.created` (preserving #1298 parity)
+ * and the 5-field average when `$.created` is recorded.
  */
-export const aiConfidenceScoreSql = sql<number>`(
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.title'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.documentType'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.tags'), 0)
-) / 4.0`;
+export const aiConfidenceScoreSql = sql<number>`CASE
+  WHEN json_type(${aiProcessingResult.confidenceJson}, '$.created') IN ('integer', 'real')
+  THEN (
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.title'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.documentType'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.tags'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.created'), 0)
+  ) / 5.0
+  ELSE (
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.title'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.documentType'), 0) +
+    coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.tags'), 0)
+  ) / 4.0
+END`;
 
-export const aiChangedOnlyCondition = sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR json_array_length(coalesce(nullif(${aiProcessingResult.suggestedCustomFieldsJson}, ''), '[]')) > 0)`;
+export const aiChangedOnlyCondition = sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR (${aiProcessingResult.suggestedCreated} IS NOT NULL AND ${aiProcessingResult.suggestedCreated} IS NOT ${aiProcessingResult.currentCreated}) OR json_array_length(coalesce(nullif(${aiProcessingResult.suggestedCustomFieldsJson}, ''), '[]')) > 0)`;
 
 export function parseAiConfidence(json: string | null): AiConfidenceScores | null {
   if (!json) return null;
   try {
     const parsed = JSON.parse(json) as Partial<Record<keyof AiConfidenceScores, unknown>>;
     if (!parsed || typeof parsed !== 'object') return null;
-    return {
+    const base: AiConfidenceScores = {
       title: typeof parsed.title === 'number' && Number.isFinite(parsed.title) ? parsed.title : 0,
       correspondent:
         typeof parsed.correspondent === 'number' && Number.isFinite(parsed.correspondent)
@@ -40,6 +69,10 @@ export function parseAiConfidence(json: string | null): AiConfidenceScores | nul
           : 0,
       tags: typeof parsed.tags === 'number' && Number.isFinite(parsed.tags) ? parsed.tags : 0,
     };
+    if (typeof parsed.created === 'number' && Number.isFinite(parsed.created)) {
+      base.created = parsed.created;
+    }
+    return base;
   } catch {
     return null;
   }
@@ -47,6 +80,16 @@ export function parseAiConfidence(json: string | null): AiConfidenceScores | nul
 
 export function computeAiAverageConfidence(confidence: AiConfidenceScores | null): number {
   if (!confidence) return 0;
+  if (confidence.created !== undefined) {
+    return (
+      (confidence.title +
+        confidence.correspondent +
+        confidence.documentType +
+        confidence.tags +
+        confidence.created) /
+      5
+    );
+  }
   return (
     (confidence.title + confidence.correspondent + confidence.documentType + confidence.tags) / 4
   );

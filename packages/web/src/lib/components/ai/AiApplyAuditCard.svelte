@@ -9,9 +9,11 @@
   let { result }: Props = $props();
 
   const hasSnapshot = $derived(
-    result.preApplyCorrespondentName !== null ||
+    result.preApplyTitle !== null ||
+      result.preApplyCorrespondentName !== null ||
       result.preApplyDocumentTypeName !== null ||
-      result.preApplyTagNames !== null,
+      result.preApplyTagNames !== null ||
+      result.preApplyCreated !== null,
   );
 
   const appliedFields = $derived(result.appliedFields ?? []);
@@ -105,6 +107,20 @@
               <span class="text-muted text-xs">(none)</span>
             {/each}
           </div>
+        </div>
+      {/if}
+
+      <!-- Document Date -->
+      {#if appliedFields.includes('created')}
+        <div class="flex items-center gap-3 p-3">
+          <span class="label-micro w-28 shrink-0"> Document Date </span>
+          <span class="text-muted font-mono text-sm tabular-nums">
+            {result.preApplyCreated ?? '(none)'}
+          </span>
+          <ArrowRightIcon class="text-muted h-3.5 w-3.5 shrink-0" />
+          <span class="text-ink font-mono text-sm font-medium tabular-nums">
+            {result.appliedCreated ?? result.suggestedCreated ?? '(none)'}
+          </span>
         </div>
       {/if}
     </div>

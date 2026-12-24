@@ -12,9 +12,11 @@ import {
   estimateUsageCost,
   extractFailureDetails,
   fetchExtractionReferenceData,
+  normalizeExtractionConfidence,
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from '../extraction-pipeline.js';
+import { computeAiAverageConfidence, parseAiConfidence } from '../result-filters.js';
 import {
   AiExtractionError,
   type AiExtractionRequest,
@@ -291,6 +293,7 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       correspondent: 'Acme Corp',
       documentType: null,
       tags: ['finance', 'tax'],
+      created: null,
       customFields: [],
     });
 
@@ -301,6 +304,7 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       correspondent: 'Acme Corp',
       documentType: null,
       tags: ['finance', 'tax'],
+      created: null,
       customFields: [
         {
           fieldId: 7,
@@ -577,5 +581,211 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       estimatedCostUsd: failedReprocessRow.estimatedCostUsd,
     });
     expect(failedBatchRow.estimatedCostUsd).toBeCloseTo(0.00325, 12);
+  });
+
+  it('extracts validated calendar dates when enabled, coerces invalid dates to null, and suppresses dates when disabled', async () => {
+    const valid = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: ['finance'],
+        created: '2024-02-29',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.95 },
+        evidence: 'Date: 29 Feb 2024',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(valid.created).toBe('2024-02-29');
+
+    const invalid = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        created: '2026-02-29',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.9 },
+        evidence: 'Bad leap day',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(invalid.created).toBeNull();
+
+    const disabled = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        created: '2024-03-15',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.9 },
+        evidence: 'Date: 15 Mar 2024',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: false },
+    );
+    expect(disabled.created).toBeNull();
+
+    // Saved custom prompt that omits created entirely
+    const legacyCustomPrompt = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8 },
+        evidence: 'Legacy prompt',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(legacyCustomPrompt.created).toBeNull();
+  });
+
+  it('omits confidence.created when extractCreated is false or omitted by a custom prompt so 4-field confidence is not diluted', async () => {
+    // Unit-level helper verification
+    expect(
+      normalizeExtractionConfidence(
+        { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9, created: 0 },
+        { extractCreated: false },
+      ),
+    ).toEqual({ title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9 });
+
+    expect(
+      normalizeExtractionConfidence(
+        { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9 },
+        { extractCreated: true },
+      ),
+    ).toEqual({ title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9 });
+
+    // End-to-end batch and reprocess persistence verification
+    db.insert(document)
+      .values([
+        {
+          id: 'doc-disabled-date',
+          paperlessId: 301,
+          title: 'Disabled Date Doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-custom-prompt',
+          paperlessId: 302,
+          title: 'Custom Prompt Doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+    db.insert(documentContent)
+      .values([
+        {
+          documentId: 'doc-disabled-date',
+          fullText: 'Acme Invoice 2024-03-15',
+          normalizedText: 'acme invoice 2024-03-15',
+          wordCount: 3,
+          contentHash: 'hash-disabled-date',
+        },
+        {
+          documentId: 'doc-custom-prompt',
+          fullText: 'Acme Invoice without date instruction',
+          normalizedText: 'acme invoice without date instruction',
+          wordCount: 5,
+          contentHash: 'hash-custom-prompt',
+        },
+      ])
+      .run();
+
+    const createClient = (): PaperlessClient =>
+      ({
+        getCorrespondents: vi.fn().mockResolvedValue([]),
+        getDocumentTypes: vi.fn().mockResolvedValue([]),
+        getTags: vi.fn().mockResolvedValue([]),
+        getCustomFields: vi.fn().mockResolvedValue([]),
+      }) as unknown as PaperlessClient;
+
+    // 1. extractCreated === false: model returned confidence.created = 0, must NOT dilute 4-field average
+    await processBatch(db, {
+      provider: {
+        provider: 'openai',
+        extract: vi.fn().mockResolvedValue({
+          response: {
+            title: 'Acme Invoice',
+            correspondent: 'Acme',
+            documentType: 'Invoice',
+            tags: ['finance'],
+            created: '2024-03-15',
+            confidence: {
+              title: 0.9,
+              correspondent: 0.9,
+              documentType: 0.9,
+              tags: 0.9,
+              created: 0,
+            },
+            evidence: 'Acme',
+          },
+          usage: { promptTokens: 50, completionTokens: 20 },
+        }),
+      },
+      client: createClient(),
+      config: { ...DEFAULT_AI_CONFIG, extractCreated: false },
+      documentIds: ['doc-disabled-date'],
+    });
+
+    const disabledRow = db
+      .select()
+      .from(aiProcessingResult)
+      .where(eq(aiProcessingResult.documentId, 'doc-disabled-date'))
+      .get()!;
+    expect(disabledRow.suggestedCreated).toBeNull();
+    expect(JSON.parse(disabledRow.confidenceJson!)).toEqual({
+      title: 0.9,
+      correspondent: 0.9,
+      documentType: 0.9,
+      tags: 0.9,
+    });
+    expect(computeAiAverageConfidence(parseAiConfidence(disabledRow.confidenceJson))).toBeCloseTo(
+      0.9,
+      6,
+    );
+
+    // 2. Saved custom prompt omits created & confidence.created: must NOT dilute 4-field average
+    await processBatch(db, {
+      provider: {
+        provider: 'openai',
+        extract: vi.fn().mockResolvedValue({
+          response: {
+            title: 'Acme Invoice',
+            correspondent: 'Acme',
+            documentType: 'Invoice',
+            tags: ['finance'],
+            confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9 },
+            evidence: 'Acme',
+          },
+          usage: { promptTokens: 50, completionTokens: 20 },
+        }),
+      },
+      client: createClient(),
+      config: { ...DEFAULT_AI_CONFIG, extractCreated: true },
+      documentIds: ['doc-custom-prompt'],
+    });
+
+    const customRow = db
+      .select()
+      .from(aiProcessingResult)
+      .where(eq(aiProcessingResult.documentId, 'doc-custom-prompt'))
+      .get()!;
+    expect(customRow.suggestedCreated).toBeNull();
+    expect(JSON.parse(customRow.confidenceJson!)).toEqual({
+      title: 0.9,
+      correspondent: 0.9,
+      documentType: 0.9,
+      tags: 0.9,
+    });
+    expect(computeAiAverageConfidence(parseAiConfidence(customRow.confidenceJson))).toBeCloseTo(
+      0.9,
+      6,
+    );
   });
 });

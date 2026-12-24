@@ -202,6 +202,7 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
                 correspondent: 1,
                 documentType: 0,
                 tags: 1,
+                created: 0,
                 customFields: 0,
               },
               confidenceDistribution: { high: 1, medium: 0, low: 0 },

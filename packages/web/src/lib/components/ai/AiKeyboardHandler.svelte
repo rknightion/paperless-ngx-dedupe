@@ -48,6 +48,7 @@
         selection.correspondent ||
         selection.documentType ||
         selection.tags ||
+        selection.created ||
         selection.processedTag ||
         selection.customFieldIds.length > 0),
     );

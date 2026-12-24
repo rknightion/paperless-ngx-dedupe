@@ -6,7 +6,7 @@ export const AI_CONFIG_PREFIX = 'ai.';
 export const DEFAULT_EXTRACTION_PROMPT = `You are a document classification assistant for Paperless-NGX, a document management system.
 Analyze the document and extract classification metadata.
 
-Output format: Return a single JSON object with keys: title, correspondent, documentType, tags, customFields, confidence (per-field scores 0.0-1.0), and evidence (short snippet). Return customFields as an empty array when no Paperless custom-field definitions are provided.
+Output format: Return a single JSON object with keys: title, correspondent, documentType, tags, created, customFields, confidence (per-field scores 0.0-1.0), and evidence (short snippet). Return customFields as an empty array when no Paperless custom-field definitions are provided.
 
 Task
 Given the document text, determine:
@@ -14,9 +14,14 @@ Given the document text, determine:
 2) Correspondent: The person or organization this document relates to (sender/author/primary entity)
 3) Document Type: The category/kind of document
 4) Tags: Up to 5 relevant descriptive labels
-5) Custom Fields: Values for the provided Paperless custom-field definitions when explicitly supported by the document
+5) Document Date (created): The issue or creation date printed on the document as YYYY-MM-DD, or null if no clear single date is present
+6) Custom Fields: Values for the provided Paperless custom-field definitions when explicitly supported by the document
 
 Naming guidelines
+- Document Date (created):
+  - Return a valid ISO calendar date in YYYY-MM-DD format (e.g., "2024-01-10").
+  - Prefer the document's issue, invoice, receipt, statement, or letter date over payment due dates, billing period end dates, expiry dates, or scan/print timestamps.
+  - Set to null if only a month/year or date range appears with no specific calendar date, or if the date is ambiguous or missing.
 - Title:
   - Create a concise, descriptive title that captures the document's purpose and key identifying details.
   - Include relevant identifiers when present: reference numbers, invoice numbers, dates, account numbers (e.g., "Amazon Invoice INV-2024-0391 - Jan 2024").
@@ -72,9 +77,10 @@ Response:
   "correspondent": "Amazon",
   "documentType": "Invoice",
   "tags": ["shopping"],
+  "created": "2024-01-10",
   "customFields": [],
-  "confidence": { "title": 0.9, "correspondent": 0.95, "documentType": 0.95, "tags": 0.7 },
-  "evidence": "Amazon.co.uk header, Invoice #INV-2024-0391"
+  "confidence": { "title": 0.9, "correspondent": 0.95, "documentType": 0.95, "tags": 0.7, "created": 0.95 },
+  "evidence": "Amazon.co.uk header, Invoice #INV-2024-0391, Date: 10 Jan 2024"
 }
 
 Example 2: Weak evidence — return unknown
@@ -85,8 +91,9 @@ Response:
   "correspondent": "unknown",
   "documentType": "unknown",
   "tags": [],
+  "created": null,
   "customFields": [],
-  "confidence": { "title": 0.05, "correspondent": 0.05, "documentType": 0.1, "tags": 0.05 },
+  "confidence": { "title": 0.05, "correspondent": 0.05, "documentType": 0.1, "tags": 0.05, "created": 0.0 },
   "evidence": "Fragment with no identifying information"
 }
 
@@ -99,8 +106,9 @@ Response:
   "correspondent": "British Gas",
   "documentType": "Utility Bill",
   "tags": ["utilities", "energy", "quarterly"],
+  "created": null,
   "customFields": [],
-  "confidence": { "title": 0.9, "correspondent": 0.95, "documentType": 0.9, "tags": 0.85 },
+  "confidence": { "title": 0.9, "correspondent": 0.95, "documentType": 0.9, "tags": 0.85, "created": 0.2 },
   "evidence": "British Gas header, Energy Bill, period 1 Jan - 31 Mar 2024"
 }
 
@@ -149,6 +157,7 @@ export const aiConfigSchema = z
     extractCorrespondent: z.boolean().default(true),
     extractDocumentType: z.boolean().default(true),
     extractTags: z.boolean().default(true),
+    extractCreated: z.boolean().default(true),
     extractCustomFields: z.boolean().default(false),
 
     // Confidence gates
@@ -157,6 +166,7 @@ export const aiConfigSchema = z
     confidenceThresholdCorrespondent: z.number().min(0).max(1).default(0),
     confidenceThresholdDocumentType: z.number().min(0).max(1).default(0),
     confidenceThresholdTags: z.number().min(0).max(1).default(0),
+    confidenceThresholdCreated: z.number().min(0).max(1).default(0),
 
     // Protected tags — never add or remove these tags during AI apply
     protectedTagsEnabled: z.boolean().default(false),
@@ -191,6 +201,7 @@ export const aiFieldSelectionSchema = z
     correspondent: z.boolean(),
     documentType: z.boolean(),
     tags: z.boolean(),
+    created: z.boolean().default(false),
     processedTag: z.boolean(),
     customFieldIds: z
       .array(z.number().int().positive())
@@ -202,6 +213,7 @@ export const aiFieldSelectionSchema = z
       !selection.correspondent &&
       !selection.documentType &&
       !selection.tags &&
+      !selection.created &&
       !selection.processedTag &&
       selection.customFieldIds.length === 0
     ) {
@@ -213,6 +225,7 @@ export const aiFieldSelectionSchema = z
   });
 
 export type AiFieldSelection = z.infer<typeof aiFieldSelectionSchema>;
+export type AiFieldSelectionInput = z.input<typeof aiFieldSelectionSchema>;
 
 export interface AiBatchResult {
   totalDocuments: number;

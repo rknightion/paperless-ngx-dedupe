@@ -1342,3 +1342,226 @@ it('adds auto primary provenance to existing groups and preserves manual choices
     sqlite.close();
   }
 });
+
+it('adds created-date columns to pre-change AI result and revision tables via pre-DDL migration', async () => {
+  const { sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    // Build a pre-#1335 database with ai_processing_result and ai_result_revision
+    // lacking the new created-date columns.
+    sqlite.exec(`
+      CREATE TABLE document (
+        id TEXT PRIMARY KEY,
+        paperless_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        fingerprint TEXT,
+        original_file_name TEXT,
+        archive_serial_number INTEGER,
+        page_count INTEGER,
+        mime_type TEXT,
+        original_size INTEGER,
+        archive_size INTEGER,
+        correspondent TEXT,
+        document_type TEXT,
+        tags_json TEXT,
+        custom_fields_json TEXT,
+        created_date TEXT,
+        added_date TEXT,
+        modified_date TEXT,
+        processing_status TEXT DEFAULT 'pending',
+        synced_at TEXT NOT NULL,
+        inserted_by_sync_job_id TEXT,
+        inserted_by_sync_generation_id TEXT,
+        last_changed_by_sync_job_id TEXT,
+        last_changed_by_sync_generation_id TEXT
+      );
+      CREATE TABLE ai_processing_result (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES document(id),
+        paperless_id INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        suggested_title TEXT,
+        suggested_correspondent TEXT,
+        suggested_document_type TEXT,
+        suggested_tags_json TEXT,
+        suggested_custom_fields_json TEXT,
+        confidence_json TEXT,
+        current_title TEXT,
+        current_correspondent TEXT,
+        current_document_type TEXT,
+        current_tags_json TEXT,
+        current_custom_fields_json TEXT,
+        applied_status TEXT DEFAULT 'pending_review',
+        applied_at TEXT,
+        applied_fields_json TEXT,
+        evidence TEXT,
+        failure_type TEXT,
+        raw_response_json TEXT,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER,
+        error_message TEXT,
+        processing_time_ms INTEGER,
+        created_at TEXT NOT NULL,
+        pre_apply_title TEXT,
+        pre_apply_correspondent_id INTEGER,
+        pre_apply_correspondent_name TEXT,
+        pre_apply_document_type_id INTEGER,
+        pre_apply_document_type_name TEXT,
+        pre_apply_tag_ids_json TEXT,
+        pre_apply_tag_names_json TEXT,
+        pre_apply_custom_fields_json TEXT,
+        applied_title TEXT,
+        applied_correspondent_id INTEGER,
+        applied_document_type_id INTEGER,
+        applied_tag_ids_json TEXT,
+        applied_custom_fields_json TEXT,
+        reverted_at TEXT,
+        feedback_json TEXT,
+        estimated_cost_usd REAL,
+        sync_generation_id TEXT
+      );
+      CREATE TABLE ai_result_revision (
+        id TEXT PRIMARY KEY,
+        result_id TEXT NOT NULL REFERENCES ai_processing_result(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        suggested_title TEXT,
+        suggested_correspondent TEXT,
+        suggested_document_type TEXT,
+        suggested_tags_json TEXT,
+        suggested_custom_fields_json TEXT,
+        confidence_json TEXT,
+        evidence TEXT,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER,
+        applied_status TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
+
+    sqlite
+      .prepare(
+        `INSERT INTO document (id, paperless_id, title, synced_at) VALUES ('doc-legacy', 77, 'Legacy Invoice', '2026-01-01T00:00:00Z')`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `INSERT INTO ai_processing_result (
+          id, document_id, paperless_id, provider, model, suggested_title, current_title,
+          applied_status, created_at
+        ) VALUES ('res-legacy', 'doc-legacy', 77, 'openai', 'gpt-5.4-mini', 'Suggested Legacy', 'Legacy Invoice', 'pending_review', '2026-01-01T00:00:00Z')`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `INSERT INTO ai_result_revision (
+          id, result_id, revision, provider, model, suggested_title, applied_status, created_at
+        ) VALUES ('rev-legacy', 'res-legacy', 1, 'openai', 'gpt-5.4-mini', 'Prior Title', 'pending_review', '2025-12-31T00:00:00Z')`,
+      )
+      .run();
+
+    const beforeResultCols = (
+      sqlite.prepare('PRAGMA table_info(ai_processing_result)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(beforeResultCols).not.toContain('suggested_created');
+    expect(beforeResultCols).not.toContain('current_created');
+    expect(beforeResultCols).not.toContain('pre_apply_created');
+    expect(beforeResultCols).not.toContain('applied_created');
+
+    const beforeRevisionCols = (
+      sqlite.prepare('PRAGMA table_info(ai_result_revision)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(beforeRevisionCols).not.toContain('suggested_created');
+
+    await migrateDatabase(sqlite);
+
+    const afterResultCols = (
+      sqlite.prepare('PRAGMA table_info(ai_processing_result)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(afterResultCols).toEqual(
+      expect.arrayContaining([
+        'suggested_created',
+        'current_created',
+        'pre_apply_created',
+        'applied_created',
+      ]),
+    );
+
+    const afterRevisionCols = (
+      sqlite.prepare('PRAGMA table_info(ai_result_revision)').all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(afterRevisionCols).toContain('suggested_created');
+
+    // Existing rows survive with NULL in the new columns
+    expect(
+      sqlite
+        .prepare(
+          `SELECT id, suggested_title, current_title, suggested_created, current_created, pre_apply_created, applied_created
+           FROM ai_processing_result WHERE id = 'res-legacy'`,
+        )
+        .get(),
+    ).toEqual({
+      id: 'res-legacy',
+      suggested_title: 'Suggested Legacy',
+      current_title: 'Legacy Invoice',
+      suggested_created: null,
+      current_created: null,
+      pre_apply_created: null,
+      applied_created: null,
+    });
+    expect(
+      sqlite
+        .prepare(
+          `SELECT id, suggested_title, suggested_created FROM ai_result_revision WHERE id = 'rev-legacy'`,
+        )
+        .get(),
+    ).toEqual({
+      id: 'rev-legacy',
+      suggested_title: 'Prior Title',
+      suggested_created: null,
+    });
+
+    // New columns accept reads and writes and survive repeat migration idempotently
+    sqlite
+      .prepare(
+        `UPDATE ai_processing_result
+         SET suggested_created = '2024-03-15', current_created = '2024-01-01',
+             pre_apply_created = '2024-01-01', applied_created = '2024-03-15'
+         WHERE id = 'res-legacy'`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `UPDATE ai_result_revision SET suggested_created = '2024-02-01' WHERE id = 'rev-legacy'`,
+      )
+      .run();
+
+    const sigResult = tableSignature(sqlite, 'ai_processing_result');
+    const sigRevision = tableSignature(sqlite, 'ai_result_revision');
+    await migrateDatabase(sqlite);
+    expect(tableSignature(sqlite, 'ai_processing_result')).toEqual(sigResult);
+    expect(tableSignature(sqlite, 'ai_result_revision')).toEqual(sigRevision);
+
+    expect(
+      sqlite
+        .prepare(
+          `SELECT suggested_created, current_created, pre_apply_created, applied_created
+           FROM ai_processing_result WHERE id = 'res-legacy'`,
+        )
+        .get(),
+    ).toEqual({
+      suggested_created: '2024-03-15',
+      current_created: '2024-01-01',
+      pre_apply_created: '2024-01-01',
+      applied_created: '2024-03-15',
+    });
+    expect(
+      sqlite
+        .prepare(`SELECT suggested_created FROM ai_result_revision WHERE id = 'rev-legacy'`)
+        .get(),
+    ).toEqual({ suggested_created: '2024-02-01' });
+  } finally {
+    sqlite.close();
+  }
+});

@@ -5,7 +5,12 @@ import { estimateResultCost, getModelPricing } from './costs.js';
 import { type ResolvedCustomField, resolveCustomFieldPolicy } from './custom-field-policy.js';
 import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import { type AiRequestBudget, type ProcessDocumentOptions, processDocument } from './extract.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
+import {
+  normalizeSuggestedDate,
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+} from './normalize.js';
+import { type AiConfidenceScores } from './result-filters.js';
 import {
   AiExtractionError,
   type AiCustomFieldRecommendation,
@@ -39,6 +44,7 @@ export interface NormalizedExtractionSuggestions {
   correspondent: string | null;
   documentType: string | null;
   tags: string[];
+  created: string | null;
   customFields: AiCustomFieldRecommendation[];
 }
 
@@ -139,6 +145,7 @@ export function normalizeExtractionSuggestions(
   options: {
     extractCustomFields: boolean;
     customFields: PaperlessCustomField[];
+    extractCreated?: boolean;
   },
 ): NormalizedExtractionSuggestions {
   return {
@@ -146,10 +153,36 @@ export function normalizeExtractionSuggestions(
     correspondent: normalizeSuggestedLabel(response.correspondent),
     documentType: normalizeSuggestedLabel(response.documentType),
     tags: normalizeSuggestedTags(response.tags),
+    created: options.extractCreated === false ? null : normalizeSuggestedDate(response.created),
     customFields: options.extractCustomFields
       ? normalizeCustomFieldRecommendations(response.customFields ?? [], options.customFields)
       : [],
   };
+}
+
+/**
+ * Normalize confidence scores for persistence and display.
+ * Omits `created` when date extraction is disabled or when the model response
+ * did not report a `created` confidence score, preventing 4-field average dilution.
+ */
+export function normalizeExtractionConfidence(
+  confidence: AiExtractionResponse['confidence'],
+  options: { extractCreated?: boolean } = {},
+): AiConfidenceScores {
+  const normalized: AiConfidenceScores = {
+    title: confidence.title,
+    correspondent: confidence.correspondent,
+    documentType: confidence.documentType,
+    tags: confidence.tags,
+  };
+  if (
+    options.extractCreated !== false &&
+    typeof confidence.created === 'number' &&
+    Number.isFinite(confidence.created)
+  ) {
+    normalized.created = confidence.created;
+  }
+  return normalized;
 }
 
 /**

@@ -6,7 +6,11 @@ import type {
   AiExtractionResponse,
   RateLimitInfo,
 } from './types.js';
-import { AiExtractionError, aiExtractionResponseSchema } from './types.js';
+import {
+  AiExtractionError,
+  aiExtractionResponseParseSchema,
+  aiExtractionResponseSchema,
+} from './types.js';
 import {
   isCloudflareOpenAiGateway,
   resolveOpenAiReasoningEffort,
@@ -108,7 +112,16 @@ export async function buildOpenAiRequestParams(
       { role: 'developer', content: request.systemPrompt },
       { role: 'user', content: request.userPrompt },
     ];
-    params.text = { format: zodTextFormat(aiExtractionResponseSchema, 'document_classification') };
+    // Send the strict schema (no unsupported `default` keywords) while parsing with
+    // aiExtractionResponseParseSchema so saved custom prompts or non-strict servers
+    // omitting `created` / `confidence.created` still succeed cleanly.
+    const strictFormat = zodTextFormat(aiExtractionResponseSchema, 'document_classification');
+    const textFormat = { ...strictFormat };
+    Object.defineProperty(textFormat, '$parseRaw', {
+      value: (content: string) => aiExtractionResponseParseSchema.parse(JSON.parse(content)),
+      enumerable: false,
+    });
+    params.text = { format: textFormat };
     if (request.maxOutputTokens !== undefined) params.max_output_tokens = request.maxOutputTokens;
     if (reasoningEffort) params.reasoning = { effort: reasoningEffort };
   }
@@ -298,7 +311,7 @@ export class OpenAiProvider implements AiProviderInterface {
     }
 
     try {
-      const parsed = aiExtractionResponseSchema.parse(
+      const parsed = aiExtractionResponseParseSchema.parse(
         response.output_parsed,
       ) as AiExtractionResponse;
       return {

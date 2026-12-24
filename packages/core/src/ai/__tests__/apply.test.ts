@@ -24,6 +24,7 @@ vi.mock('../../telemetry/spans.js', () => ({
 
 vi.mock('../../telemetry/metrics.js', () => ({
   aiApplyTotal: vi.fn(() => ({ add: vi.fn() })),
+  paperlessRequestsTotal: vi.fn(() => ({ add: vi.fn() })),
 }));
 
 // Import after mocks are registered
@@ -2428,5 +2429,301 @@ describe('batchRejectAiResults', () => {
 
     expect(getAiResult(db, r1.id)!.appliedStatus).toBe('rejected');
     expect(getAiResult(db, r2.id)!.appliedStatus).toBe('rejected');
+  });
+});
+
+describe('document created date apply, bulk default, and revert conflict detection', () => {
+  let db: AppDatabase;
+
+  beforeEach(async () => {
+    const handle = createDatabaseWithHandle(':memory:');
+    db = handle.db;
+    await migrateDatabase(handle.sqlite);
+  });
+
+  function seedDatedResult(overrides: Partial<typeof aiProcessingResult.$inferInsert> = {}) {
+    db.insert(document)
+      .values({
+        id: 'doc-dated',
+        paperlessId: 501,
+        title: 'Invoice 501',
+        createdDate: '2024-01-10',
+        processingStatus: 'completed',
+        syncedAt: '2024-01-11T00:00:00Z',
+      })
+      .run();
+
+    return db
+      .insert(aiProcessingResult)
+      .values({
+        documentId: 'doc-dated',
+        paperlessId: 501,
+        provider: 'openai',
+        model: 'gpt-5.4-mini',
+        suggestedTitle: 'Reviewed Invoice 501',
+        currentTitle: 'Invoice 501',
+        suggestedCreated: '2024-03-15',
+        currentCreated: '2024-01-10',
+        confidenceJson: '{"title":0.95,"correspondent":0,"documentType":0,"tags":0,"created":0.92}',
+        appliedStatus: 'pending_review',
+        createdAt: '2024-01-12T00:00:00Z',
+        ...overrides,
+      })
+      .returning()
+      .get().id;
+  }
+
+  it('defaults created to false when omitted from selection and writes created only when selected', async () => {
+    const { aiFieldSelectionSchema } = await import('../types.js');
+    const parsedDefault = aiFieldSelectionSchema.parse({
+      title: true,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      processedTag: false,
+      customFieldIds: [],
+    });
+    expect(parsedDefault.created).toBe(false);
+
+    const resultId = seedDatedResult();
+    const liveDoc = {
+      id: 501,
+      title: 'Invoice 501',
+      content: '',
+      correspondent: null,
+      documentType: null,
+      tags: [],
+      created: '2024-01-10T00:00:00Z',
+      modified: '2024-01-10T00:00:00Z',
+      added: '2024-01-10T00:00:00Z',
+      originalFileName: 'inv.pdf',
+      archivedFileName: null,
+      archiveSerialNumber: null,
+      customFields: [],
+    };
+    const client = {
+      ...createMockClient(),
+      getDocumentMetadata: vi.fn().mockImplementation(async () => ({ ...liveDoc })),
+      updateDocument: vi.fn().mockImplementation(async (_id, update) => {
+        if (update.title !== undefined) liveDoc.title = update.title;
+        if (update.created !== undefined) liveDoc.created = update.created;
+      }),
+    } as unknown as PaperlessClient;
+
+    // Without created selected, Paperless created date stays untouched
+    const planWithoutDate = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      {
+        title: true,
+        correspondent: false,
+        documentType: false,
+        tags: false,
+        processedTag: false,
+        customFieldIds: [],
+      },
+    );
+    expect(planWithoutDate.selection.created).toBe(false);
+    expect(planWithoutDate.preflight.fieldsChanged.created).toBe(0);
+
+    const claimedWithoutDate = claimAiMutationPlan(db, planWithoutDate.token, 'ai_apply', 'job-1');
+    const outcomeWithoutDate = await executeClaimedAiApplyPlan(
+      db,
+      client,
+      claimedWithoutDate,
+      'job-1',
+    );
+    expect(outcomeWithoutDate.applied).toBe(1);
+    expect(client.updateDocument).toHaveBeenCalledWith(501, { title: 'Reviewed Invoice 501' });
+    expect(liveDoc.created).toBe('2024-01-10T00:00:00Z');
+  });
+
+  it('applies selected created date, snapshots preApplyCreated, restores it on revert, and detects live conflicts', async () => {
+    const resultId = seedDatedResult();
+    const liveDoc = {
+      id: 501,
+      title: 'Invoice 501',
+      content: '',
+      correspondent: null,
+      documentType: null,
+      tags: [],
+      created: '2024-01-10T00:00:00Z',
+      modified: '2024-01-10T00:00:00Z',
+      added: '2024-01-10T00:00:00Z',
+      originalFileName: 'inv.pdf',
+      archivedFileName: null,
+      archiveSerialNumber: null,
+      customFields: [],
+    };
+    const client = {
+      ...createMockClient(),
+      getDocumentMetadata: vi.fn().mockImplementation(async () => ({ ...liveDoc })),
+      updateDocument: vi.fn().mockImplementation(async (_id, update) => {
+        if (update.title !== undefined) liveDoc.title = update.title;
+        if (update.created !== undefined) liveDoc.created = update.created;
+      }),
+    } as unknown as PaperlessClient;
+
+    const selection = {
+      title: false,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: true,
+      processedTag: false,
+      customFieldIds: [],
+    };
+
+    const applyPlan = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      selection,
+    );
+    expect(applyPlan.preflight.fieldsChanged.created).toBe(1);
+
+    const claimedApply = claimAiMutationPlan(db, applyPlan.token, 'ai_apply', 'job-date-apply');
+    const applyOutcome = await executeClaimedAiApplyPlan(
+      db,
+      client,
+      claimedApply,
+      'job-date-apply',
+    );
+    expect(applyOutcome.applied).toBe(1);
+    expect(client.updateDocument).toHaveBeenLastCalledWith(501, { created: '2024-03-15' });
+    expect(liveDoc.created).toBe('2024-03-15');
+
+    const storedAfterApply = getAiResult(db, resultId)!;
+    expect(storedAfterApply.preApplyCreated).toBe('2024-01-10');
+    expect(storedAfterApply.appliedCreated).toBe('2024-03-15');
+    expect(storedAfterApply.appliedFields).toEqual(['created']);
+    expect(
+      db
+        .select({ createdDate: document.createdDate })
+        .from(document)
+        .where(eq(document.id, 'doc-dated'))
+        .get(),
+    ).toEqual({ createdDate: '2024-03-15' });
+
+    // Conflict check 1: live Paperless date changed before revert preview -> preview rejects
+    liveDoc.created = '2024-06-01';
+    await expect(createAiRevertPlan(db, client, [resultId], selection)).rejects.toThrow(
+      /conflicts with live Paperless state/,
+    );
+
+    // Conflict check 2: live Paperless date changes between revert preview and execution -> conflict
+    liveDoc.created = '2024-03-15T00:00:00Z';
+    const conflictedRevertPlan = await createAiRevertPlan(db, client, [resultId], selection);
+    liveDoc.created = '2024-07-04';
+    const claimedConflictRevert = claimAiMutationPlan(
+      db,
+      conflictedRevertPlan.token,
+      'ai_revert',
+      'job-date-revert-conflict',
+    );
+    const conflictOutcome = await executeClaimedAiRevertPlan(
+      db,
+      client,
+      claimedConflictRevert,
+      'job-date-revert-conflict',
+    );
+    expect(conflictOutcome.conflicts).toBe(1);
+    expect(conflictOutcome.results[0]).toEqual({
+      resultId,
+      status: 'conflict',
+      conflictFields: ['created'],
+    });
+    expect(liveDoc.created).toBe('2024-07-04');
+
+    // Clean revert: Paperless still holds applied date -> restores preApplyCreated
+    liveDoc.created = '2024-03-15';
+    const revertPlan = await createAiRevertPlan(db, client, [resultId], selection);
+    expect(revertPlan.preflight.fieldsChanged.created).toBe(1);
+    const claimedRevert = claimAiMutationPlan(db, revertPlan.token, 'ai_revert', 'job-date-revert');
+    const revertOutcome = await executeClaimedAiRevertPlan(
+      db,
+      client,
+      claimedRevert,
+      'job-date-revert',
+    );
+    expect(revertOutcome.applied).toBe(1);
+    expect(client.updateDocument).toHaveBeenLastCalledWith(501, { created: '2024-01-10' });
+    expect(liveDoc.created).toBe('2024-01-10');
+    expect(getAiResult(db, resultId)!.appliedStatus).toBe('reverted');
+    expect(
+      db
+        .select({ createdDate: document.createdDate })
+        .from(document)
+        .where(eq(document.id, 'doc-dated'))
+        .get(),
+    ).toEqual({ createdDate: '2024-01-10' });
+  });
+
+  it('negotiates Paperless API version before patching created_date in legacy revertAiResult on API < v9', async () => {
+    const { PaperlessClient: RealPaperlessClient } = await import('../../paperless/client.js');
+    const resultId = seedDatedResult({
+      appliedStatus: 'partial',
+      appliedFieldsJson: JSON.stringify(['created']),
+      preApplyCreated: '2024-01-10',
+      appliedCreated: '2024-03-15',
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 501,
+            title: 'Invoice 501',
+            content: '',
+            tags: [],
+            correspondent: null,
+            document_type: null,
+            created: '2024-03-15T00:00:00Z',
+            modified: '2024-03-15T00:00:00Z',
+            added: '2024-01-10T00:00:00Z',
+            original_file_name: 'inv.pdf',
+            archived_file_name: null,
+            archive_serial_number: null,
+            custom_fields: [],
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Api-Version': '5',
+              'X-Version': '2.13.5',
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    try {
+      const freshClient = new RealPaperlessClient({
+        url: 'http://localhost:8000',
+        token: 'tok',
+      });
+      await revertAiResult(db, freshClient, resultId);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy.mock.calls[0][0]).toContain('/api/documents/501/?fields=');
+      const [patchUrl, patchInit] = fetchSpy.mock.calls[1];
+      expect(patchUrl).toBe('http://localhost:8000/api/documents/501/');
+      expect(patchInit?.method).toBe('PATCH');
+      expect(JSON.parse(String(patchInit?.body))).toMatchObject({
+        created_date: '2024-01-10',
+      });
+      expect(JSON.parse(String(patchInit?.body))).not.toHaveProperty('created');
+      expect(getAiResult(db, resultId)!.appliedStatus).toBe('reverted');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

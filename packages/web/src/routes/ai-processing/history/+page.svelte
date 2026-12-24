@@ -3,9 +3,14 @@
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { Button, Select, SearchInput } from '$lib/components';
-  import { addToast } from '$lib/components/ai/AiReviewStore.svelte';
+  import {
+    addToast,
+    createRevertSelectionFromAppliedFields,
+  } from '$lib/components/ai/AiReviewStore.svelte';
   import { aiStatusWord } from '$lib/components/ai/ai-status';
   import AiApplyAuditCard from '$lib/components/ai/AiApplyAuditCard.svelte';
+  import { aiMutationCopy, resolveAiMutationOutcome } from '$lib/job-workflows';
+  import { connectJobSSE } from '$lib/sse';
   import type { AiResultDetail } from '@paperless-dedupe/core';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import ArrowUUpLeftIcon from 'phosphor-svelte/lib/ArrowUUpLeftIcon';
@@ -42,8 +47,15 @@
   let activeResultDetail = $state<AiResultDetail | null>(null);
   let detailLoadState = $state<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   let isReverting = $state(false);
+  let revertSseConnection: ReturnType<typeof connectJobSSE> | null = null;
   let isRetryingApply = $state(false);
   let isRetryingExtraction = $state(false);
+
+  $effect(() => {
+    return () => {
+      revertSseConnection?.close();
+    };
+  });
 
   // ── Derived ──
   const totalPages = $derived(Math.ceil(data.total / data.limit));
@@ -70,7 +82,8 @@
       !result.suggestedTitle &&
       !result.suggestedCorrespondent &&
       !result.suggestedDocumentType &&
-      result.suggestedTags.length === 0
+      result.suggestedTags.length === 0 &&
+      !result.suggestedCreated
     );
   }
 
@@ -139,22 +152,70 @@
   }
 
   // ── Revert Handler ──
-  async function handleRevert(id: string) {
+  function hasRevertSnapshot(detail: AiResultDetail): boolean {
+    return (
+      detail.preApplyTitle !== null ||
+      detail.preApplyCorrespondentName !== null ||
+      detail.preApplyDocumentTypeName !== null ||
+      detail.preApplyTagNames !== null ||
+      detail.preApplyCreated !== null ||
+      detail.preApplyCustomFields !== null
+    );
+  }
+
+  async function handleRevert(detail: AiResultDetail) {
     if (readOnly) return;
+    const selection = createRevertSelectionFromAppliedFields(detail.appliedFields);
+    if (!selection) {
+      addToast('error', 'No audited fields are available to revert');
+      return;
+    }
     isReverting = true;
     try {
-      const res = await fetch(`/api/v1/ai/results/${id}/revert`, { method: 'POST' });
-      if (res.ok) {
-        addToast('success', 'Result reverted successfully');
-        closeDetail();
-        invalidateAll();
+      const previewRes = await fetch(`/api/v1/ai/results/${detail.id}/revert/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ selection }),
+      });
+      const preview = await previewRes.json();
+      if (!previewRes.ok || !preview.data?.token) {
+        addToast('error', 'The selected fields can no longer be safely reverted');
+        isReverting = false;
+        return;
+      }
+
+      const res = await fetch(`/api/v1/ai/results/${detail.id}/revert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planToken: preview.data.token }),
+      });
+      const body = await res.json();
+      if (res.ok && body.data?.jobId) {
+        const copy = aiMutationCopy('revert');
+        revertSseConnection?.close();
+        revertSseConnection = connectJobSSE(body.data.jobId, {
+          onProgress: () => {},
+          onComplete: (done) => {
+            isReverting = false;
+            revertSseConnection = null;
+            const outcome = resolveAiMutationOutcome('revert', done);
+            addToast(outcome.toastType, outcome.message);
+            closeDetail();
+            invalidateAll();
+          },
+          onDisconnect: () => {
+            isReverting = false;
+            revertSseConnection = null;
+            addToast('warning', copy.disconnectedMessage);
+            invalidateAll();
+          },
+        });
       } else {
-        const json = await res.json();
-        addToast('error', json.error?.message ?? 'Failed to revert result');
+        addToast('error', body.error?.message ?? 'Failed to queue the reviewed revert');
+        isReverting = false;
       }
     } catch {
-      addToast('error', 'Failed to revert result');
-    } finally {
+      addToast('error', 'Failed to queue the reviewed revert');
       isReverting = false;
     }
   }
@@ -341,6 +402,9 @@
                       {#if result.suggestedTags.length > 0}
                         <p>Tags: {result.suggestedTags.join(', ')}</p>
                       {/if}
+                      {#if result.suggestedCreated}
+                        <p>Date: {result.suggestedCreated}</p>
+                      {/if}
                     </div>
                   </td>
                   <td class="hidden py-2 pr-6 pl-3 lg:table-cell">
@@ -514,6 +578,10 @@
                     ? activeResultDetail.suggestedTags.join(', ')
                     : '--'}
                 </dd>
+                <dt class="text-muted">Document Date</dt>
+                <dd class="text-ink font-mono font-medium tabular-nums">
+                  {activeResultDetail.suggestedCreated ?? '--'}
+                </dd>
               </dl>
             </div>
 
@@ -547,7 +615,7 @@
           </div>
 
           <!-- Revert Action Footer -->
-          {#if (activeResultDetail.appliedStatus === 'applied' || activeResultDetail.appliedStatus === 'partial') && activeResultDetail.preApplyCorrespondentName !== null}
+          {#if (activeResultDetail.appliedStatus === 'applied' || activeResultDetail.appliedStatus === 'partial') && hasRevertSnapshot(activeResultDetail) && createRevertSelectionFromAppliedFields(activeResultDetail.appliedFields) !== null}
             <div class="border-border bg-surface sticky bottom-0 flex gap-3 border-t px-4 py-3">
               <Button
                 variant="outline"
@@ -556,7 +624,7 @@
                 loading={isReverting}
                 disabled={readOnly}
                 title={readOnly ? 'Paperless is read-only' : undefined}
-                onclick={() => activeResultDetail && handleRevert(activeResultDetail.id)}
+                onclick={() => activeResultDetail && handleRevert(activeResultDetail)}
               >
                 {isReverting ? 'Reverting...' : 'Revert changes'}
               </Button>

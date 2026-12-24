@@ -11,7 +11,12 @@ import type { AppDatabase } from '../db/client.js';
 import { reviewedMutationPlan } from '../schema/sqlite/review.js';
 import { resolveResultIdsForApplyScope } from './scopes.js';
 import type { ApplyScope } from './scopes.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
+import {
+  normalizePaperlessDate,
+  normalizeSuggestedDate,
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+} from './normalize.js';
 import { getAiConfig } from './config.js';
 import { evaluateGates } from './gates.js';
 import type { GateInput } from './gates.js';
@@ -19,7 +24,11 @@ import type { AiApplyField } from './apply.js';
 import { AiApplyConflictError, applyAiResult } from './apply.js';
 import { finalizeStartedAiApply, type AppliedTagAudit } from './queries.js';
 import { computeAiAverageConfidence, parseAiConfidence } from './result-filters.js';
-import { aiFieldSelectionSchema, type AiFieldSelection } from './types.js';
+import {
+  aiFieldSelectionSchema,
+  type AiFieldSelection,
+  type AiFieldSelectionInput,
+} from './types.js';
 import { MutationPlanError, REVIEWED_MUTATION_PLAN_TTL_MS } from '../review/mutation-plans.js';
 import { PaperlessApiError, PaperlessConnectionError } from '../paperless/errors.js';
 
@@ -32,6 +41,7 @@ export interface ApplyPreflightResult {
     correspondent: number;
     documentType: number;
     tags: number;
+    created: number;
     customFields: number;
   };
   newEntitiesCreated: {
@@ -56,6 +66,7 @@ type FrozenReviewedState = {
   correspondent?: number | null;
   documentType?: number | null;
   tags?: number[];
+  created?: string | null;
   customFields?: Array<{ field: number; value: unknown }>;
 };
 
@@ -72,6 +83,7 @@ const frozenReviewedStateSchema = z.object({
   correspondent: z.number().int().nullable().optional(),
   documentType: z.number().int().nullable().optional(),
   tags: z.array(z.number().int()).optional(),
+  created: z.string().nullable().optional(),
   customFields: z.array(z.object({ field: z.number().int(), value: z.unknown() })).optional(),
 });
 
@@ -150,6 +162,7 @@ function selectedState(
   if (selection.title) state.title = document.title;
   if (selection.correspondent) state.correspondent = document.correspondent;
   if (selection.documentType) state.documentType = document.documentType;
+  if (selection.created) state.created = normalizePaperlessDate(document.created);
   if (selection.tags) {
     state.tags = [...document.tags].sort((a, b) => a - b);
   } else if (selection.processedTag) {
@@ -185,6 +198,7 @@ function selectedSuggestionVersion(
     correspondent: selection.correspondent ? row.suggestedCorrespondent : undefined,
     documentType: selection.documentType ? row.suggestedDocumentType : undefined,
     tags: selection.tags ? row.suggestedTagsJson : undefined,
+    created: selection.created ? row.suggestedCreated : undefined,
     processedTag: selection.processedTag,
     customFields,
   });
@@ -203,6 +217,7 @@ function fieldsForSelection(selection: AiFieldSelection): AiApplyField[] {
   if (selection.correspondent) fields.push('correspondent');
   if (selection.documentType) fields.push('documentType');
   if (selection.tags) fields.push('tags');
+  if (selection.created) fields.push('created');
   if (selection.customFieldIds.length > 0) fields.push('customFields');
   return fields;
 }
@@ -219,7 +234,7 @@ export async function createAiApplyPlan(
   db: AppDatabase,
   client: PaperlessClient,
   scope: ApplyScope,
-  rawSelection: AiFieldSelection,
+  rawSelection: AiFieldSelectionInput,
   options: {
     allowClearing?: boolean;
     createMissingEntities?: boolean;
@@ -414,6 +429,7 @@ function appliedSelection(
     correspondent: requested.correspondent && applied.has('correspondent'),
     documentType: requested.documentType && applied.has('documentType'),
     tags: requested.tags && applied.has('tags'),
+    created: requested.created && applied.has('created'),
     processedTag:
       requested.processedTag &&
       appliedFields.some((field) => field === 'processedTag' || field.startsWith('processedTag:')),
@@ -446,6 +462,9 @@ async function syncSelectedLocalCache(
         .filter((name): name is string => name !== undefined),
     );
   }
+  if (selection.created) {
+    update.createdDate = normalizePaperlessDate(live.created) ?? live.created;
+  }
   if (selection.customFieldIds.length > 0) {
     update.customFieldsJson = JSON.stringify(live.customFields);
   }
@@ -466,6 +485,7 @@ function intendedAppliedState(
   if (actualSelection.title) state.title = row.appliedTitle ?? undefined;
   if (actualSelection.correspondent) state.correspondent = row.appliedCorrespondentId;
   if (actualSelection.documentType) state.documentType = row.appliedDocumentTypeId;
+  if (actualSelection.created) state.created = row.appliedCreated ?? undefined;
   if (actualSelection.tags) {
     state.tags = [...(appliedTagAudit(row.appliedTagIdsJson)?.after ?? [])].sort((a, b) => a - b);
   } else if (actualSelection.processedTag) {
@@ -644,7 +664,14 @@ export async function computeApplyPreflight(
   if (resultIds.length === 0) {
     return {
       totalDocuments: 0,
-      fieldsChanged: { title: 0, correspondent: 0, documentType: 0, tags: 0, customFields: 0 },
+      fieldsChanged: {
+        title: 0,
+        correspondent: 0,
+        documentType: 0,
+        tags: 0,
+        created: 0,
+        customFields: 0,
+      },
       newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
       lowConfidenceCount: 0,
       noOpCount: 0,
@@ -681,7 +708,14 @@ export async function computeApplyPreflight(
 
   const result: ApplyPreflightResult = {
     totalDocuments: allResults.length,
-    fieldsChanged: { title: 0, correspondent: 0, documentType: 0, tags: 0, customFields: 0 },
+    fieldsChanged: {
+      title: 0,
+      correspondent: 0,
+      documentType: 0,
+      tags: 0,
+      created: 0,
+      customFields: 0,
+    },
     newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
     lowConfidenceCount: 0,
     noOpCount: 0,
@@ -708,6 +742,7 @@ export async function computeApplyPreflight(
     const sugTags = normalizeSuggestedTags(
       row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : [],
     );
+    const sugCreated = normalizeSuggestedDate(row.suggestedCreated);
 
     const confidence = parseAiConfidence(row.confidenceJson);
     const avg = computeAiAverageConfidence(confidence);
@@ -721,6 +756,7 @@ export async function computeApplyPreflight(
       suggestedCorrespondent: sugCorr,
       suggestedDocumentType: sugDocType,
       suggestedTags: sugTags,
+      suggestedCreated: sugCreated,
     };
     if (!evaluateGates(aiConfig, reviewInput).passes) {
       result.lowConfidenceCount++;
@@ -738,6 +774,17 @@ export async function computeApplyPreflight(
         }
       }
       // Title cannot be cleared (Paperless requires it)
+    }
+
+    // Check created date
+    if (options.fields.includes('created')) {
+      if (sugCreated) {
+        if (sugCreated !== normalizePaperlessDate(row.currentCreated)) {
+          result.fieldsChanged.created++;
+          isNoOp = false;
+        }
+      }
+      // Created date cannot be cleared (Paperless requires a valid date)
     }
 
     // Check correspondent

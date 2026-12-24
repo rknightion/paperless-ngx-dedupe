@@ -33,6 +33,7 @@
       correspondent: boolean;
       documentType: boolean;
       tags: boolean;
+      created?: boolean;
       customFields: boolean;
       processedTag?: boolean;
     };
@@ -56,6 +57,7 @@
       correspondent: true,
       documentType: true,
       tags: true,
+      created: true,
       customFields: true,
     },
     onapply,
@@ -112,6 +114,7 @@
           Number(selection.correspondent) +
           Number(selection.documentType) +
           Number(selection.tags) +
+          Number(selection.created) +
           Number(selection.processedTag) +
           selection.customFieldIds.length
       : 0,
@@ -124,6 +127,7 @@
       !detail.suggestedCorrespondent &&
       !detail.suggestedDocumentType &&
       detail.suggestedTags.length === 0 &&
+      !detail.suggestedCreated &&
       detail.suggestedCustomFields.length === 0
     );
   });

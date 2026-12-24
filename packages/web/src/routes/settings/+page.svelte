@@ -130,6 +130,7 @@
   let aiExtractCorrespondent = $state(initialAiConfig?.extractCorrespondent ?? true);
   let aiExtractDocumentType = $state(initialAiConfig?.extractDocumentType ?? true);
   let aiExtractTags = $state(initialAiConfig?.extractTags ?? true);
+  let aiExtractCreated = $state(initialAiConfig?.extractCreated ?? true);
   let aiExtractCustomFields = $state(initialAiConfig?.extractCustomFields ?? false);
   let isDefaultPrompt = $state(untrack(() => data.isDefaultPrompt) ?? true);
   let showPrompt = $state(false);
@@ -183,6 +184,9 @@
     Math.round((initialAiConfig?.confidenceThresholdDocumentType ?? 0) * 100),
   );
   let aiConfidenceTags = $state(Math.round((initialAiConfig?.confidenceThresholdTags ?? 0) * 100));
+  let aiConfidenceCreated = $state(
+    Math.round((initialAiConfig?.confidenceThresholdCreated ?? 0) * 100),
+  );
   let showConfidenceFields = $state(false);
 
   let weightSum = $derived(weightJaccard + weightFuzzy);
@@ -226,6 +230,7 @@
     aiExtractCorrespondent = aiConfig?.extractCorrespondent ?? true;
     aiExtractDocumentType = aiConfig?.extractDocumentType ?? true;
     aiExtractTags = aiConfig?.extractTags ?? true;
+    aiExtractCreated = aiConfig?.extractCreated ?? true;
     aiExtractCustomFields = aiConfig?.extractCustomFields ?? false;
     isDefaultPrompt = defaultPrompt;
     aiTagAliasesEnabled = aiConfig?.tagAliasesEnabled ?? false;
@@ -236,6 +241,7 @@
     aiConfidenceCorrespondent = Math.round((aiConfig?.confidenceThresholdCorrespondent ?? 0) * 100);
     aiConfidenceDocType = Math.round((aiConfig?.confidenceThresholdDocumentType ?? 0) * 100);
     aiConfidenceTags = Math.round((aiConfig?.confidenceThresholdTags ?? 0) * 100);
+    aiConfidenceCreated = Math.round((aiConfig?.confidenceThresholdCreated ?? 0) * 100);
     tagAliasValidationError = null;
     aiModelError = null;
     aiTestStatus = null;
@@ -486,12 +492,14 @@
           extractCorrespondent: aiExtractCorrespondent,
           extractDocumentType: aiExtractDocumentType,
           extractTags: aiExtractTags,
+          extractCreated: aiExtractCreated,
           extractCustomFields: aiExtractCustomFields,
           confidenceThresholdGlobal: aiConfidenceGlobal / 100,
           confidenceThresholdTitle: aiConfidenceTitle / 100,
           confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
           confidenceThresholdDocumentType: aiConfidenceDocType / 100,
           confidenceThresholdTags: aiConfidenceTags / 100,
+          confidenceThresholdCreated: aiConfidenceCreated / 100,
           protectedTagsEnabled: aiProtectedTagsEnabled,
           protectedTagNames: aiProtectedTagsInput
             .split(',')
@@ -1239,6 +1247,10 @@
             <Checkbox bind:checked={aiExtractTags} />
             Tags
           </label>
+          <label class="text-muted flex items-center gap-2 text-sm">
+            <Checkbox bind:checked={aiExtractCreated} />
+            Document Date
+          </label>
           <CustomFieldPolicySettings bind:enabled={aiExtractCustomFields} />
         </div>
       </div>
@@ -1354,12 +1366,14 @@
                 includeTags: aiIncludeTags,
                 tagAliasesEnabled: aiTagAliasesEnabled,
                 tagAliasMap: aiTagAliasMap,
+                extractCreated: aiExtractCreated,
                 extractCustomFields: aiExtractCustomFields,
                 confidenceThresholdGlobal: aiConfidenceGlobal / 100,
                 confidenceThresholdTitle: aiConfidenceTitle / 100,
                 confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
                 confidenceThresholdDocumentType: aiConfidenceDocType / 100,
                 confidenceThresholdTags: aiConfidenceTags / 100,
+                confidenceThresholdCreated: aiConfidenceCreated / 100,
               }}
             />
           </div>
@@ -1708,6 +1722,23 @@
                 />
                 <span class="text-ink w-12 text-right font-mono text-sm tabular-nums">
                   {aiConfidenceTags}%
+                </span>
+              </div>
+            </div>
+            <div>
+              <label for="ai-conf-created" class="text-muted text-sm">Document Date</label>
+              <div class="mt-1 flex items-center gap-2">
+                <!-- Native range slider: no slider primitive exists in the component set. -->
+                <input
+                  id="ai-conf-created"
+                  type="range"
+                  min="0"
+                  max="100"
+                  bind:value={aiConfidenceCreated}
+                  class="bg-soft accent-accent h-2 flex-1 cursor-pointer appearance-none"
+                />
+                <span class="text-ink w-12 text-right font-mono text-sm tabular-nums">
+                  {aiConfidenceCreated}%
                 </span>
               </div>
             </div>
