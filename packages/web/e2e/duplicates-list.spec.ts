@@ -785,6 +785,90 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByLabel('Review queue')).toHaveCount(0);
   });
 
+  test('selecting All in the legacy list keeps status=all and shows multiple statuses', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        `INSERT INTO document (id, paperless_id, title, processing_status, synced_at)
+         VALUES ('fp-doc-1', 20001, 'False Positive Doc 1', 'completed', '2024-01-15T00:00:00Z'),
+                ('fp-doc-2', 20002, 'False Positive Doc 2', 'completed', '2024-01-15T00:00:00Z')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO duplicate_group (id, confidence_score, algorithm_version, status, created_at, updated_at)
+         VALUES ('fp-group-1', 0.88, 'v1', 'false_positive', '2024-01-15T00:00:00Z', '2024-01-15T00:00:00Z')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO duplicate_member (id, group_id, document_id, is_primary)
+         VALUES ('fp-member-1', 'fp-group-1', 'fp-doc-1', 1),
+                ('fp-member-2', 'fp-group-1', 'fp-doc-2', 0)`,
+      ).run();
+    } finally {
+      db.close();
+    }
+
+    await page.goto('/duplicates');
+    await expect(page.getByLabel('Review queue')).toHaveValue('pending');
+
+    await page.getByRole('link', { name: 'Use legacy list' }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('status') === 'pending');
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText(['pending']);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          !url.searchParams.has('queue') &&
+          !url.searchParams.has('cursor') &&
+          !url.searchParams.has('offset'),
+      ),
+      page.locator('#status-filter').selectOption('all'),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+    ]);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          url.searchParams.get('includeDeleted') === 'true',
+      ),
+      page.getByLabel('Show deleted').check(),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+      'deleted',
+    ]);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' && !url.searchParams.has('includeDeleted'),
+      ),
+      page.getByLabel('Show deleted').uncheck(),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+    ]);
+  });
+
   test('clamps out-of-range confidence inputs before navigation without 400 error', async ({
     page,
   }) => {

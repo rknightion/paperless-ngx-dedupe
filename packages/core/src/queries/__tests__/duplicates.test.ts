@@ -689,6 +689,55 @@ describe('getDuplicateGroups', () => {
     expect(page2.total).toBe(2);
     expect(page1.items[0].id).not.toBe(page2.items[0].id);
   });
+
+  it('treats status=all as an unfiltered non-deleted status query and preserves includeDeleted', () => {
+    insertTestData(db);
+    setGroupStatus(db, 'grp-1', 'false_positive');
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-ignored',
+        confidenceScore: 0.55,
+        algorithmVersion: 'v1',
+        status: 'ignored',
+        createdAt: '2024-01-03T00:00:00Z',
+        updatedAt: '2024-01-03T00:00:00Z',
+      })
+      .run();
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-deleted',
+        confidenceScore: 0.45,
+        algorithmVersion: 'v1',
+        status: 'deleted',
+        createdAt: '2024-01-04T00:00:00Z',
+        updatedAt: '2024-01-04T00:00:00Z',
+      })
+      .run();
+
+    const parsedAll = queryTypes.duplicateGroupFiltersSchema.parse({ status: 'all' });
+    expect(parsedAll.status).toBeUndefined();
+
+    const withoutDeleted = getDuplicateGroups(db, parsedAll, { limit: 50, offset: 0 });
+    expect(withoutDeleted.items.map((item) => item.status).sort()).toEqual([
+      'false_positive',
+      'ignored',
+      'pending',
+    ]);
+
+    const parsedAllWithDeleted = queryTypes.duplicateGroupFiltersSchema.parse({
+      status: 'all',
+      includeDeleted: 'true',
+    });
+    expect(parsedAllWithDeleted.status).toBeUndefined();
+
+    const withDeleted = getDuplicateGroups(db, parsedAllWithDeleted, { limit: 50, offset: 0 });
+    expect(withDeleted.items.map((item) => item.status).sort()).toEqual([
+      'deleted',
+      'false_positive',
+      'ignored',
+      'pending',
+    ]);
+  });
 });
 
 describe('getDuplicateGroup', () => {
