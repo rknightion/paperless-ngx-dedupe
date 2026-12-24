@@ -149,6 +149,19 @@ describe('setConfigBatch', () => {
     expect(Object.keys(config).length).toBe(baseKeyCount + 4);
   });
 
+  it('accepts and ignores retired ai.flexProcessing in single and batch writes', () => {
+    setConfig(db, 'ai.flexProcessing', true);
+    setConfigBatch(db, {
+      'ai.model': 'gpt-6.2-sol',
+      'ai.flexProcessing': false,
+    });
+
+    const config = getConfig(db);
+    expect(config['ai.model']).toBe('gpt-6.2-sol');
+    expect(config).not.toHaveProperty('ai.flexProcessing');
+    expect(redactSensitiveConfig(config)).not.toHaveProperty('ai.flexProcessing');
+  });
+
   it('validates the complete batch before writing anything', () => {
     setConfig(db, 'ai.model', 'gpt-5.4-mini');
 

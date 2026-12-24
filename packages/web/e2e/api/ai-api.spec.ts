@@ -258,12 +258,13 @@ test.describe('AI API', () => {
   test('PUT /api/v1/ai/config updates config when AI is enabled', async ({ request }) => {
     const response = await request.put('/api/v1/ai/config', {
       headers: { 'Content-Type': 'application/json' },
-      data: { applyConcurrency: 3 },
+      data: { applyConcurrency: 3, flexProcessing: false },
     });
 
     expect(response.status()).toBe(200);
     const body = await response.json();
     expect(body.data.applyConcurrency).toBe(3);
+    expect(body.data).not.toHaveProperty('flexProcessing');
   });
 
   // ── Batch operations ────────────────────────────────────────────────

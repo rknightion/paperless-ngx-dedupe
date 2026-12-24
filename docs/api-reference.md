@@ -866,7 +866,7 @@ Returns full details for a single result, including token counts and processing 
 
 ### POST /api/v1/ai/results/:id/reprocess
 
-Reprocesses one result synchronously on the standard tier and replaces the local suggestion;
+Reprocesses one result synchronously and replaces the local suggestion;
 it does not apply metadata to Paperless-NGX. No body is required. Optional `mode=inbox`
 selects the inbox error context. Returns `data: { reprocessed: true, resultId: string }`.
 Disabled AI or a missing provider key returns `400 BAD_REQUEST`; a missing result returns

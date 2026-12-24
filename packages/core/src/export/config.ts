@@ -20,6 +20,7 @@ const RETIRED_AI_KEYS = [
   'ai.autoApplyRequireNoClearing',
   'ai.autoApplyRequireNoNewEntities',
   'ai.autoApplyRequireOcrText',
+  'ai.flexProcessing',
   'ai.neverAutoCreateEntities',
   'ai.neverOverwriteNonEmpty',
   'ai.tagsOnlyAutoApply',

@@ -165,16 +165,17 @@ it('prices prompt and completion tokens independently', () => {
     12,
   );
 });
-it('uses positive linear default estimates and a lower flex estimate without history', async () => {
+it('uses positive linear standard estimates without history', async () => {
   await cachePrices();
-  const two = estimateBatchCost(handle.db, models[0], 2, false)!;
-  expect(two.estimatedCostUsd).toBeGreaterThan(0);
-  expect(estimateBatchCost(handle.db, models[0], 20, false)!.estimatedCostUsd).toBeCloseTo(
-    two.estimatedCostUsd * 10,
+  const price = expectedPrice(models[0]);
+  const two = estimateBatchCost(handle.db, models[0], 2)!;
+  expect(two.estimatedCostUsd).toBeCloseTo(
+    2 * (2000 * price.inputPerToken + 200 * price.outputPerToken),
     12,
   );
-  expect(estimateBatchCost(handle.db, models[0], 2, true)!.estimatedCostUsd).toBeLessThan(
-    two.estimatedCostUsd,
+  expect(estimateBatchCost(handle.db, models[0], 20)!.estimatedCostUsd).toBeCloseTo(
+    two.estimatedCostUsd * 10,
+    12,
   );
 });
 it('estimates batches from successful token history for the requested model', async () => {
@@ -184,7 +185,7 @@ it('estimates batches from successful token history for the requested model', as
   result({ promptTokens: 9999, completionTokens: 9999, appliedStatus: 'failed' });
   result({ model: models[1], promptTokens: 8888, completionTokens: 8888 });
   const price = expectedPrice(models[0]);
-  const estimate = estimateBatchCost(handle.db, models[0], 7, false)!;
+  const estimate = estimateBatchCost(handle.db, models[0], 7)!;
   expect(estimate.breakdown.input).toBeCloseTo(7 * 200 * price.inputPerToken, 12);
   expect(estimate.breakdown.output).toBeCloseTo(7 * 40 * price.outputPerToken, 12);
   expect(estimate.estimatedCostUsd).toBeCloseTo(
@@ -260,7 +261,7 @@ it('estimates unprocessed documents locally with a stub tokenizer and real prici
       .run();
   }
   const estimate = await estimateProcessingCost(handle.db, {
-    config: { ...DEFAULT_AI_CONFIG, model: models[0], flexProcessing: false },
+    config: { ...DEFAULT_AI_CONFIG, model: models[0] },
     existingCorrespondents: [],
     existingDocumentTypes: [],
     existingTags: [],
@@ -335,13 +336,10 @@ it('uses one exact rolling cutoff for ISO and SQLite timestamps', () => {
 
 it.each([
   [undefined, 0.00625],
-  [{ flex: false }, 0.00625],
-  [{ flex: true }, 0.003125],
   [{ cachedTokens: 2000 }, 0.00325],
-  [{ cachedTokens: 2000, flex: true }, 0.001625],
   [{ cachedTokens: 4000 }, 0.00175],
   [{ cachedTokens: 0 }, 0.00625],
-])('prices cached tokens and the served tier with options %j', (options, expected) => {
+])('prices cached tokens at standard rates with options %j', (options, expected) => {
   const price = {
     inputPerToken: 0.000002,
     outputPerToken: 0.000005,
@@ -358,14 +356,11 @@ it('prices cached tokens at the input rate when there is no cache-read price', (
     cacheReadPerToken: null,
     cacheCreationPerToken: null,
   };
-  expect(estimateResultCost(price, 3000, 50, { cachedTokens: 2000, flex: true })).toBeCloseTo(
-    0.003125,
-    12,
-  );
+  expect(estimateResultCost(price, 3000, 50, { cachedTokens: 2000 })).toBeCloseTo(0.00625, 12);
 });
 
 it.each(['success', 'failure'] as const)(
-  'records served-tier cost and usage for a single reprocess %s',
+  'records standard-tier cost and usage for a single reprocess %s',
   async (outcome) => {
     await cachePrices();
     const id = result({ appliedStatus: 'pending_review' });
@@ -377,7 +372,7 @@ it.each(['success', 'failure'] as const)(
       promptTokens: 3000,
       completionTokens: 50,
       cachedTokens: 2000,
-      serviceTier: 'flex',
+      serviceTier: 'default',
     };
     const error = new AiExtractionError(
       'schema_mismatch',
@@ -407,7 +402,6 @@ it.each(['success', 'failure'] as const)(
       config: {
         ...DEFAULT_AI_CONFIG,
         model: models[0],
-        flexProcessing: false,
         includeCorrespondents: false,
         includeDocumentTypes: false,
         includeTags: false,
@@ -428,8 +422,7 @@ it.each(['success', 'failure'] as const)(
       completionTokens: 50,
     });
     expect(row.estimatedCostUsd).toBeCloseTo(
-      (1000 * price.inputPerToken + 2000 * price.cacheReadPerToken + 50 * price.outputPerToken) *
-        0.5,
+      1000 * price.inputPerToken + 2000 * price.cacheReadPerToken + 50 * price.outputPerToken,
       12,
     );
   },

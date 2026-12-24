@@ -148,13 +148,9 @@ describe('processBatch', () => {
       .run();
   }
 
-  it.each([
-    ['flex', false, 0.001625],
-    ['default', true, 0.00325],
-    [undefined, true, 0.00325],
-  ] as const)(
-    'records served tier %s independently of configured Flex %s',
-    async (serviceTier, flexProcessing, expectedCost) => {
+  it.each(['default', undefined] as const)(
+    'records standard pricing for usage with service tier %s',
+    async (serviceTier) => {
       seedCostFixture();
       const normal = createMockProvider();
       const extractFn = vi.fn(async (...args: Parameters<AiProviderInterface['extract']>) => ({
@@ -164,7 +160,7 @@ describe('processBatch', () => {
       const result = await processBatch(db, {
         provider: createMockProvider({ extractFn }),
         client: createMockClient(),
-        config: { ...config, flexProcessing },
+        config,
       });
       expect(result).toMatchObject({
         succeeded: 2,
@@ -177,7 +173,7 @@ describe('processBatch', () => {
         .all()
         .filter((row) => row.appliedStatus === 'pending_review');
       expect(rows).toHaveLength(2);
-      for (const row of rows) expect(row.estimatedCostUsd).toBeCloseTo(expectedCost, 12);
+      for (const row of rows) expect(row.estimatedCostUsd).toBeCloseTo(0.00325, 12);
     },
   );
 
@@ -190,7 +186,7 @@ describe('processBatch', () => {
         'Synthetic response failure',
         undefined,
         undefined,
-        { promptTokens: 3000, completionTokens: 50, cachedTokens: 2000, serviceTier: 'flex' },
+        { promptTokens: 3000, completionTokens: 50, cachedTokens: 2000, serviceTier: 'default' },
       );
       const result = await processBatch(db, {
         provider: createMockProvider({ extractFn: vi.fn().mockRejectedValue(error) }),
@@ -211,7 +207,7 @@ describe('processBatch', () => {
       expect(rows).toHaveLength(2);
       for (const row of rows) {
         expect(row).toMatchObject({ failureType, promptTokens: 3000, completionTokens: 50 });
-        expect(row.estimatedCostUsd).toBeCloseTo(0.001625, 12);
+        expect(row.estimatedCostUsd).toBeCloseTo(0.00325, 12);
       }
     },
   );

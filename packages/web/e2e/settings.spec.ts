@@ -69,6 +69,7 @@ test.describe('Settings Page', () => {
     await page.goto('/settings');
     await page.getByRole('tab', { name: 'AI Processing' }).click();
     await expect(page.getByRole('heading', { name: 'AI Processing' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Flex Processing' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Paperless-NGX Connection' })).toBeHidden();
     await page.getByRole('tab', { name: 'Connection' }).click();
     await expect(page.getByRole('heading', { name: 'Paperless-NGX Connection' })).toBeVisible();

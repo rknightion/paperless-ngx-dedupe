@@ -23,23 +23,6 @@ describe('createAiProvider', () => {
       maxRetries: 5,
     });
   });
-
-  it('passes maxRetries and flexProcessing to provider constructor', async () => {
-    const { OpenAiProvider } = await import('../providers/openai.js');
-    await createAiProvider('sk-test-key', 'gpt-5.4-mini', { maxRetries: 5, flexProcessing: false });
-    expect(OpenAiProvider.create).toHaveBeenCalledWith('sk-test-key', 'gpt-5.4-mini', {
-      maxRetries: 5,
-      flexProcessing: false,
-    });
-  });
-
-  it('leaves the default Flex policy to the provider', async () => {
-    const { OpenAiProvider } = await import('../providers/openai.js');
-    await createAiProvider('sk-test-key', 'gpt-5.4-mini', { maxRetries: 3 });
-    expect(OpenAiProvider.create).toHaveBeenCalledWith('sk-test-key', 'gpt-5.4-mini', {
-      maxRetries: 3,
-    });
-  });
 });
 
 describe('createInteractiveAiProvider', () => {
@@ -47,15 +30,30 @@ describe('createInteractiveAiProvider', () => {
     [10, 2],
     [1, 1],
     [0, 0],
-  ])('caps configured retries %s at %s and disables Flex', async (configured, expected) => {
+  ])(
+    'caps configured retries %s at %s and uses interactive timeout',
+    async (configured, expected) => {
+      const { OpenAiProvider } = await import('../providers/openai.js');
+      const provider = await createInteractiveAiProvider('test-api-key', 'test-model', {
+        maxRetries: configured,
+      });
+      expect(provider.provider).toBe('openai');
+      expect(OpenAiProvider.create).toHaveBeenLastCalledWith('test-api-key', 'test-model', {
+        maxRetries: expected,
+        timeoutMs: 60_000,
+      });
+    },
+  );
+
+  it('preserves an explicit timeoutMs override for interactive requests', async () => {
     const { OpenAiProvider } = await import('../providers/openai.js');
-    const provider = await createInteractiveAiProvider('test-api-key', 'test-model', {
-      maxRetries: configured,
+    await createInteractiveAiProvider('test-api-key', 'test-model', {
+      maxRetries: 1,
+      timeoutMs: 120_000,
     });
-    expect(provider.provider).toBe('openai');
     expect(OpenAiProvider.create).toHaveBeenLastCalledWith('test-api-key', 'test-model', {
-      maxRetries: expected,
-      flexProcessing: false,
+      maxRetries: 1,
+      timeoutMs: 120_000,
     });
   });
 });

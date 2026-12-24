@@ -64,4 +64,21 @@ describe('AI config API JSON boundary', () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: { code: 'VALIDATION_FAILED' } });
   });
+
+  it.each(['{"model":"gpt-6.2-sol","flexProcessing":true}', '{"flexProcessing":false}'])(
+    'accepts and ignores retired flexProcessing in %s',
+    async (body) => {
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      const expectedSent = 'model' in parsed ? { model: parsed.model } : {};
+      mocks.setAiConfig.mockReturnValue({ model: 'gpt-6.2-sol' });
+
+      const response = await PUT({
+        request: jsonRequest(body),
+        locals: { config: { AI_ENABLED: true }, db: {} },
+      } as never);
+
+      expect(response.status).toBe(200);
+      expect(mocks.setAiConfig).toHaveBeenCalledWith({}, expectedSent);
+    },
+  );
 });

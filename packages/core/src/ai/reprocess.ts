@@ -149,7 +149,6 @@ export async function reprocessSingleResult(
             estimatedCostUsd: pricing
               ? estimateResultCost(pricing, usage.promptTokens, usage.completionTokens, {
                   cachedTokens: usage.cachedTokens,
-                  flex: usage.serviceTier === 'flex',
                 })
               : null,
           }
@@ -180,7 +179,6 @@ export async function reprocessSingleResult(
         extraction.usage.completionTokens,
         {
           cachedTokens: extraction.usage.cachedTokens,
-          flex: extraction.usage.serviceTier === 'flex',
         },
       )
     : null;

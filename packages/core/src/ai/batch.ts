@@ -456,7 +456,6 @@ export async function processBatch(
                   extraction.usage.completionTokens,
                   {
                     cachedTokens: extraction.usage.cachedTokens,
-                    flex: extraction.usage.serviceTier === 'flex',
                   },
                 )
               : null;
@@ -593,7 +592,6 @@ export async function processBatch(
               usage && pricing
                 ? estimateResultCost(pricing, usage.promptTokens, usage.completionTokens, {
                     cachedTokens: usage.cachedTokens,
-                    flex: usage.serviceTier === 'flex',
                   })
                 : null;
             // Store error result

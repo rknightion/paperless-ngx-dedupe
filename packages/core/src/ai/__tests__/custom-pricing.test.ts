@@ -3,7 +3,6 @@ import { createDatabaseWithHandle } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
 import { getAiConfig, setAiConfig } from '../config.js';
 import {
-  estimateBatchCost,
   estimateResultCost,
   fetchAndCachePricing,
   getExactModelPricing,
@@ -95,16 +94,14 @@ it('reserves and reconciles custom-server requests at zero or configured prices'
   };
   const options = { baseURL: 'http://127.0.0.1:11434/v1', apiStyle: 'chat' as const };
   vi.stubEnv('AI_OPENAI_BASE_URL', options.baseURL);
-  const tokens = await countAiPromptTokens(request, 'synthetic-local-model', true, options);
+  const tokens = await countAiPromptTokens(request, 'synthetic-local-model', options);
   expect(tokens).toBe(
     Buffer.byteLength(
-      JSON.stringify(
-        await buildOpenAiRequestParams(request, 'synthetic-local-model', true, options),
-      ),
+      JSON.stringify(await buildOpenAiRequestParams(request, 'synthetic-local-model', options)),
       'utf8',
     ) + 32,
   );
-  await expect(countAiPromptTokens(request, 'synthetic-local-model', false)).rejects.toBeInstanceOf(
+  await expect(countAiPromptTokens(request, 'synthetic-local-model')).rejects.toBeInstanceOf(
     UnsupportedAiModelEncodingError,
   );
   for (const [name, inputPrice, outputPrice] of [
@@ -168,16 +165,6 @@ function cachePricing(ids: readonly string[], ageMs: number) {
 it('keeps the missing-price guard when calls reach OpenAI through a gateway', () => {
   vi.stubEnv('AI_OPENAI_BASE_URL', GATEWAY_URL);
   expect(getExactModelPricing(handle.db, 'gpt-6-luna')).toBeNull();
-});
-
-it('applies the Flex discount only to models that still offer Flex', () => {
-  cachePricing(['gpt-6-luna', 'gpt-6.2-sol'], 0);
-  const luna = estimateBatchCost(handle.db, 'gpt-6-luna', 10, true)!.estimatedCostUsd;
-  const lunaStandard = estimateBatchCost(handle.db, 'gpt-6-luna', 10, false)!.estimatedCostUsd;
-  const sol = estimateBatchCost(handle.db, 'gpt-6.2-sol', 10, true)!.estimatedCostUsd;
-  const solStandard = estimateBatchCost(handle.db, 'gpt-6.2-sol', 10, false)!.estimatedCostUsd;
-  expect(luna).toBeCloseTo(lunaStandard / 2);
-  expect(sol).toBe(solStandard);
 });
 
 it.each([

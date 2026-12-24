@@ -19,7 +19,6 @@ function parseConfigValue(key: string, value: string): unknown {
     shortKey === 'extractDocumentType' ||
     shortKey === 'extractTags' ||
     shortKey === 'extractCustomFields' ||
-    shortKey === 'flexProcessing' ||
     shortKey === 'tagAliasesEnabled'
   ) {
     return value === 'true';
@@ -64,13 +63,17 @@ export function getAiConfig(db: AppDatabase): AiConfig {
 }
 
 export function setAiConfig(db: AppDatabase, config: Partial<AiConfig>): AiConfig {
+  // Accept and ignore retired ai.flexProcessing from legacy callers.
+  const filteredConfig = Object.fromEntries(
+    Object.entries(config).filter(([key]) => key !== 'flexProcessing'),
+  ) as Partial<AiConfig>;
   coerceConfigBatch(
     Object.fromEntries(
-      Object.entries(config).map(([key, value]) => [`${AI_CONFIG_PREFIX}${key}`, value]),
+      Object.entries(filteredConfig).map(([key, value]) => [`${AI_CONFIG_PREFIX}${key}`, value]),
     ),
   );
   const existing = getAiConfig(db);
-  const merged = { ...existing, ...config };
+  const merged = { ...existing, ...filteredConfig };
   const validated = aiConfigSchema.parse(merged) as AiConfig;
   const now = new Date().toISOString();
 

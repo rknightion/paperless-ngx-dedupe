@@ -70,7 +70,7 @@ See the [Getting Started Guide](https://m7kni.io/paperless-ngx-dedupe/getting-st
 
 ### Optional AI metadata extraction
 
-- **Structured classification** - suggests titles, correspondents, document types, tags, and existing Paperless custom fields using OpenAI models (including Flex Processing), Cloudflare AI Gateway, or OpenAI-compatible local servers such as Ollama
+- **Structured classification** - suggests titles, correspondents, document types, tags, and existing Paperless custom fields using OpenAI models, Cloudflare AI Gateway, or OpenAI-compatible local servers such as Ollama
 - **Reviewable suggestions** - per-field confidence scores and supporting evidence snippets before anything is applied to Paperless-NGX
 - **Reference-aware and safe updates** - optionally feeds existing correspondents, document types, and tags to reduce duplicate taxonomy entries, and uses read-modify-write for custom fields
 
