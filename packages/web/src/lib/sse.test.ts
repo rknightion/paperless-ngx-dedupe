@@ -251,4 +251,106 @@ describe('connectJobSSE stream recovery', () => {
     expect(FakeEventSource.instances[0].closed).toBe(true);
     expect(errors).toHaveLength(0);
   });
+
+  it('times out a stalled status probe fetch and advances recovery to reconnect and complete', async () => {
+    let observedSignal: AbortSignal | undefined;
+    fetchMock.mockImplementationOnce((_input, init) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+
+    const completions: JobCompletion[] = [];
+    const disconnects: Array<{ attempts: number }> = [];
+
+    connectJobSSE(
+      'job-stalled-fetch',
+      {
+        onComplete: (data) => completions.push(data),
+        onDisconnect: (detail) => disconnects.push(detail),
+      },
+      { maxReconnectAttempts: 2, retryBaseMs: 100, retryCapMs: 200, probeTimeoutMs: 500 },
+    );
+
+    FakeEventSource.instances[0].triggerError();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(observedSignal?.aborted).toBe(false);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // Probe timeout fires at 500ms, aborts fetch, and schedules reconnect (~100ms)
+    await vi.advanceTimersByTimeAsync(300);
+    expect(observedSignal?.aborted).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(disconnects).toHaveLength(0);
+
+    FakeEventSource.instances[1].emit('complete', { status: 'completed', progress: 1 });
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toMatchObject({ status: 'completed', progress: 1 });
+  });
+
+  it('times out a stalled probe JSON body and exhausts retries to onDisconnect', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    fetchMock.mockImplementation((_input, init) => {
+      signals.push(init?.signal ?? undefined);
+      return Promise.resolve({
+        ok: true,
+        json: () => new Promise<unknown>(() => {}),
+      } as unknown as Response);
+    });
+
+    const disconnects: Array<{ attempts: number }> = [];
+    const completions: JobCompletion[] = [];
+
+    connectJobSSE(
+      'job-stalled-body',
+      {
+        onComplete: (data) => completions.push(data),
+        onDisconnect: (detail) => disconnects.push(detail),
+      },
+      { maxReconnectAttempts: 1, retryBaseMs: 100, retryCapMs: 100, probeTimeoutMs: 500 },
+    );
+
+    // First drop -> stalled json() times out at 500ms -> reconnects after ~100ms
+    FakeEventSource.instances[0].triggerError();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(disconnects).toHaveLength(0);
+
+    // Second drop -> stalled json() times out at 500ms -> retry budget exhausted -> onDisconnect
+    FakeEventSource.instances[1].triggerError();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(disconnects).toHaveLength(1);
+    expect(disconnects[0]?.attempts).toBe(1);
+    expect(completions).toHaveLength(0);
+  });
+
+  it('aborts a stalled status probe cleanly when close() is called', async () => {
+    let observedSignal: AbortSignal | undefined;
+    fetchMock.mockImplementationOnce((_input, init) => {
+      observedSignal = init?.signal ?? undefined;
+      return Promise.resolve({
+        ok: true,
+        json: () => new Promise<unknown>(() => {}),
+      } as unknown as Response);
+    });
+
+    const disconnects: Array<{ attempts: number }> = [];
+    const handle = connectJobSSE(
+      'job-close-stalled',
+      {
+        onDisconnect: (detail) => disconnects.push(detail),
+      },
+      { maxReconnectAttempts: 2, retryBaseMs: 100, retryCapMs: 100, probeTimeoutMs: 500 },
+    );
+
+    FakeEventSource.instances[0].triggerError();
+    await vi.advanceTimersByTimeAsync(50);
+    handle.close();
+
+    expect(observedSignal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(disconnects).toHaveLength(0);
+  });
 });

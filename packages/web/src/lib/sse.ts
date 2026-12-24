@@ -10,6 +10,7 @@ const ACTIVE_STATUSES = new Set<string>(['pending', 'running', 'paused']);
 const DEFAULT_MAX_RECONNECT_ATTEMPTS = 5;
 const DEFAULT_RETRY_BASE_MS = 500;
 const DEFAULT_RETRY_CAP_MS = 8_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
 
 export interface JobCompletion {
   status: string;
@@ -69,6 +70,8 @@ export interface ConnectJobSSEOptions {
   maxReconnectAttempts?: number;
   retryBaseMs?: number;
   retryCapMs?: number;
+  /** Per-attempt timeout in ms covering status probe fetch and JSON body parsing. Defaults to 10s. */
+  probeTimeoutMs?: number;
 }
 
 export interface JobStatusSnapshot {
@@ -151,6 +154,7 @@ export function connectJobSSE(
   );
   const retryBaseMs = Math.max(1, options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS);
   const retryCapMs = Math.max(retryBaseMs, options.retryCapMs ?? DEFAULT_RETRY_CAP_MS);
+  const probeTimeoutMs = Math.max(1, options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
   const encodedJobId = encodeURIComponent(jobId);
 
   let closed = false;
@@ -218,16 +222,41 @@ export function connectJobSSE(
     abortProbe();
     const controller = new AbortController();
     probeController = controller;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+
+    const cancelPromise = new Promise<null>((resolve) => {
+      onAbort = () => resolve(null);
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      timeoutId = setTimeout(() => {
+        controller.abort();
+        resolve(null);
+      }, probeTimeoutMs);
+    });
+
+    const requestPromise = (async (): Promise<JobStatusSnapshot | null> => {
+      try {
+        const response = await fetch(`/api/v1/jobs/${encodedJobId}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok || controller.signal.aborted) return null;
+        const payload: unknown = await response.json();
+        if (controller.signal.aborted) return null;
+        return extractSnapshot(payload);
+      } catch {
+        return null;
+      }
+    })();
+
     try {
-      const response = await fetch(`/api/v1/jobs/${encodedJobId}`, {
-        signal: controller.signal,
-      });
-      if (!response.ok) return null;
-      const payload: unknown = await response.json();
-      return extractSnapshot(payload);
-    } catch {
-      return null;
+      return await Promise.race([requestPromise, cancelPromise]);
     } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+      if (onAbort) {
+        controller.signal.removeEventListener('abort', onAbort);
+      }
       if (probeController === controller) {
         probeController = null;
       }
