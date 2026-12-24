@@ -57,10 +57,20 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const maxConfidence = maxConfidenceParam ? parseFloat(maxConfidenceParam) : undefined;
   const provider = url.searchParams.get('provider') || undefined;
   const model = url.searchParams.get('model') || undefined;
+  const changedOnly = url.searchParams.get('changedOnly') === 'true' ? true : undefined;
 
   const { items, total } = getAiResults(
     locals.db,
-    { status, search, failed, minConfidence, maxConfidence, provider, model },
+    {
+      status,
+      search,
+      failed,
+      minConfidence,
+      maxConfidence,
+      provider,
+      model,
+      ...(changedOnly ? { changedOnly: true } : {}),
+    },
     limit,
     offset,
   );

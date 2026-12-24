@@ -44,6 +44,20 @@ describe('AI results inbox API', () => {
     });
   });
 
+  it('passes changedOnly to getAiResults in offset mode', async () => {
+    const response = await GET({
+      url: new URL('http://localhost/api/v1/ai/results?changedOnly=true&limit=15&offset=5'),
+      locals: { db: {} },
+    } as never);
+
+    expect(mocks.listAiReviewInbox).not.toHaveBeenCalled();
+    expect(mocks.getAiResults).toHaveBeenCalledWith({}, { changedOnly: true }, 15, 5);
+    await expect(response.json()).resolves.toEqual({
+      data: [{ id: 'legacy' }],
+      meta: { total: 1, limit: 15, offset: 5 },
+    });
+  });
+
   it('returns cursor metadata only in explicit inbox mode', async () => {
     const response = await GET({
       url: new URL(
