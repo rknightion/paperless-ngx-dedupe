@@ -904,7 +904,17 @@
                 <EyeIcon class="h-4 w-4" />
               </button>
               <RichTooltip position="left">
-                <ConfidenceBadge score={group.confidenceScore} />
+                {#snippet children({ describedBy, onTriggerClick, onTriggerKeyDown })}
+                  <button
+                    type="button"
+                    class="inline-flex cursor-help items-center rounded-sm"
+                    aria-describedby={describedBy}
+                    onclick={onTriggerClick}
+                    onkeydown={onTriggerKeyDown}
+                  >
+                    <ConfidenceBadge score={group.confidenceScore} />
+                  </button>
+                {/snippet}
                 {#snippet content()}
                   <ConfidenceTooltipContent
                     jaccardSimilarity={group.jaccardSimilarity}
