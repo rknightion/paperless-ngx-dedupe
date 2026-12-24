@@ -253,20 +253,32 @@ export function resolveAiMutationOutcome(
   };
 }
 
-export type CancelJobResult = { ok: true } | { ok: false; message: string };
+export type JobControlAction = 'cancel' | 'pause' | 'resume' | 'retry' | 'dismiss';
+export type JobControlResult = { ok: true } | { ok: false; message: string };
+export type CancelJobResult = JobControlResult;
 
-export async function cancelJobRequest(
-  jobId: string,
+const DEFAULT_CONTROL_ERRORS: Record<JobControlAction, string> = {
+  cancel: 'Failed to cancel job',
+  pause: 'Failed to pause job',
+  resume: 'Failed to resume job',
+  retry: 'Failed to retry job',
+  dismiss: 'Failed to dismiss job',
+};
+
+export async function runJobControlRequest(
+  jobTarget: string,
+  action: JobControlAction,
   fetcher: typeof fetch = fetch,
-): Promise<CancelJobResult> {
+): Promise<JobControlResult> {
+  const fallback = DEFAULT_CONTROL_ERRORS[action];
   try {
-    const response = await fetcher(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    const response = await fetcher(`/api/v1/jobs/${encodeURIComponent(jobTarget)}/${action}`, {
       method: 'POST',
     });
     if (response.ok) {
       return { ok: true };
     }
-    let message = 'Failed to cancel job';
+    let message = fallback;
     try {
       const body = (await response.json()) as { error?: { message?: unknown } };
       if (typeof body?.error?.message === 'string' && body.error.message.trim().length > 0) {
@@ -277,6 +289,13 @@ export async function cancelJobRequest(
     }
     return { ok: false, message };
   } catch {
-    return { ok: false, message: 'Failed to cancel job' };
+    return { ok: false, message: fallback };
   }
+}
+
+export async function cancelJobRequest(
+  jobId: string,
+  fetcher: typeof fetch = fetch,
+): Promise<CancelJobResult> {
+  return runJobControlRequest(jobId, 'cancel', fetcher);
 }

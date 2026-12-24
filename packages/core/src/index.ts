@@ -235,6 +235,7 @@ export {
 export {
   createJob,
   getJob,
+  getJobByHistoryKey,
   listJobs,
   listJobHistory,
   getJobHistoryCounts,
@@ -255,8 +256,26 @@ export type {
   JobHistoryQuery,
   JobHistoryPage,
   JobHistoryItem,
+  LegacyJob,
 } from './jobs/manager.js';
 export { JobHistoryQueryError } from './jobs/manager.js';
+export {
+  AI_JOB_TYPES,
+  PAPERLESS_WRITING_JOB_TYPES,
+  RETRYABLE_JOB_TYPES,
+  getJobControls,
+  getJobRetryPolicyRejection,
+  isPublicHistoryKey,
+  summarizeJobFailure,
+} from './jobs/controls.js';
+export type {
+  JobControlCandidate,
+  JobControlPolicy,
+  JobControls,
+  JobFailureCategory,
+  JobFailureSummary,
+  JobRetryPolicyRejection,
+} from './jobs/controls.js';
 
 // Worker Infrastructure
 export { launchWorker } from './jobs/worker-launcher.js';

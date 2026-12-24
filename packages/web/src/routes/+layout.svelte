@@ -257,7 +257,9 @@
           {@render children()}
         </main>
       </div>
-      <ActivityPanel jobs={activity.jobs} />
+      {#if !page.url.pathname.startsWith('/jobs')}
+        <ActivityPanel jobs={activity.jobs} />
+      {/if}
       <ActivityLiveRegion jobs={activity.jobs} />
     </div>
   </div>

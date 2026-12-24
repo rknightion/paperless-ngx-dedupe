@@ -333,6 +333,13 @@ export const activity = {
     state.jobs = state.jobs.filter((job) => job.id !== jobId);
   },
 
+  async refresh(jobId: string): Promise<void> {
+    if (!browser) return;
+    const jobGen = jobGenerations.get(jobId);
+    if (jobGen === undefined) return;
+    await refreshJob(jobId, { session: sessionGeneration, job: jobGen });
+  },
+
   stop(): void {
     sessionGeneration += 1;
     startingSession = undefined;
