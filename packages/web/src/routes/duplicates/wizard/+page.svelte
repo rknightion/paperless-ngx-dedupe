@@ -1,6 +1,14 @@
 <script lang="ts">
   import { SvelteMap } from 'svelte/reactivity';
-  import { createDeletionPreview } from '$lib/duplicate-deletion-preview';
+  import {
+    createDeletionPreview,
+    formatPlanConflictMessage,
+    getDeletionPreviewRemainingMs,
+    isDeletionPreviewExpired,
+    MAX_EXPIRY_TIMER_MS,
+    type DuplicateDeletionPreview,
+  } from '$lib/duplicate-deletion-preview';
+  import DeletionPlanList from '$lib/components/duplicates/DeletionPlanList.svelte';
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import KeeperSelection from '$lib/components/duplicates/KeeperSelection.svelte';
   import {
@@ -11,7 +19,7 @@
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { goto } from '$app/navigation';
-  import type { DuplicateGroupMember } from '@paperless-dedupe/core';
+  import { type DuplicateGroupMember } from '@paperless-dedupe/core';
   import {
     Button,
     Checkbox,
@@ -44,7 +52,7 @@
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
   import WarningCircleIcon from 'phosphor-svelte/lib/WarningCircleIcon';
   import XCircleIcon from 'phosphor-svelte/lib/XCircleIcon';
-  import type { EChartsOption } from 'echarts';
+  import { type EChartsOption } from 'echarts';
 
   let { data } = $props();
   const readOnly = $derived(data.readOnly === true);
@@ -53,9 +61,11 @@
   let step = $state(1);
   let keeperBusy = $state(false);
   let threshold = $state(95);
+  let lastReviewedThreshold: number | null = null;
   let matchCount = $state<number | null>(null);
   let totalMemberCountAll = $state<number | null>(null);
   let isLoadingCount = $state(false);
+  let matchCountGeneration = 0;
 
   // Step 2
   let sortBy = $state<'confidence' | 'created_at' | 'member_count'>('confidence');
@@ -75,7 +85,7 @@
   >([]);
   let groupsTotal = $state(0);
   let groupsOffset = $state(0);
-  let excludedGroupIds = $state<Set<string>>(new Set());
+  const excludedGroups = new SvelteMap<string, number>();
   let isLoadingGroups = $state(false);
   let viewMode = $state<'condensed' | 'expanded'>('condensed');
 
@@ -93,6 +103,13 @@
 
   // Step 4
   let confirmChecks = $state({ understand: false, irreversible: false });
+  let mergeMetadata = $state(false);
+  let deletionPreview = $state<DuplicateDeletionPreview | null>(null);
+  let deletionPreviewLoading = $state(false);
+  let deletionPreviewError = $state<string | null>(null);
+  let deletionPreviewExpired = $state(false);
+  let previewGeneration = 0;
+  let previewController: AbortController | null = null;
 
   // Step 5-6
   let executionProgress = $state(0);
@@ -109,11 +126,29 @@
   $effect(() => {
     return () => {
       executionStream?.close();
+      previewController?.abort();
     };
   });
 
   // ── Derived values ────────────────────────────────────────────────────
-  let selectedCount = $derived(groupsTotal - excludedGroupIds.size);
+  const selectedCount = $derived(Math.max(0, groupsTotal - excludedGroups.size));
+  const excludedMemberCount = $derived(
+    [...excludedGroups.values()].reduce((sum, count) => sum + count, 0),
+  );
+  const selectedMemberCount = $derived(
+    totalMemberCountAll !== null ? Math.max(0, totalMemberCountAll - excludedMemberCount) : null,
+  );
+  const estimatedDeleteCount = $derived(
+    selectedMemberCount !== null ? Math.max(0, selectedMemberCount - selectedCount) : null,
+  );
+  const step4GroupCount = $derived(
+    selectedAction === 'delete' && deletionPreview ? deletionPreview.groupCount : selectedCount,
+  );
+  const step4DeleteCount = $derived(
+    selectedAction === 'delete' && deletionPreview
+      ? deletionPreview.documentCount
+      : estimatedDeleteCount,
+  );
 
   let stepLabels = ['Filter', 'Review', 'Action', 'Confirm', 'Execute', 'Results'];
 
@@ -152,26 +187,37 @@
     grid: { left: 40, right: 20, top: 20, bottom: 40 },
   });
 
-  let canProceedStep1 = $derived(matchCount !== null && matchCount > 0 && !isLoadingCount);
-  let canProceedStep4 = $derived(
-    confirmChecks.understand && (selectedAction !== 'delete' || confirmChecks.irreversible),
+  const canProceedStep1 = $derived(matchCount !== null && matchCount > 0 && !isLoadingCount);
+  const canProceedStep4 = $derived(
+    confirmChecks.understand &&
+      (selectedAction !== 'delete' ||
+        (confirmChecks.irreversible &&
+          deletionPreview !== null &&
+          !deletionPreviewLoading &&
+          !deletionPreviewExpired &&
+          !deletionPreviewError)),
   );
 
   // ── Fetch helpers ─────────────────────────────────────────────────────
   async function fetchMatchCount() {
+    const generation = ++matchCountGeneration;
     isLoadingCount = true;
     try {
       const res = await fetch(
         `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=1`,
       );
       const json = await res.json();
+      if (generation !== matchCountGeneration) return;
       matchCount = json.meta?.total ?? 0;
       totalMemberCountAll = json.meta?.totalMemberCount ?? null;
     } catch {
+      if (generation !== matchCountGeneration) return;
       matchCount = 0;
       totalMemberCountAll = null;
     }
-    isLoadingCount = false;
+    if (generation === matchCountGeneration) {
+      isLoadingCount = false;
+    }
   }
 
   async function fetchGroups() {
@@ -183,6 +229,9 @@
       const json = await res.json();
       groups = json.data ?? [];
       groupsTotal = json.meta?.total ?? 0;
+      if (typeof json.meta?.totalMemberCount === 'number') {
+        totalMemberCountAll = json.meta.totalMemberCount;
+      }
     } catch {
       groups = [];
       groupsTotal = 0;
@@ -224,6 +273,101 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    if (step !== 4 || selectedAction !== 'delete' || !deletionPreview) {
+      deletionPreviewExpired = false;
+      return;
+    }
+    const remaining = getDeletionPreviewRemainingMs(deletionPreview.expiresAt);
+    if (remaining === null) return;
+    if (remaining <= 0) {
+      deletionPreviewExpired = true;
+      confirmChecks = { understand: false, irreversible: false };
+      return;
+    }
+    deletionPreviewExpired = false;
+    if (remaining > MAX_EXPIRY_TIMER_MS) return;
+    const timer = setTimeout(() => {
+      deletionPreviewExpired = true;
+      confirmChecks = { understand: false, irreversible: false };
+    }, remaining);
+    return () => clearTimeout(timer);
+  });
+
+  function clearDeletionPreview() {
+    previewController?.abort();
+    previewController = null;
+    previewGeneration++;
+    deletionPreview = null;
+    deletionPreviewLoading = false;
+    deletionPreviewError = null;
+    deletionPreviewExpired = false;
+  }
+
+  async function gatherSelectedGroupIds(signal?: AbortSignal): Promise<string[]> {
+    const allGroupIds: string[] = [];
+    let offset = 0;
+    const limit = 100;
+    while (true) {
+      const res = await fetch(
+        `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=${limit}&offset=${offset}&sortBy=${sortBy}&sortOrder=${sortOrder}`,
+        { signal },
+      );
+      if (!res.ok) throw new Error('Failed to fetch group IDs');
+      const json = await res.json();
+      const items = json.data ?? [];
+      if (items.length === 0) break;
+      for (const item of items) {
+        if (!excludedGroups.has(item.id)) {
+          allGroupIds.push(item.id);
+        }
+      }
+      offset += limit;
+      if (offset >= (json.meta?.total ?? 0)) break;
+    }
+    return allGroupIds;
+  }
+
+  async function loadWizardDeletionPreview() {
+    previewController?.abort();
+    const controller = new AbortController();
+    previewController = controller;
+    const generation = ++previewGeneration;
+    deletionPreviewLoading = true;
+    deletionPreview = null;
+    deletionPreviewError = null;
+    deletionPreviewExpired = false;
+    confirmChecks = { understand: false, irreversible: false };
+
+    try {
+      const allGroupIds = await gatherSelectedGroupIds(controller.signal);
+      if (generation !== previewGeneration || step !== 4 || selectedAction !== 'delete') return;
+      if (allGroupIds.length === 0) {
+        deletionPreviewError = 'No pending duplicate groups match the current selection.';
+        return;
+      }
+      const result = await createDeletionPreview(allGroupIds, {
+        mergeMetadata,
+        signal: controller.signal,
+      });
+      if (generation !== previewGeneration || step !== 4 || selectedAction !== 'delete') return;
+      deletionPreview = result;
+      deletionPreviewExpired = isDeletionPreviewExpired(result.expiresAt);
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === 'AbortError') return;
+      if (generation === previewGeneration) {
+        deletionPreviewError =
+          caught instanceof Error
+            ? caught.message
+            : 'Unable to create the reviewed deletion preview. Try again.';
+      }
+    } finally {
+      if (generation === previewGeneration) {
+        deletionPreviewLoading = false;
+      }
+    }
+  }
+
   // ── Preview modal ────────────────────────────────────────────────────
   function openPreview(group: (typeof groups)[0]) {
     previewGroupId = group.id;
@@ -235,6 +379,10 @@
   function handleNext() {
     if (step === 1) {
       trackWizardThresholdSet(threshold, matchCount ?? 0);
+      if (lastReviewedThreshold !== null && lastReviewedThreshold !== threshold) {
+        excludedGroups.clear();
+      }
+      lastReviewedThreshold = threshold;
       groupsOffset = 0;
       fetchGroups();
       step = 2;
@@ -243,7 +391,21 @@
     } else if (step === 3) {
       confirmChecks = { understand: false, irreversible: false };
       step = 4;
+      if (selectedAction === 'delete') {
+        mergeMetadata = false;
+        void loadWizardDeletionPreview();
+      } else {
+        clearDeletionPreview();
+      }
     } else if (step === 4) {
+      if (selectedAction === 'delete') {
+        if (!deletionPreview) return;
+        if (isDeletionPreviewExpired(deletionPreview.expiresAt)) {
+          deletionPreviewExpired = true;
+          confirmChecks = { understand: false, irreversible: false };
+          return;
+        }
+      }
       step = 5;
       execute();
     }
@@ -252,6 +414,7 @@
 
   function handleBack() {
     if (step > 1 && step < 5) {
+      if (step === 4) clearDeletionPreview();
       step -= 1;
     }
   }
@@ -280,64 +443,42 @@
     fetchGroups();
   }
 
-  function toggleGroup(id: string) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const next = new Set(excludedGroupIds);
-    if (next.has(id)) {
-      next.delete(id);
+  function toggleGroup(id: string, memberCount: number) {
+    if (excludedGroups.has(id)) {
+      excludedGroups.delete(id);
     } else {
-      next.add(id);
+      excludedGroups.set(id, memberCount);
     }
-    excludedGroupIds = next;
   }
 
   // ── Execution ─────────────────────────────────────────────────────────
   async function execute() {
     if (readOnly && selectedAction === 'delete') return;
     executionProgress = 0;
-    executionMessage = 'Gathering group IDs...';
     const stopWizardTimer = startTimer('wizard_execution_duration');
 
-    const allGroupIds: string[] = [];
-    let offset = 0;
-    const limit = 100;
-    while (true) {
-      try {
-        const res = await fetch(
-          `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=${limit}&offset=${offset}&sortBy=${sortBy}&sortOrder=${sortOrder}`,
-        );
-        const json = await res.json();
-        const items = json.data ?? [];
-        if (items.length === 0) break;
-        for (const item of items) {
-          if (!excludedGroupIds.has(item.id)) {
-            allGroupIds.push(item.id);
-          }
-        }
-        offset += limit;
-        if (offset >= (json.meta?.total ?? 0)) break;
-      } catch {
-        executionResult = {
-          outcome: 'failed',
-          success: false,
-          processed: 0,
-          errors: ['Failed to fetch group IDs'],
-        };
-        step = 6;
+    if (selectedAction === 'delete') {
+      const frozenPlan = deletionPreview;
+      if (!frozenPlan) {
+        stopWizardTimer();
+        step = 4;
         return;
       }
-    }
-
-    executionMessage = `Processing ${allGroupIds.length} groups...`;
-    executionProgress = 0.1;
-
-    if (selectedAction === 'delete') {
+      if (isDeletionPreviewExpired(frozenPlan.expiresAt)) {
+        deletionPreviewExpired = true;
+        confirmChecks = { understand: false, irreversible: false };
+        stopWizardTimer();
+        step = 4;
+        return;
+      }
+      const plannedGroupCount = frozenPlan.groupCount;
+      executionMessage = `Processing ${plannedGroupCount} groups...`;
+      executionProgress = 0.1;
       try {
-        const preview = await createDeletionPreview(allGroupIds);
         const res = await fetch('/api/v1/batch/delete-non-primary', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ planToken: preview.planToken, confirm: true }),
+          body: JSON.stringify({ planToken: frozenPlan.planToken, confirm: true }),
         });
         if (res.ok) {
           const json = await res.json();
@@ -364,7 +505,7 @@
                     ? {
                         outcome: 'completed',
                         success: true,
-                        processed: allGroupIds.length,
+                        processed: plannedGroupCount,
                         errors: [],
                       }
                     : {
@@ -376,7 +517,7 @@
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
-                  groupCount: allGroupIds.length,
+                  groupCount: plannedGroupCount,
                   success: outcome.outcome === 'completed',
                   ...(outcome.outcome === 'completed' ? {} : { errors: 1 }),
                 });
@@ -396,7 +537,7 @@
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
-                  groupCount: allGroupIds.length,
+                  groupCount: plannedGroupCount,
                   success: false,
                   errors: 1,
                 });
@@ -405,16 +546,46 @@
             });
             return;
           }
-        } else {
           executionResult = {
-            outcome: 'failed',
-            success: false,
-            processed: 0,
-            errors: ['Request failed'],
+            outcome: 'completed',
+            success: true,
+            processed: plannedGroupCount,
+            errors: [],
           };
+          stopWizardTimer();
+          trackWizardExecuted({
+            action: selectedAction,
+            groupCount: plannedGroupCount,
+            success: true,
+          });
           step = 6;
           return;
         }
+        const body = await res.json().catch(() => null);
+        if (res.status === 409) {
+          deletionPreview = null;
+          deletionPreviewExpired = false;
+          confirmChecks = { understand: false, irreversible: false };
+          deletionPreviewError = formatPlanConflictMessage(res.status, body?.error?.message);
+          stopWizardTimer();
+          step = 4;
+          return;
+        }
+        executionResult = {
+          outcome: 'failed',
+          success: false,
+          processed: 0,
+          errors: [body?.error?.message ?? 'Request failed'],
+        };
+        stopWizardTimer();
+        trackWizardExecuted({
+          action: selectedAction,
+          groupCount: plannedGroupCount,
+          success: false,
+          errors: 1,
+        });
+        step = 6;
+        return;
       } catch {
         executionResult = {
           outcome: 'failed',
@@ -422,36 +593,62 @@
           processed: 0,
           errors: ['Request failed'],
         };
+        stopWizardTimer();
+        trackWizardExecuted({
+          action: selectedAction,
+          groupCount: plannedGroupCount,
+          success: false,
+          errors: 1,
+        });
         step = 6;
         return;
       }
-    } else {
-      let processed = 0;
-      try {
-        for (let start = 0; start < allGroupIds.length; start += 10_000) {
-          const groupIds = allGroupIds.slice(start, start + 10_000);
-          const res = await fetch('/api/v1/batch/status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ groupIds, status: selectedAction }),
-          });
-          if (!res.ok) throw new Error('Request failed');
-          const json = await res.json();
-          processed += json.data?.updated ?? groupIds.length;
-          executionProgress = (start + groupIds.length) / allGroupIds.length;
-          executionMessage = `${processed} groups processed...`;
-        }
-        executionResult = { outcome: 'completed', success: true, processed, errors: [] };
-      } catch {
-        executionResult = {
-          outcome: 'failed',
-          success: false,
-          processed,
-          errors: [
-            `${processed} groups processed before the request failed. No further groups were submitted.`,
-          ],
-        };
+    }
+
+    executionMessage = 'Gathering group IDs...';
+    let allGroupIds: string[];
+    try {
+      allGroupIds = await gatherSelectedGroupIds();
+    } catch {
+      executionResult = {
+        outcome: 'failed',
+        success: false,
+        processed: 0,
+        errors: ['Failed to fetch group IDs'],
+      };
+      stopWizardTimer();
+      step = 6;
+      return;
+    }
+
+    executionMessage = `Processing ${allGroupIds.length} groups...`;
+    executionProgress = 0.1;
+
+    let processed = 0;
+    try {
+      for (let start = 0; start < allGroupIds.length; start += 10_000) {
+        const groupIds = allGroupIds.slice(start, start + 10_000);
+        const res = await fetch('/api/v1/batch/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ groupIds, status: selectedAction }),
+        });
+        if (!res.ok) throw new Error('Request failed');
+        const json = await res.json();
+        processed += json.data?.updated ?? groupIds.length;
+        executionProgress = (start + groupIds.length) / allGroupIds.length;
+        executionMessage = `${processed} groups processed...`;
       }
+      executionResult = { outcome: 'completed', success: true, processed, errors: [] };
+    } catch {
+      executionResult = {
+        outcome: 'failed',
+        success: false,
+        processed,
+        errors: [
+          `${processed} groups processed before the request failed. No further groups were submitted.`,
+        ],
+      };
     }
 
     stopWizardTimer();
@@ -468,26 +665,35 @@
   function resetWizard() {
     executionStream?.close();
     executionStream = null;
+    clearDeletionPreview();
+    const alreadyAtDefaultThreshold = threshold === 95;
     step = 1;
     threshold = 95;
+    lastReviewedThreshold = null;
     matchCount = null;
-    isLoadingCount = false;
+    totalMemberCountAll = null;
+    isLoadingCount = true;
     groups = [];
     groupsTotal = 0;
     groupsOffset = 0;
     sortBy = 'confidence';
     sortOrder = 'desc';
-    excludedGroupIds = new Set();
+    excludedGroups.clear();
     isLoadingGroups = false;
     viewMode = 'condensed';
     invalidateMemberCache();
     previewGroupId = null;
     selectedAction = 'false_positive';
+    mergeMetadata = false;
     confirmChecks = { understand: false, irreversible: false };
     executionProgress = 0;
     executionMessage = '';
     executionResult = null;
+    deletionRun = null;
     showRecycleBinSection = false;
+    if (alreadyAtDefaultThreshold) {
+      void fetchMatchCount();
+    }
   }
 </script>
 
@@ -669,8 +875,8 @@
             <div class="border-soft bg-surface flex items-center gap-3 border px-3 py-2 sm:px-4">
               <Checkbox
                 ariaLabel={`Include ${group.primaryDocumentTitle ?? 'untitled group'}`}
-                checked={!excludedGroupIds.has(group.id)}
-                onchange={() => toggleGroup(group.id)}
+                checked={!excludedGroups.has(group.id)}
+                onchange={() => toggleGroup(group.id, group.memberCount)}
               />
               <ThumbnailPreview
                 src={group.primaryThumbnailUrl}
@@ -719,10 +925,10 @@
           {#each groups as group (group.id)}
             <WizardGroupCard
               {group}
-              excluded={excludedGroupIds.has(group.id)}
+              excluded={excludedGroups.has(group.id)}
               paperlessUrl={data.paperlessUrl}
               members={memberCache.get(group.id) ?? null}
-              ontoggle={() => toggleGroup(group.id)}
+              ontoggle={() => toggleGroup(group.id, group.memberCount)}
               onpreview={() => openPreview(group)}
             />
           {/each}
@@ -861,15 +1067,23 @@
             </div>
             <div class="flex justify-between">
               <dt class="text-muted">Affected groups</dt>
-              <dd class="text-ink font-mono font-medium tabular-nums">{selectedCount}</dd>
+              <dd class="text-ink font-mono font-medium tabular-nums">{step4GroupCount}</dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-muted">Estimated documents</dt>
+              <dt class="text-muted">
+                {selectedAction === 'delete' ? 'Documents to delete' : 'Estimated documents'}
+              </dt>
               <dd class="text-ink font-medium">
-                {#if totalMemberCountAll !== null}
-                  {selectedAction === 'delete'
-                    ? `~${totalMemberCountAll - selectedCount} non-primary`
-                    : totalMemberCountAll}
+                {#if selectedAction === 'delete'}
+                  {#if deletionPreview}
+                    {deletionPreview.documentCount} non-primary
+                  {:else if step4DeleteCount !== null}
+                    ~{step4DeleteCount} non-primary
+                  {:else}
+                    —
+                  {/if}
+                {:else if selectedMemberCount !== null}
+                  {selectedMemberCount}
                 {:else}
                   —
                 {/if}
@@ -887,17 +1101,58 @@
             Non-primary documents from each group will be moved to the Paperless-NGX recycle bin.
             You can restore them or empty the recycle bin after the operation completes.
           </div>
+
+          <Checkbox
+            checked={mergeMetadata}
+            disabled={deletionPreviewLoading}
+            label="Copy missing tags and metadata to the kept document"
+            onchange={(checked) => {
+              mergeMetadata = checked;
+              void loadWizardDeletionPreview();
+            }}
+          />
+
+          <section aria-label="Reviewed deletion plan" class="space-y-3">
+            <h3 class="text-ink text-sm font-semibold">Review documents to delete</h3>
+            {#if deletionPreviewLoading && !deletionPreview}
+              <p class="text-muted text-sm">Preparing exact deletion preview…</p>
+            {:else if deletionPreviewError}
+              <div
+                role="alert"
+                class="border-ember bg-ember-light text-ember border px-3 py-2 text-sm"
+              >
+                {deletionPreviewError}
+              </div>
+              <Button
+                variant="outline"
+                onclick={() => loadWizardDeletionPreview()}
+                disabled={deletionPreviewLoading}
+              >
+                Refresh preview
+              </Button>
+            {:else if deletionPreview}
+              <DeletionPlanList
+                preview={deletionPreview}
+                expired={deletionPreviewExpired}
+                disabled={deletionPreviewLoading}
+                onrefresh={() => loadWizardDeletionPreview()}
+              />
+            {/if}
+          </section>
         {/if}
 
         <div class="space-y-3">
           <Checkbox
             bind:checked={confirmChecks.understand}
-            label="I understand this action affects {selectedCount} groups"
+            disabled={selectedAction === 'delete' &&
+              (deletionPreviewLoading || !deletionPreview || deletionPreviewExpired)}
+            label="I understand this action affects {step4GroupCount} groups"
           />
 
           {#if selectedAction === 'delete'}
             <Checkbox
               bind:checked={confirmChecks.irreversible}
+              disabled={deletionPreviewLoading || !deletionPreview || deletionPreviewExpired}
               label="I understand deleted documents will be moved to the Paperless-NGX recycle bin"
             />
           {/if}

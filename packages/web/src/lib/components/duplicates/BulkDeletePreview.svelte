@@ -3,9 +3,13 @@
   import { Button, Checkbox, ConfirmDialog } from '$lib/components';
   import {
     createDeletionPreview,
+    formatPlanConflictMessage,
+    getDeletionPreviewRemainingMs,
+    isDeletionPreviewExpired,
+    MAX_EXPIRY_TIMER_MS,
     type DuplicateDeletionPreview,
   } from '$lib/duplicate-deletion-preview';
-  import MetadataMergePreview from './MetadataMergePreview.svelte';
+  import DeletionPlanList from './DeletionPlanList.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
 
@@ -23,6 +27,7 @@
   let loading = $state(false);
   let executing = $state(false);
   let reviewed = $state(false);
+  let expired = $state(false);
   let showConfirm = $state(false);
   let mergeMetadata = $state(false);
   let error = $state<string | null>(null);
@@ -39,6 +44,8 @@
   function invalidatePlan(message: string) {
     preview = null;
     reviewed = false;
+    expired = false;
+    showConfirm = false;
     error = message;
   }
 
@@ -51,6 +58,8 @@
     loading = true;
     preview = null;
     reviewed = false;
+    expired = false;
+    showConfirm = false;
     error = null;
     try {
       const result = await createDeletionPreview(ids, {
@@ -65,6 +74,7 @@
         return;
       }
       preview = result;
+      expired = isDeletionPreviewExpired(result.expiresAt);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === 'AbortError') {
         return;
@@ -98,10 +108,34 @@
       requestGeneration++;
       showConfirm = false;
       executing = false;
+      expired = false;
       if (dialog?.open) dialog.close();
       restoreFocus?.focus();
       restoreFocus = null;
     }
+  });
+
+  $effect(() => {
+    if (!open || !preview) {
+      expired = false;
+      return;
+    }
+    const remaining = getDeletionPreviewRemainingMs(preview.expiresAt);
+    if (remaining === null) return;
+    if (remaining <= 0) {
+      expired = true;
+      reviewed = false;
+      showConfirm = false;
+      return;
+    }
+    expired = false;
+    if (remaining > MAX_EXPIRY_TIMER_MS) return;
+    const timer = setTimeout(() => {
+      expired = true;
+      reviewed = false;
+      showConfirm = false;
+    }, remaining);
+    return () => clearTimeout(timer);
   });
 
   function cancel() {
@@ -135,7 +169,13 @@
   }
 
   async function execute() {
-    if (readOnly || executing || !preview) return;
+    if (readOnly || executing || !preview || expired) return;
+    if (isDeletionPreviewExpired(preview.expiresAt)) {
+      expired = true;
+      reviewed = false;
+      showConfirm = false;
+      return;
+    }
     executing = true;
     showConfirm = false;
     error = null;
@@ -147,10 +187,7 @@
       });
       const body = await response.json();
       if (!response.ok) {
-        invalidatePlan(
-          body.error?.message ??
-            'This reviewed plan expired or conflicts with current data. Review the selection again.',
-        );
+        invalidatePlan(formatPlanConflictMessage(response.status, body.error?.message));
         return;
       }
       onsubmitted(body.data?.jobId);
@@ -213,23 +250,19 @@
       {/if}
     {:else if preview}
       <div class="mt-5 space-y-3">
-        {#each preview.groups as group (group.groupId)}
-          <section class="border-soft border p-3">
-            <h3 class="text-ink text-sm font-semibold">
-              Primary kept: Paperless document #{group.primaryPaperlessId}
-            </h3>
-            <ul class="text-muted mt-2 list-inside list-disc text-sm">
-              {#each group.nonPrimaryDocuments as document (document.documentId)}
-                <li>Paperless document #{document.paperlessId}</li>
-              {/each}
-            </ul>
-            {#if group.merge}<MetadataMergePreview merge={group.merge} />{/if}
-          </section>
-        {/each}
-        <p class="text-muted font-mono text-xs">
-          Review expires {new Date(preview.expiresAt).toLocaleString()}.
-        </p>
-        <Checkbox bind:checked={reviewed} label="I reviewed this exact deletion list" />
+        <DeletionPlanList
+          {preview}
+          {expired}
+          disabled={loading || executing}
+          onrefresh={() => loadPreview(snapshotIds)}
+        />
+        {#if !expired}
+          <Checkbox
+            bind:checked={reviewed}
+            disabled={loading || executing}
+            label="I reviewed this exact deletion list"
+          />
+        {/if}
       </div>
     {/if}
 
@@ -248,7 +281,7 @@
       {#if preview}
         <Button
           variant="destructive"
-          disabled={readOnly || !reviewed || loading || executing}
+          disabled={readOnly || !reviewed || expired || loading || executing}
           title={readOnly ? 'Paperless is read-only' : undefined}
           onclick={() => (showConfirm = true)}
         >
