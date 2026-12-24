@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
+  createRetryApplySelection,
   createRevertSelectionFromAppliedFields,
   fieldSelections,
   initializeFieldSelection,
@@ -72,6 +73,18 @@ describe('AI field selection', () => {
 
     const toggled = toggleAiFieldSelection(disabled, 'created');
     expect(toggled.created).toBe(true);
+  });
+
+  it('builds a safe history retry-apply selection without preselecting document date', () => {
+    expect(createRetryApplySelection()).toEqual({
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: false,
+      processedTag: false,
+      customFieldIds: [],
+    });
   });
 
   it('derives reviewed revert field selections from audited appliedFields', () => {
