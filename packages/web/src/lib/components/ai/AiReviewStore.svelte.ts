@@ -64,6 +64,19 @@ export function createDefaultBatchFieldSelection(): AiFieldSelection {
 }
 
 /**
+ * History retry-apply retries standard metadata fields without ever preselecting document date.
+ */
+export function createRetryApplySelection(): AiFieldSelection {
+  return {
+    ...createDefaultBatchFieldSelection(),
+    title: true,
+    correspondent: true,
+    documentType: true,
+    tags: true,
+  };
+}
+
+/**
  * Build a reviewed revert selection from the audited `appliedFields` recorded on an AI result.
  * Returns null when no revertible field was recorded.
  */

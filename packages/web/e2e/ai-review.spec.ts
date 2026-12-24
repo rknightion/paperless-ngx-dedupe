@@ -529,4 +529,108 @@ test.describe('unified AI review inbox', () => {
       })
       .toBe('2024-04-01T00:00:00Z');
   });
+
+  test('retries apply from the AI history page using a reviewed apply plan and SSE without preselecting date', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    db.prepare(
+      `UPDATE ai_processing_result
+       SET suggested_created = '2024-09-15'
+       WHERE id = 'ai-review-conflict'`,
+    ).run();
+    db.close();
+
+    await page.goto('/ai-processing/history');
+    const detailResponse = page.waitForResponse((response) =>
+      response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
+    );
+    await page.getByRole('row').filter({ hasText: 'Test Document 7' }).click();
+    expect((await detailResponse).status()).toBe(200);
+
+    const preflightReq = page.waitForRequest(
+      (req) => req.url().endsWith('/api/v1/ai/results/preflight') && req.method() === 'POST',
+    );
+    const applyReq = page.waitForRequest(
+      (req) =>
+        req.url().endsWith('/api/v1/ai/results/ai-review-conflict/apply') &&
+        req.method() === 'POST',
+    );
+    const applyRes = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/v1/ai/results/ai-review-conflict/apply') &&
+        res.request().method() === 'POST',
+    );
+
+    await page.getByRole('button', { name: 'Retry Apply', exact: true }).click();
+
+    expect((await preflightReq).postDataJSON()).toEqual({
+      scope: { type: 'selected_result_ids', resultIds: ['ai-review-conflict'] },
+      selection: {
+        title: true,
+        correspondent: true,
+        documentType: true,
+        tags: true,
+        created: false,
+        processedTag: false,
+        customFieldIds: [],
+      },
+      allowClearing: false,
+      createMissingEntities: true,
+    });
+
+    const applyPayload = (await applyReq).postDataJSON() as Record<string, unknown>;
+    expect(typeof applyPayload.planToken).toBe('string');
+    expect(applyPayload).not.toHaveProperty('fields');
+    expect((await applyRes).status()).toBe(202);
+
+    await expect(page.getByText('Applied 1 result')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'AI result details' })).toHaveCount(0);
+    await expect(page.getByRole('row').filter({ hasText: 'Conflict title' })).toContainText(
+      /Partial/i,
+    );
+
+    await expect
+      .poll(async () => {
+        const res = await fetch('http://localhost:18923/api/documents/7/', {
+          headers: { Authorization: 'Token test-token-e2e' },
+        });
+        const doc = (await res.json()) as { title: string; created: string };
+        return { title: doc.title, created: doc.created };
+      })
+      .toEqual({
+        title: 'Conflict title',
+        created: '2024-07-01T00:00:00Z',
+      });
+  });
+
+  test('shows an error toast and re-enables Retry Apply when reviewed apply preview returns 409', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/ai/results/preflight', async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'CONFLICT',
+            message: 'The request conflicts with the current state',
+          },
+        }),
+      });
+    });
+
+    await page.goto('/ai-processing/history');
+    const detailResponse = page.waitForResponse((response) =>
+      response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
+    );
+    await page.getByRole('row').filter({ hasText: 'Test Document 7' }).click();
+    expect((await detailResponse).status()).toBe(200);
+
+    const retryButton = page.getByRole('button', { name: 'Retry Apply', exact: true });
+    await retryButton.click();
+
+    await expect(page.getByText('The request conflicts with the current state')).toBeVisible();
+    await expect(retryButton).toBeEnabled();
+  });
 });

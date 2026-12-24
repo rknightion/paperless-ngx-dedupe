@@ -48,11 +48,21 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const client = new PaperlessClient(paperlessConfig);
   const aiConfig = getAiConfig(locals.db);
 
-  const preflight = await createAiApplyPlan(locals.db, client, scope, selection.data, {
-    allowClearing,
-    createMissingEntities,
-    processedTagName: aiConfig.processedTagName,
-  });
+  try {
+    const preflight = await createAiApplyPlan(locals.db, client, scope, selection.data, {
+      allowClearing,
+      createMissingEntities,
+      processedTagName: aiConfig.processedTagName,
+    });
 
-  return apiSuccess(preflight);
+    return apiSuccess(preflight);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /not pending review|matched the reviewed scope|no longer exist/i.test(error.message)
+    ) {
+      return apiError(ErrorCode.CONFLICT, { operation: 'ai_preflight', retryable: true }, 409);
+    }
+    throw error;
+  }
 };

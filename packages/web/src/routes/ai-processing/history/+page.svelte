@@ -5,6 +5,7 @@
   import { Button, Select, SearchInput } from '$lib/components';
   import {
     addToast,
+    createRetryApplySelection,
     createRevertSelectionFromAppliedFields,
   } from '$lib/components/ai/AiReviewStore.svelte';
   import { aiStatusWord } from '$lib/components/ai/ai-status';
@@ -49,11 +50,13 @@
   let isReverting = $state(false);
   let revertSseConnection: ReturnType<typeof connectJobSSE> | null = null;
   let isRetryingApply = $state(false);
+  let retryApplySseConnection: ReturnType<typeof connectJobSSE> | null = null;
   let isRetryingExtraction = $state(false);
 
   $effect(() => {
     return () => {
       revertSseConnection?.close();
+      retryApplySseConnection?.close();
     };
   });
 
@@ -221,29 +224,60 @@
   }
 
   async function handleRetryApply(id: string) {
-    if (readOnly) return;
+    if (readOnly || isRetryingApply) return;
     isRetryingApply = true;
     try {
-      const res = await fetch(`/api/v1/ai/results/${id}/apply`, {
+      const previewRes = await fetch('/api/v1/ai/results/preflight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fields: ['title', 'correspondent', 'documentType', 'tags'],
+          scope: { type: 'selected_result_ids', resultIds: [id] },
+          selection: createRetryApplySelection(),
           allowClearing: false,
           createMissingEntities: true,
         }),
       });
-      if (res.ok) {
-        addToast('success', 'Apply retried successfully');
-        closeDetail();
-        invalidateAll();
+      const preview = await previewRes.json().catch(() => null);
+      if (!previewRes.ok || !preview?.data?.token) {
+        addToast('error', preview?.error?.message ?? 'Failed to prepare the reviewed apply');
+        isRetryingApply = false;
+        return;
+      }
+
+      const res = await fetch(`/api/v1/ai/results/${id}/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planToken: preview.data.token }),
+      });
+      const body = await res.json().catch(() => null);
+      if (res.ok && body?.data?.jobId) {
+        const copy = aiMutationCopy('apply');
+        retryApplySseConnection?.close();
+        retryApplySseConnection = connectJobSSE(body.data.jobId, {
+          onProgress: () => {},
+          onComplete: (done) => {
+            isRetryingApply = false;
+            retryApplySseConnection = null;
+            const outcome = resolveAiMutationOutcome('apply', done);
+            addToast(outcome.toastType, outcome.message);
+            if (activeResultId === id) {
+              closeDetail();
+            }
+            invalidateAll();
+          },
+          onDisconnect: () => {
+            isRetryingApply = false;
+            retryApplySseConnection = null;
+            addToast('warning', copy.disconnectedMessage);
+            invalidateAll();
+          },
+        });
       } else {
-        const json = await res.json();
-        addToast('error', json.error?.message ?? 'Retry failed');
+        addToast('error', body?.error?.message ?? 'Failed to queue the reviewed apply');
+        isRetryingApply = false;
       }
     } catch {
-      addToast('error', 'Retry failed');
-    } finally {
+      addToast('error', 'Failed to queue the reviewed apply');
       isRetryingApply = false;
     }
   }

@@ -65,3 +65,13 @@ it.each([
   expect((await preflight(scope, true)).status).toBe(400);
   expect(mocks.createAiApplyPlan).not.toHaveBeenCalled();
 });
+
+it('returns 409 conflict when results are not reviewable or no longer exist', async () => {
+  mocks.createAiApplyPlan.mockRejectedValueOnce(
+    new Error('AI result is not pending review: result-1'),
+  );
+  const response = await preflight({ type: 'selected_result_ids', resultIds: ['result-1'] }, true);
+  expect(response.status).toBe(409);
+  const body = await response.json();
+  expect(body.error.code).toBe('CONFLICT');
+});
