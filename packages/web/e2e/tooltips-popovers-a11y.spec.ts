@@ -83,6 +83,8 @@ test.describe('Tooltips, popovers, and thumbnail enlargement accessibility', () 
     await page.keyboard.press('Escape');
     await expect(tooltip).toBeHidden();
     await infoButton.evaluate((el) => (el as HTMLElement).blur());
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(150);
 
     await assertHoverableAndDismissible(page, infoButton, tooltip);
   });
@@ -94,7 +96,7 @@ test.describe('Tooltips, popovers, and thumbnail enlargement accessibility', () 
     seedDB();
     await page.goto('/duplicates');
 
-    const trigger = page.getByRole('button', { name: /HIGH 95%/i }).first();
+    const trigger = page.getByRole('button', { name: /HIGH 95\.0%/i }).first();
     const tooltip = page.getByRole('tooltip');
 
     await assertHoverableAndDismissible(page, trigger, tooltip);
