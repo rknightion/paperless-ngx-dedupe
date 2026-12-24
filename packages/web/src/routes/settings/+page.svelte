@@ -10,7 +10,9 @@
     StaleAnalysisBanner,
     Tabs,
     TextField,
+    Toggle,
   } from '$lib/components';
+  import { shortcutsPreference } from '$lib/shortcuts-preference.svelte';
   import {
     trackSettingsSaved,
     trackConnectionTested,
@@ -67,7 +69,7 @@
   } as const;
 
   let { data } = $props();
-  type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'system';
+  type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'accessibility' | 'system';
   let activeSettingsSection = $state<SettingsSection>('connection');
 
   const initialDedup = untrack(() => data.dedupConfig);
@@ -271,6 +273,7 @@
     { value: 'dedup', label: 'Deduplication' },
     ...(data.aiEnabled ? [{ value: 'ai', label: 'AI Processing' }] : []),
     { value: 'automation', label: 'Automation' },
+    { value: 'accessibility', label: 'Accessibility' },
     { value: 'system', label: 'System & backup' },
   ]);
 
@@ -1657,6 +1660,33 @@
       {/if}
     </div>
   {/if}
+
+  <div class="panel {activeSettingsSection !== 'accessibility' ? 'hidden' : ''}" id="accessibility">
+    <h2 class="text-ink text-lg font-semibold">Keyboard shortcuts</h2>
+    <p class="text-muted mt-1 text-sm">
+      Single-key shortcuts speed up AI and duplicate review, but can collide with speech input or
+      stray keystrokes. Saved per browser.
+    </p>
+    <div class="mt-4 flex items-center justify-between gap-4">
+      <div>
+        <p class="text-ink text-sm font-medium">Single-key shortcuts</p>
+        <p id="settings-shortcuts-help" class="text-muted mt-0.5 text-xs">
+          Turns all single-character shortcuts on or off across AI review and duplicate review,
+          including
+          <kbd class="border-border bg-canvas text-ink rounded-sm border px-1 py-0.5 text-xs">
+            ?
+          </kbd>. Modified browser shortcuts and typing in text fields are always ignored.
+        </p>
+      </div>
+      <Toggle
+        id="settings-single-key-shortcuts"
+        checked={shortcutsPreference.enabled}
+        ariaLabel="Single-key shortcuts"
+        describedBy="settings-shortcuts-help"
+        onchange={(checked) => shortcutsPreference.set(checked)}
+      />
+    </div>
+  </div>
 
   <div class:hidden={activeSettingsSection !== 'system'}>
     <!-- System Information -->

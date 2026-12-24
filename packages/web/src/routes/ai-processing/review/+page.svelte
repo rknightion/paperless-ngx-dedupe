@@ -378,50 +378,62 @@
   }
 </script>
 
-<nav
-  class="border-border bg-surface mb-4 inline-flex overflow-hidden rounded-sm border"
-  aria-label="AI review queues"
->
-  <a
-    href="/ai-processing/review?queue=review&limit={data.limit}"
-    aria-current={data.queue === 'review' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'review'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Review suggestions
-  </a>
-  <a
-    href="/ai-processing/review?queue=failures&limit={data.limit}"
-    aria-current={data.queue === 'failures' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'failures'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Extraction failures
-  </a>
-  <a
-    href="/ai-processing/review?queue=history&limit={data.limit}"
-    aria-current={data.queue === 'history' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'history'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Apply audit
-  </a>
-</nav>
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <nav
+      class="border-border bg-surface inline-flex overflow-hidden rounded-sm border"
+      aria-label="AI review queues"
+    >
+      <a
+        href="/ai-processing/review?queue=review&limit={data.limit}"
+        aria-current={data.queue === 'review' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'review'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Review suggestions
+      </a>
+      <a
+        href="/ai-processing/review?queue=failures&limit={data.limit}"
+        aria-current={data.queue === 'failures' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'failures'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Extraction failures
+      </a>
+      <a
+        href="/ai-processing/review?queue=history&limit={data.limit}"
+        aria-current={data.queue === 'history' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'history'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Apply audit
+      </a>
+    </nav>
 
-{#if data.returnTo}
-  <a
-    href={data.returnTo}
-    class="text-accent hover:text-accent-hover mb-4 ml-3 inline-flex text-sm font-medium"
-  >
-    Return to documents
-  </a>
-{/if}
+    {#if data.returnTo}
+      <a
+        href={data.returnTo}
+        class="text-accent hover:text-accent-hover inline-flex text-sm font-medium"
+      >
+        Return to documents
+      </a>
+    {/if}
+  </div>
+
+  <AiKeyboardHandler
+    {results}
+    onapply={(id, selection) =>
+      handleApply(id, selection, { allowClearing: false, createMissingEntities: true })}
+    onreject={handleReject}
+    {searchInputRef}
+  />
+</div>
 
 <form method="GET" class="border-border mb-3 flex flex-wrap items-end gap-3 border-y py-2">
   <!-- Hidden inputs carry GET state through the filter form; they have no visible control. -->
@@ -620,13 +632,6 @@
 {/if}
 
 <!-- Overlays -->
-<AiKeyboardHandler
-  {results}
-  onapply={(id, selection) =>
-    handleApply(id, selection, { allowClearing: false, createMissingEntities: true })}
-  onreject={handleReject}
-  {searchInputRef}
-/>
 <AiPreflightDialog
   open={showPreflight}
   preflight={preflightData}
