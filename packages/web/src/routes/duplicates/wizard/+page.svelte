@@ -1186,7 +1186,11 @@
       <h2 class="text-ink text-lg font-semibold">Executing...</h2>
 
       <div class="mt-6">
-        <ProgressBar progress={executionProgress} message={executionMessage} />
+        <ProgressBar
+          progress={executionProgress}
+          message={executionMessage}
+          ariaLabel="Bulk operation progress"
+        />
       </div>
 
       <!-- Step 6: Results -->

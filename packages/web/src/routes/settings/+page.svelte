@@ -269,12 +269,34 @@
   });
 
   const settingsTabs = $derived([
-    { value: 'connection', label: 'Connection' },
-    { value: 'dedup', label: 'Deduplication' },
-    ...(data.aiEnabled ? [{ value: 'ai', label: 'AI Processing' }] : []),
-    { value: 'automation', label: 'Automation' },
-    { value: 'accessibility', label: 'Accessibility' },
-    { value: 'system', label: 'System & backup' },
+    {
+      value: 'connection',
+      label: 'Connection',
+      id: 'settings-tab-connection',
+      panelId: 'connection',
+    },
+    { value: 'dedup', label: 'Deduplication', id: 'settings-tab-dedup', panelId: 'dedup' },
+    ...(data.aiEnabled
+      ? [{ value: 'ai', label: 'AI Processing', id: 'settings-tab-ai', panelId: 'ai-processing' }]
+      : []),
+    {
+      value: 'automation',
+      label: 'Automation',
+      id: 'settings-tab-automation',
+      panelId: 'automation',
+    },
+    {
+      value: 'accessibility',
+      label: 'Accessibility',
+      id: 'settings-tab-accessibility',
+      panelId: 'accessibility',
+    },
+    {
+      value: 'system',
+      label: 'System & backup',
+      id: 'settings-tab-system',
+      panelId: 'system-panel',
+    },
   ]);
 
   async function testConnection() {
@@ -671,7 +693,14 @@
   </div>
 
   <!-- Paperless-NGX Connection -->
-  <div class="panel" id="connection" class:hidden={activeSettingsSection !== 'connection'}>
+  <div
+    class="panel"
+    id="connection"
+    role="tabpanel"
+    aria-labelledby="settings-tab-connection"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'connection'}
+  >
     <h2 class="text-ink text-lg font-semibold">Paperless-NGX Connection</h2>
     <p class="text-muted mt-2 text-sm">Connection settings are managed by environment variables.</p>
     <div class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -713,335 +742,362 @@
     {/if}
   </div>
 
-  <div id="automation" class:hidden={activeSettingsSection !== 'automation'}>
+  <div
+    id="automation"
+    role="tabpanel"
+    aria-labelledby="settings-tab-automation"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'automation'}
+  >
     <AutomationSettings settings={data.automation} />
     <WebhookSyncSettings settings={data.webhookSync} />
   </div>
 
   <!-- Dedup Parameters -->
-  <div class="panel" id="dedup" class:hidden={activeSettingsSection !== 'dedup'}>
-    <h2 class="text-ink text-lg font-semibold">Deduplication Parameters</h2>
+  <div
+    id="dedup"
+    role="tabpanel"
+    aria-labelledby="settings-tab-dedup"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'dedup'}
+  >
+    <div class="panel">
+      <h2 class="text-ink text-lg font-semibold">Deduplication Parameters</h2>
 
-    <div class="mt-4">
-      <div class="mb-5">
-        <PrimaryStrategySelect bind:value={primaryStrategy} disabled={isSavingDedup} />
-        <p class="text-muted mt-2 text-sm">
-          Applies to newly created groups. Existing keepers change only when you apply a rule in the
-          bulk wizard.
+      <div class="mt-4">
+        <div class="mb-5">
+          <PrimaryStrategySelect bind:value={primaryStrategy} disabled={isSavingDedup} />
+          <p class="text-muted mt-2 text-sm">
+            Applies to newly created groups. Existing keepers change only when you apply a rule in
+            the bulk wizard.
+          </p>
+        </div>
+        <label for="excluded-tag-names" class="text-ink block text-sm font-medium">
+          Exclude documents with tags
+        </label>
+        <!-- Native textarea: no multi-line primitive exists in the component set. -->
+        <textarea
+          id="excluded-tag-names"
+          bind:value={excludedTagNamesInput}
+          rows="3"
+          class="border-border-hover bg-surface-raised text-ink mt-2 w-full rounded-sm border px-3 py-2 text-sm"
+          aria-describedby="excluded-tag-help"></textarea>
+        <p id="excluded-tag-help" class="text-muted mt-1 text-xs">
+          One tag name per line. Matching ignores case. These documents stay in Paperless and are
+          skipped by analysis.
         </p>
       </div>
-      <label for="excluded-tag-names" class="text-ink block text-sm font-medium">
-        Exclude documents with tags
-      </label>
-      <!-- Native textarea: no multi-line primitive exists in the component set. -->
-      <textarea
-        id="excluded-tag-names"
-        bind:value={excludedTagNamesInput}
-        rows="3"
-        class="border-border-hover bg-surface-raised text-ink mt-2 w-full rounded-sm border px-3 py-2 text-sm"
-        aria-describedby="excluded-tag-help"></textarea>
-      <p id="excluded-tag-help" class="text-muted mt-1 text-xs">
-        One tag name per line. Matching ignores case. These documents stay in Paperless and are
-        skipped by analysis.
-      </p>
-    </div>
 
-    <!-- Similarity Threshold -->
-    <div class="mt-4">
-      <label for="threshold" class="text-ink block text-sm font-medium">
-        Similarity Threshold: <span class="font-mono">{threshold}%</span>
-      </label>
-      <!-- Native range slider: no slider primitive exists in the component set. -->
-      <input
-        id="threshold"
-        type="range"
-        min="0"
-        max="100"
-        bind:value={threshold}
-        class="accent-accent mt-2 w-full"
-      />
-      <p class="text-muted mt-1 text-xs">
-        Documents scoring above this threshold are grouped as duplicates.
-      </p>
-    </div>
-
-    <!-- Weight Sliders -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between">
-        <h3 class="text-ink text-sm font-medium">Confidence Weights</h3>
-        <span class="font-mono text-sm {weightsValid ? 'text-success' : 'text-ember'}">
-          Sum: {weightSum}/100
-        </span>
-      </div>
-      <div class="mt-3 grid gap-6 sm:grid-cols-2">
-        <div>
-          <div class="text-muted flex items-center gap-1.5 text-sm">
-            <label for="w-jaccard">
-              Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
-            </label>
-            <InfoIcon
-              text="Measures structural overlap using MinHash fingerprints of word n-grams. Best for catching near-identical documents, OCR re-scans, or minor edits. A value of 0 disables this factor."
-              position="top"
-              label="More information about Jaccard weight"
-            />
-          </div>
-          <!-- Native range slider: no slider primitive exists in the component set. -->
-          <input
-            id="w-jaccard"
-            type="range"
-            min="0"
-            max="100"
-            bind:value={weightJaccard}
-            class="accent-accent mt-1 w-full"
-          />
-        </div>
-        <div>
-          <div class="text-muted flex items-center gap-1.5 text-sm">
-            <label for="w-fuzzy">
-              Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
-            </label>
-            <InfoIcon
-              text="Compares document text using character-level edit distance after sorting words. Resilient to paragraph reordering. Best for catching reworded sentences, different formatting, or OCR errors."
-              position="top"
-              label="More information about Fuzzy weight"
-            />
-          </div>
-          <!-- Native range slider: no slider primitive exists in the component set. -->
-          <input
-            id="w-fuzzy"
-            type="range"
-            min="0"
-            max="100"
-            bind:value={weightFuzzy}
-            class="accent-accent mt-1 w-full"
-          />
-        </div>
-      </div>
-
-      <!-- Weight Budget Bar -->
+      <!-- Similarity Threshold -->
       <div class="mt-4">
-        <div class="flex h-1.5 overflow-hidden">
-          <!-- Two data series, so the first two chart tokens rather than the
-               accent - this is a composition readout, not an action. -->
-          <div
-            class="transition-all duration-200"
-            style="width: {weightJaccard}%; background: var(--color-chart-1);"
-            title="Jaccard: {weightJaccard}"
-          ></div>
-          <div
-            class="transition-all duration-200"
-            style="width: {weightFuzzy}%; background: var(--color-chart-2);"
-            title="Fuzzy: {weightFuzzy}"
-          ></div>
-        </div>
-        <div class="text-muted mt-1.5 flex gap-4 text-xs">
-          <span class="flex items-center gap-1">
-            <span class="inline-block h-2 w-2 rounded-full" style="background: var(--color-chart-1)"
-            ></span> Jaccard
-          </span>
-          <span class="flex items-center gap-1">
-            <span class="inline-block h-2 w-2 rounded-full" style="background: var(--color-chart-2)"
-            ></span> Fuzzy
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Discriminative Penalty -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between">
-        <h3 class="text-ink text-sm font-medium">Discriminative Penalty</h3>
-        <span class="text-ink font-mono text-sm font-medium">{penaltyStrength}%</span>
-      </div>
-      <div class="mt-3">
-        <div class="text-muted flex items-center gap-1.5 text-sm">
-          <label for="w-penalty">
-            Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
-          </label>
-          <InfoIcon
-            text="Controls how strongly the discriminative classifier reduces the confidence score when documents have different dates, amounts, invoice numbers, or routes. Targets false positives from template-based documents like monthly invoices, bank statements, and travel tickets."
-            position="top"
-            label="More information about Discriminative Penalty strength"
-          />
-        </div>
+        <label for="threshold" class="text-ink block text-sm font-medium">
+          Similarity Threshold: <span class="font-mono">{threshold}%</span>
+        </label>
         <!-- Native range slider: no slider primitive exists in the component set. -->
         <input
-          id="w-penalty"
+          id="threshold"
           type="range"
           min="0"
           max="100"
-          bind:value={penaltyStrength}
-          class="accent-accent mt-1 w-full"
+          bind:value={threshold}
+          class="accent-accent mt-2 w-full"
         />
-        <div class="text-muted mt-2 space-y-1 text-xs">
-          <p>
-            <strong class="text-ink">Low (0-30%):</strong> Minimal impact. Template documents (e.g. monthly
-            invoices with different dates) may still appear as duplicates.
-          </p>
-          <p>
-            <strong class="text-ink">Medium (40-70%):</strong> Recommended. Catches most template-based
-            false positives while keeping true duplicates intact.
-          </p>
-          <p>
-            <strong class="text-ink">High (80-100%):</strong> Aggressive. Documents with any differing
-            structured data are heavily penalized. May over-penalize minor OCR differences in dates or
-            amounts.
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Advanced Section -->
-    <div class="border-soft mt-6 border-t pt-4">
-      <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
-      <button
-        onclick={() => (showAdvanced = !showAdvanced)}
-        class="text-accent hover:text-accent-hover text-sm font-medium"
-      >
-        {showAdvanced ? 'Hide' : 'Show'} Advanced Settings
-      </button>
-      {#if showAdvanced}
-        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <div class="text-muted flex items-center gap-1.5 text-sm">
-              <label for="num-perms">Permutations</label>
-              <InfoIcon
-                text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
-                position="top"
-                label="More information about Permutations"
-              />
-            </div>
-            <TextField
-              id="num-perms"
-              type="number"
-              min={16}
-              max={1024}
-              class="mt-1"
-              bind:value={numPermutations}
-            />
-          </div>
-          <div>
-            <div class="text-muted flex items-center gap-1.5 text-sm">
-              <label for="num-bands">LSH Bands</label>
-              <InfoIcon
-                text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
-                position="top"
-                label="More information about LSH Bands"
-              />
-            </div>
-            <TextField
-              id="num-bands"
-              type="number"
-              min={1}
-              max={100}
-              class="mt-1"
-              bind:value={numBands}
-            />
-          </div>
-          <div>
-            <div class="text-muted flex items-center gap-1.5 text-sm">
-              <label for="ngram-size">N-gram Size</label>
-              <InfoIcon
-                text="Number of consecutive words per shingle. Smaller values (2) catch short overlapping phrases; larger values (4–5) require longer matching sequences. Default: 3."
-                position="top"
-                label="More information about N-gram Size"
-              />
-            </div>
-            <TextField
-              id="ngram-size"
-              type="number"
-              min={1}
-              max={10}
-              class="mt-1"
-              bind:value={ngramSize}
-            />
-          </div>
-          <div>
-            <div class="text-muted flex items-center gap-1.5 text-sm">
-              <label for="min-words">Min Words</label>
-              <InfoIcon
-                text="Documents with fewer words than this are skipped during fingerprinting. Prevents false matches on very short documents like cover pages. Default: 20."
-                position="top"
-                label="More information about Min Words"
-              />
-            </div>
-            <TextField
-              id="min-words"
-              type="number"
-              min={1}
-              max={1000}
-              class="mt-1"
-              bind:value={minWords}
-            />
-          </div>
-          <div>
-            <div class="text-muted flex items-center gap-1.5 text-sm">
-              <label for="fuzzy-sample">Fuzzy Sample Size</label>
-              <InfoIcon
-                text="Maximum number of characters sampled from each document for fuzzy text comparison. Higher values are more accurate but slower. Default: 10,000."
-                position="top"
-                label="More information about Fuzzy Sample Size"
-              />
-            </div>
-            <TextField
-              id="fuzzy-sample"
-              type="number"
-              min={100}
-              max={100000}
-              class="mt-1"
-              bind:value={fuzzySampleSize}
-            />
-          </div>
-          <p class="text-muted text-sm">
-            To run analysis after each sync, enable the Analysis schedule under
-            <a
-              href="#automation"
-              class="text-accent hover:text-accent-hover underline"
-              onclick={() => (activeSettingsSection = 'automation')}
-            >
-              Automation
-            </a>.
-          </p>
-        </div>
-      {/if}
-    </div>
-
-    <!-- Save Button -->
-    <div class="mt-6 flex items-center gap-3">
-      <Button
-        onclick={saveDedupConfig}
-        disabled={!weightsValid || isSavingDedup}
-        describedBy={!weightsValid ? 'dedup-weights-error' : undefined}
-      >
-        {isSavingDedup ? 'Saving...' : 'Save Configuration'}
-      </Button>
-      {#if !weightsValid}
-        <span id="dedup-weights-error" class="text-ember text-sm">Weights must sum to 100</span>
-      {/if}
-    </div>
-    {#if dedupSaveStatus}
-      <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
-        {dedupSaveStatus.message}
-      </div>
-    {/if}
-    {#if analysisStale}
-      <div class="mt-4">
-        <StaleAnalysisBanner compact showRunButton={false} />
-        <p class="text-muted mt-2 text-xs">
-          Go to the <a href="/" class="text-accent hover:text-accent-hover underline">Dashboard</a>
-          to re-run analysis with a full rebuild.
+        <p class="text-muted mt-1 text-xs">
+          Documents scoring above this threshold are grouped as duplicates.
         </p>
       </div>
+
+      <!-- Weight Sliders -->
+      <div class="mt-6">
+        <div class="flex items-center justify-between">
+          <h3 class="text-ink text-sm font-medium">Confidence Weights</h3>
+          <span class="font-mono text-sm {weightsValid ? 'text-success' : 'text-ember'}">
+            Sum: {weightSum}/100
+          </span>
+        </div>
+        <div class="mt-3 grid gap-6 sm:grid-cols-2">
+          <div>
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="w-jaccard">
+                Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
+              </label>
+              <InfoIcon
+                text="Measures structural overlap using MinHash fingerprints of word n-grams. Best for catching near-identical documents, OCR re-scans, or minor edits. A value of 0 disables this factor."
+                position="top"
+                label="More information about Jaccard weight"
+              />
+            </div>
+            <!-- Native range slider: no slider primitive exists in the component set. -->
+            <input
+              id="w-jaccard"
+              type="range"
+              min="0"
+              max="100"
+              bind:value={weightJaccard}
+              class="accent-accent mt-1 w-full"
+            />
+          </div>
+          <div>
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="w-fuzzy">
+                Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
+              </label>
+              <InfoIcon
+                text="Compares document text using character-level edit distance after sorting words. Resilient to paragraph reordering. Best for catching reworded sentences, different formatting, or OCR errors."
+                position="top"
+                label="More information about Fuzzy weight"
+              />
+            </div>
+            <!-- Native range slider: no slider primitive exists in the component set. -->
+            <input
+              id="w-fuzzy"
+              type="range"
+              min="0"
+              max="100"
+              bind:value={weightFuzzy}
+              class="accent-accent mt-1 w-full"
+            />
+          </div>
+        </div>
+
+        <!-- Weight Budget Bar -->
+        <div class="mt-4">
+          <div class="flex h-1.5 overflow-hidden">
+            <!-- Two data series, so the first two chart tokens rather than the
+               accent - this is a composition readout, not an action. -->
+            <div
+              class="transition-all duration-200"
+              style="width: {weightJaccard}%; background: var(--color-chart-1);"
+              title="Jaccard: {weightJaccard}"
+            ></div>
+            <div
+              class="transition-all duration-200"
+              style="width: {weightFuzzy}%; background: var(--color-chart-2);"
+              title="Fuzzy: {weightFuzzy}"
+            ></div>
+          </div>
+          <div class="text-muted mt-1.5 flex gap-4 text-xs">
+            <span class="flex items-center gap-1">
+              <span
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: var(--color-chart-1)"
+              ></span> Jaccard
+            </span>
+            <span class="flex items-center gap-1">
+              <span
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: var(--color-chart-2)"
+              ></span> Fuzzy
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Discriminative Penalty -->
+      <div class="mt-6">
+        <div class="flex items-center justify-between">
+          <h3 class="text-ink text-sm font-medium">Discriminative Penalty</h3>
+          <span class="text-ink font-mono text-sm font-medium">{penaltyStrength}%</span>
+        </div>
+        <div class="mt-3">
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="w-penalty">
+              Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
+            </label>
+            <InfoIcon
+              text="Controls how strongly the discriminative classifier reduces the confidence score when documents have different dates, amounts, invoice numbers, or routes. Targets false positives from template-based documents like monthly invoices, bank statements, and travel tickets."
+              position="top"
+              label="More information about Discriminative Penalty strength"
+            />
+          </div>
+          <!-- Native range slider: no slider primitive exists in the component set. -->
+          <input
+            id="w-penalty"
+            type="range"
+            min="0"
+            max="100"
+            bind:value={penaltyStrength}
+            class="accent-accent mt-1 w-full"
+          />
+          <div class="text-muted mt-2 space-y-1 text-xs">
+            <p>
+              <strong class="text-ink">Low (0-30%):</strong> Minimal impact. Template documents (e.g.
+              monthly invoices with different dates) may still appear as duplicates.
+            </p>
+            <p>
+              <strong class="text-ink">Medium (40-70%):</strong> Recommended. Catches most template-based
+              false positives while keeping true duplicates intact.
+            </p>
+            <p>
+              <strong class="text-ink">High (80-100%):</strong> Aggressive. Documents with any differing
+              structured data are heavily penalized. May over-penalize minor OCR differences in dates
+              or amounts.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Advanced Section -->
+      <div class="border-soft mt-6 border-t pt-4">
+        <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
+        <button
+          onclick={() => (showAdvanced = !showAdvanced)}
+          class="text-accent hover:text-accent-hover text-sm font-medium"
+        >
+          {showAdvanced ? 'Hide' : 'Show'} Advanced Settings
+        </button>
+        {#if showAdvanced}
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="num-perms">Permutations</label>
+                <InfoIcon
+                  text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
+                  position="top"
+                  label="More information about Permutations"
+                />
+              </div>
+              <TextField
+                id="num-perms"
+                type="number"
+                min={16}
+                max={1024}
+                class="mt-1"
+                bind:value={numPermutations}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="num-bands">LSH Bands</label>
+                <InfoIcon
+                  text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
+                  position="top"
+                  label="More information about LSH Bands"
+                />
+              </div>
+              <TextField
+                id="num-bands"
+                type="number"
+                min={1}
+                max={100}
+                class="mt-1"
+                bind:value={numBands}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ngram-size">N-gram Size</label>
+                <InfoIcon
+                  text="Number of consecutive words per shingle. Smaller values (2) catch short overlapping phrases; larger values (4–5) require longer matching sequences. Default: 3."
+                  position="top"
+                  label="More information about N-gram Size"
+                />
+              </div>
+              <TextField
+                id="ngram-size"
+                type="number"
+                min={1}
+                max={10}
+                class="mt-1"
+                bind:value={ngramSize}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="min-words">Min Words</label>
+                <InfoIcon
+                  text="Documents with fewer words than this are skipped during fingerprinting. Prevents false matches on very short documents like cover pages. Default: 20."
+                  position="top"
+                  label="More information about Min Words"
+                />
+              </div>
+              <TextField
+                id="min-words"
+                type="number"
+                min={1}
+                max={1000}
+                class="mt-1"
+                bind:value={minWords}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="fuzzy-sample">Fuzzy Sample Size</label>
+                <InfoIcon
+                  text="Maximum number of characters sampled from each document for fuzzy text comparison. Higher values are more accurate but slower. Default: 10,000."
+                  position="top"
+                  label="More information about Fuzzy Sample Size"
+                />
+              </div>
+              <TextField
+                id="fuzzy-sample"
+                type="number"
+                min={100}
+                max={100000}
+                class="mt-1"
+                bind:value={fuzzySampleSize}
+              />
+            </div>
+            <p class="text-muted text-sm">
+              To run analysis after each sync, enable the Analysis schedule under
+              <a
+                href="#automation"
+                class="text-accent hover:text-accent-hover underline"
+                onclick={() => (activeSettingsSection = 'automation')}
+              >
+                Automation
+              </a>.
+            </p>
+          </div>
+        {/if}
+      </div>
+
+      <!-- Save Button -->
+      <div class="mt-6 flex items-center gap-3">
+        <Button
+          onclick={saveDedupConfig}
+          disabled={!weightsValid || isSavingDedup}
+          describedBy={!weightsValid ? 'dedup-weights-error' : undefined}
+        >
+          {isSavingDedup ? 'Saving...' : 'Save Configuration'}
+        </Button>
+        {#if !weightsValid}
+          <span id="dedup-weights-error" class="text-ember text-sm">Weights must sum to 100</span>
+        {/if}
+      </div>
+      {#if dedupSaveStatus}
+        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
+          {dedupSaveStatus.message}
+        </div>
+      {/if}
+      {#if analysisStale}
+        <div class="mt-4">
+          <StaleAnalysisBanner compact showRunButton={false} />
+          <p class="text-muted mt-2 text-xs">
+            Go to the <a href="/" class="text-accent hover:text-accent-hover underline">
+              Dashboard
+            </a>
+            to re-run analysis with a full rebuild.
+          </p>
+        </div>
+      {/if}
+    </div>
+
+    {#if activeSettingsSection === 'dedup'}
+      <RememberedDecisions />
     {/if}
   </div>
 
-  {#if activeSettingsSection === 'dedup'}
-    <RememberedDecisions />
-  {/if}
-
   <!-- AI Processing Settings -->
   {#if data.aiEnabled}
-    <div class="panel" id="ai-processing" class:hidden={activeSettingsSection !== 'ai'}>
+    <div
+      class="panel"
+      id="ai-processing"
+      role="tabpanel"
+      aria-labelledby="settings-tab-ai"
+      tabindex="0"
+      class:hidden={activeSettingsSection !== 'ai'}
+    >
       <h2 class="text-ink text-lg font-semibold">AI Processing</h2>
 
       <!-- Model Selection & Connection Test -->
@@ -1661,7 +1717,13 @@
     </div>
   {/if}
 
-  <div class="panel {activeSettingsSection !== 'accessibility' ? 'hidden' : ''}" id="accessibility">
+  <div
+    class="panel {activeSettingsSection !== 'accessibility' ? 'hidden' : ''}"
+    id="accessibility"
+    role="tabpanel"
+    aria-labelledby="settings-tab-accessibility"
+    tabindex="0"
+  >
     <h2 class="text-ink text-lg font-semibold">Keyboard shortcuts</h2>
     <p class="text-muted mt-1 text-sm">
       Single-key shortcuts speed up AI and duplicate review, but can collide with speech input or
@@ -1688,7 +1750,13 @@
     </div>
   </div>
 
-  <div class:hidden={activeSettingsSection !== 'system'}>
+  <div
+    id="system-panel"
+    role="tabpanel"
+    aria-labelledby="settings-tab-system"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'system'}
+  >
     <!-- System Information -->
     <div class="panel" id="system">
       <h2 class="text-ink text-lg font-semibold">System Information</h2>

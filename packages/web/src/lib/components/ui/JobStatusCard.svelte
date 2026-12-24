@@ -169,6 +169,7 @@
           {progress}
           phaseProgress={phaseProgress ?? undefined}
           message={progressMessage ?? ''}
+          ariaLabel={`${typeLabels[type] ?? type} progress`}
           paused={status === 'paused'}
         />
       </div>

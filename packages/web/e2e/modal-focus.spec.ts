@@ -184,7 +184,9 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/ai-processing/review?queue=review&limit=20');
 
-    const triggerCard = page.locator('main [role="button"]').filter({ hasText: 'Test Document 1' });
+    const triggerCard = page
+      .getByRole('main')
+      .getByRole('button', { name: 'Test Document 1', exact: true });
     await triggerCard.focus();
     await expect(triggerCard).toBeFocused();
     await page.keyboard.press('Enter');
