@@ -70,7 +70,8 @@
       !result.suggestedTitle &&
       !result.suggestedCorrespondent &&
       !result.suggestedDocumentType &&
-      result.suggestedTags.length === 0
+      result.suggestedTags.length === 0 &&
+      !result.suggestedCreated
     );
   }
 
@@ -341,6 +342,9 @@
                       {#if result.suggestedTags.length > 0}
                         <p>Tags: {result.suggestedTags.join(', ')}</p>
                       {/if}
+                      {#if result.suggestedCreated}
+                        <p>Date: {result.suggestedCreated}</p>
+                      {/if}
                     </div>
                   </td>
                   <td class="hidden py-2 pr-6 pl-3 lg:table-cell">
@@ -514,6 +518,10 @@
                     ? activeResultDetail.suggestedTags.join(', ')
                     : '--'}
                 </dd>
+                <dt class="text-muted">Document Date</dt>
+                <dd class="text-ink font-mono font-medium tabular-nums">
+                  {activeResultDetail.suggestedCreated ?? '--'}
+                </dd>
               </dl>
             </div>
 
@@ -547,7 +555,7 @@
           </div>
 
           <!-- Revert Action Footer -->
-          {#if (activeResultDetail.appliedStatus === 'applied' || activeResultDetail.appliedStatus === 'partial') && activeResultDetail.preApplyCorrespondentName !== null}
+          {#if (activeResultDetail.appliedStatus === 'applied' || activeResultDetail.appliedStatus === 'partial') && (activeResultDetail.preApplyCorrespondentName !== null || activeResultDetail.preApplyTitle !== null || activeResultDetail.preApplyCreated !== null)}
             <div class="border-border bg-surface sticky bottom-0 flex gap-3 border-t px-4 py-3">
               <Button
                 variant="outline"

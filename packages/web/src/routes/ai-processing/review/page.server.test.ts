@@ -25,6 +25,7 @@ describe('AI review inbox page', () => {
       extractCorrespondent: true,
       extractDocumentType: true,
       extractTags: true,
+      extractCreated: true,
       extractCustomFields: true,
       addProcessedTag: true,
     });
@@ -62,7 +63,7 @@ describe('AI review inbox page', () => {
       limit: 50,
       nextCursor: 'next',
       previousCursor: null,
-      extractEnabled: { processedTag: true },
+      extractEnabled: { created: true, processedTag: true },
     });
   });
 

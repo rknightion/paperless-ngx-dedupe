@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
   fieldSelections,
   initializeFieldSelection,
@@ -18,6 +19,7 @@ describe('AI field selection', () => {
     suggestedCorrespondent: 'Alice',
     suggestedDocumentType: null,
     suggestedTags: ['finance'],
+    suggestedCreated: '2024-03-15',
     suggestedCustomFields: [
       { fieldId: 9, fieldName: 'Invoice number', value: 'INV-1', confidence: 0.9 },
       { fieldId: 3, fieldName: 'Amount', value: 10, confidence: 0.8 },
@@ -31,6 +33,7 @@ describe('AI field selection', () => {
         correspondent: true,
         documentType: true,
         tags: true,
+        created: true,
         customFields: true,
         processedTag: true,
       }),
@@ -39,9 +42,35 @@ describe('AI field selection', () => {
       correspondent: true,
       documentType: false,
       tags: true,
+      created: true,
       processedTag: false,
       customFieldIds: [3, 9],
     });
+  });
+
+  it('never preselects document date in bulk apply defaults and respects extractEnabled.created', () => {
+    expect(createDefaultBatchFieldSelection()).toEqual({
+      title: false,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: false,
+      processedTag: false,
+      customFieldIds: [],
+    });
+
+    const disabled = createDefaultFieldSelection(result, {
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: false,
+      customFields: true,
+    });
+    expect(disabled.created).toBe(false);
+
+    const toggled = toggleAiFieldSelection(disabled, 'created');
+    expect(toggled.created).toBe(true);
   });
 
   it('toggles one custom field without changing any other reviewed field', () => {

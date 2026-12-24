@@ -31,6 +31,7 @@ import {
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from './extraction-pipeline.js';
+import { normalizePaperlessDate } from './normalize.js';
 
 const logger = createLogger('ai-batch');
 
@@ -83,6 +84,7 @@ interface BatchDocumentRow {
   correspondent: string | null;
   documentType: string | null;
   tagsJson: string | null;
+  createdDate: string | null;
   customFieldsJson: string | null;
   hasContent: number;
 }
@@ -134,6 +136,7 @@ function selectBatchDocuments(
       correspondent: document.correspondent,
       documentType: document.documentType,
       tagsJson: document.tagsJson,
+      createdDate: document.createdDate,
       customFieldsJson: document.customFieldsJson,
       hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
     })
@@ -286,12 +289,14 @@ export async function processBatch(
             suggestedCorrespondent: null,
             suggestedDocumentType: null,
             suggestedTagsJson: null,
+            suggestedCreated: null,
             suggestedCustomFieldsJson: null,
             confidenceJson: null,
             currentTitle: doc.title,
             currentCorrespondent: doc.correspondent,
             currentDocumentType: doc.documentType,
             currentTagsJson: doc.tagsJson,
+            currentCreated: normalizePaperlessDate(doc.createdDate),
             currentCustomFieldsJson: doc.customFieldsJson,
             appliedStatus: 'skipped',
             appliedAt: null,
@@ -387,6 +392,7 @@ export async function processBatch(
             const normalized = normalizeExtractionSuggestions(extraction.response, {
               extractCustomFields: config.extractCustomFields,
               customFields: referenceData.customFields,
+              extractCreated: config.extractCreated,
             });
             const estimatedCostUsd = estimateUsageCost(db, config.model, extraction.usage);
 
@@ -399,12 +405,14 @@ export async function processBatch(
               suggestedCorrespondent: normalized.correspondent,
               suggestedDocumentType: normalized.documentType,
               suggestedTagsJson: JSON.stringify(normalized.tags),
+              suggestedCreated: normalized.created,
               suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
               confidenceJson: JSON.stringify(extraction.response.confidence),
               currentTitle: doc.title,
               currentCorrespondent: doc.correspondent,
               currentDocumentType: doc.documentType,
               currentTagsJson: doc.tagsJson,
+              currentCreated: normalizePaperlessDate(doc.createdDate),
               currentCustomFieldsJson: doc.customFieldsJson,
               appliedStatus: 'pending_review',
               appliedAt: null,
@@ -426,11 +434,13 @@ export async function processBatch(
               preApplyDocumentTypeName: null,
               preApplyTagIdsJson: null,
               preApplyTagNamesJson: null,
+              preApplyCreated: null,
               preApplyCustomFieldsJson: null,
               appliedTitle: null,
               appliedCorrespondentId: null,
               appliedDocumentTypeId: null,
               appliedTagIdsJson: null,
+              appliedCreated: null,
               appliedCustomFieldsJson: null,
               revertedAt: null,
               feedbackJson: null,
@@ -524,12 +534,14 @@ export async function processBatch(
               suggestedCorrespondent: null,
               suggestedDocumentType: null,
               suggestedTagsJson: null,
+              suggestedCreated: null,
               suggestedCustomFieldsJson: null,
               confidenceJson: null,
               currentTitle: doc.title,
               currentCorrespondent: doc.correspondent,
               currentDocumentType: doc.documentType,
               currentTagsJson: doc.tagsJson,
+              currentCreated: normalizePaperlessDate(doc.createdDate),
               currentCustomFieldsJson: doc.customFieldsJson,
               appliedStatus: 'failed',
               appliedAt: null,
@@ -692,12 +704,14 @@ export async function processBatch(
             suggestedCorrespondent: null,
             suggestedDocumentType: null,
             suggestedTagsJson: null,
+            suggestedCreated: null,
             suggestedCustomFieldsJson: null,
             confidenceJson: null,
             currentTitle: doc.title,
             currentCorrespondent: doc.correspondent,
             currentDocumentType: doc.documentType,
             currentTagsJson: doc.tagsJson,
+            currentCreated: normalizePaperlessDate(doc.createdDate),
             currentCustomFieldsJson: doc.customFieldsJson,
             appliedStatus: 'failed',
             appliedAt: null,

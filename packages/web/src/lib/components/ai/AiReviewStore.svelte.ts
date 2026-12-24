@@ -43,8 +43,24 @@ interface ExtractEnabled {
   correspondent: boolean;
   documentType: boolean;
   tags: boolean;
+  created?: boolean;
   customFields: boolean;
   processedTag?: boolean;
+}
+
+/**
+ * Bulk apply never preselects any field, including document date suggestions.
+ */
+export function createDefaultBatchFieldSelection(): AiFieldSelection {
+  return {
+    title: false,
+    correspondent: false,
+    documentType: false,
+    tags: false,
+    created: false,
+    processedTag: false,
+    customFieldIds: [],
+  };
 }
 
 export function createDefaultFieldSelection(
@@ -54,6 +70,7 @@ export function createDefaultFieldSelection(
     correspondent: true,
     documentType: true,
     tags: true,
+    created: true,
     customFields: true,
     processedTag: false,
   },
@@ -63,6 +80,7 @@ export function createDefaultFieldSelection(
     correspondent: Boolean(result.suggestedCorrespondent && extractEnabled.correspondent),
     documentType: Boolean(result.suggestedDocumentType && extractEnabled.documentType),
     tags: result.suggestedTags.length > 0 && extractEnabled.tags,
+    created: Boolean(result.suggestedCreated && (extractEnabled.created ?? true)),
     // Adding an operational marker must always be a conscious review choice.
     processedTag: false,
     customFieldIds: extractEnabled.customFields
@@ -91,6 +109,7 @@ export function toggleAiFieldSelection(
     field === 'correspondent' ||
     field === 'documentType' ||
     field === 'tags' ||
+    field === 'created' ||
     field === 'processedTag'
   ) {
     return { ...selection, [field]: !selection[field] };

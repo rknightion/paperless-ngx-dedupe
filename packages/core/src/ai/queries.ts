@@ -11,6 +11,7 @@ import {
   aiConfidenceScoreSql,
   buildAiResultFilterConditions,
   parseAiConfidence,
+  type AiConfidenceScores,
 } from './result-filters.js';
 
 export interface ApplySnapshot {
@@ -22,6 +23,7 @@ export interface ApplySnapshot {
     documentTypeName?: string | null;
     tagIds?: number[] | null;
     tagNames?: string[] | null;
+    created?: string | null;
     customFields?: PaperlessCustomFieldInstance[] | null;
   };
   applied: {
@@ -30,6 +32,7 @@ export interface ApplySnapshot {
     documentTypeId?: number | null;
     tagIds?: number[] | null;
     tagAudit?: AppliedTagAudit | null;
+    created?: string | null;
     customFields?: PaperlessCustomFieldInstance[] | null;
   };
 }
@@ -71,17 +74,14 @@ export interface AiResultSummary {
   suggestedCorrespondent: string | null;
   suggestedDocumentType: string | null;
   suggestedTags: string[];
+  suggestedCreated: string | null;
   suggestedCustomFields: AiCustomFieldRecommendation[];
-  confidence: {
-    title: number;
-    correspondent: number;
-    documentType: number;
-    tags: number;
-  } | null;
+  confidence: AiConfidenceScores | null;
   currentTitle: string | null;
   currentCorrespondent: string | null;
   currentDocumentType: string | null;
   currentTags: string[];
+  currentCreated: string | null;
   currentCustomFields: PaperlessCustomFieldInstance[];
   appliedStatus: string;
   appliedAt: string | null;
@@ -138,11 +138,13 @@ export interface AiResultDetail extends AiResultSummary {
   preApplyDocumentTypeName: string | null;
   preApplyTagIds: number[] | null;
   preApplyTagNames: string[] | null;
+  preApplyCreated: string | null;
   preApplyCustomFields: PaperlessCustomFieldInstance[] | null;
   appliedTitle: string | null;
   appliedCorrespondentId: number | null;
   appliedDocumentTypeId: number | null;
   appliedTagIds: number[] | null;
+  appliedCreated: string | null;
   appliedCustomFields: PaperlessCustomFieldInstance[] | null;
   revertedAt: string | null;
 }
@@ -446,12 +448,14 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -485,12 +489,14 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
     suggestedCorrespondent: row.suggestedCorrespondent,
     suggestedDocumentType: row.suggestedDocumentType,
     suggestedTags: parseJsonArray(row.suggestedTagsJson),
+    suggestedCreated: row.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
     confidence: parseConfidence(row.confidenceJson),
     currentTitle: row.currentTitle ?? null,
     currentCorrespondent: row.currentCorrespondent,
     currentDocumentType: row.currentDocumentType,
     currentTags: parseJsonArray(row.currentTagsJson),
+    currentCreated: row.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
     appliedStatus: row.appliedStatus ?? 'pending_review',
     appliedAt: row.appliedAt,
@@ -609,12 +615,14 @@ export function getAiResults(
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -641,12 +649,14 @@ export function getAiResults(
     suggestedCorrespondent: r.suggestedCorrespondent,
     suggestedDocumentType: r.suggestedDocumentType,
     suggestedTags: parseJsonArray(r.suggestedTagsJson),
+    suggestedCreated: r.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(r.suggestedCustomFieldsJson),
     confidence: parseConfidence(r.confidenceJson),
     currentTitle: r.currentTitle ?? null,
     currentCorrespondent: r.currentCorrespondent,
     currentDocumentType: r.currentDocumentType,
     currentTags: parseJsonArray(r.currentTagsJson),
+    currentCreated: r.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(r.currentCustomFieldsJson),
     appliedStatus: r.appliedStatus ?? 'pending_review',
     appliedAt: r.appliedAt,
@@ -671,12 +681,14 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -696,11 +708,13 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
       preApplyDocumentTypeName: aiProcessingResult.preApplyDocumentTypeName,
       preApplyTagIdsJson: aiProcessingResult.preApplyTagIdsJson,
       preApplyTagNamesJson: aiProcessingResult.preApplyTagNamesJson,
+      preApplyCreated: aiProcessingResult.preApplyCreated,
       preApplyCustomFieldsJson: aiProcessingResult.preApplyCustomFieldsJson,
       appliedTitle: aiProcessingResult.appliedTitle,
       appliedCorrespondentId: aiProcessingResult.appliedCorrespondentId,
       appliedDocumentTypeId: aiProcessingResult.appliedDocumentTypeId,
       appliedTagIdsJson: aiProcessingResult.appliedTagIdsJson,
+      appliedCreated: aiProcessingResult.appliedCreated,
       appliedCustomFieldsJson: aiProcessingResult.appliedCustomFieldsJson,
       revertedAt: aiProcessingResult.revertedAt,
     })
@@ -722,12 +736,14 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     suggestedCorrespondent: row.suggestedCorrespondent,
     suggestedDocumentType: row.suggestedDocumentType,
     suggestedTags: parseJsonArray(row.suggestedTagsJson),
+    suggestedCreated: row.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
     confidence: parseConfidence(row.confidenceJson),
     currentTitle: row.currentTitle ?? null,
     currentCorrespondent: row.currentCorrespondent,
     currentDocumentType: row.currentDocumentType,
     currentTags: parseJsonArray(row.currentTagsJson),
+    currentCreated: row.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
     appliedStatus: row.appliedStatus ?? 'pending_review',
     appliedAt: row.appliedAt,
@@ -747,6 +763,7 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     preApplyDocumentTypeName: row.preApplyDocumentTypeName ?? null,
     preApplyTagIds: parseJsonNumberArray(row.preApplyTagIdsJson),
     preApplyTagNames: parseJsonArray(row.preApplyTagNamesJson),
+    preApplyCreated: row.preApplyCreated ?? null,
     preApplyCustomFields: row.preApplyCustomFieldsJson
       ? parseCustomFieldInstances(row.preApplyCustomFieldsJson)
       : null,
@@ -754,6 +771,7 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     appliedCorrespondentId: row.appliedCorrespondentId ?? null,
     appliedDocumentTypeId: row.appliedDocumentTypeId ?? null,
     appliedTagIds: parseJsonNumberArray(row.appliedTagIdsJson),
+    appliedCreated: row.appliedCreated ?? null,
     appliedCustomFields: row.appliedCustomFieldsJson
       ? parseCustomFieldInstances(row.appliedCustomFieldsJson)
       : null,
@@ -984,6 +1002,7 @@ export function markAiResultApplied(
     setData.preApplyTagNamesJson = snapshot.preApply.tagNames
       ? JSON.stringify(snapshot.preApply.tagNames)
       : null;
+    setData.preApplyCreated = snapshot.preApply.created ?? null;
     setData.preApplyCustomFieldsJson = snapshot.preApply.customFields
       ? JSON.stringify(snapshot.preApply.customFields)
       : null;
@@ -995,6 +1014,7 @@ export function markAiResultApplied(
       : snapshot.applied.tagIds
         ? JSON.stringify(snapshot.applied.tagIds)
         : null;
+    setData.appliedCreated = snapshot.applied.created ?? null;
     setData.appliedCustomFieldsJson = snapshot.applied.customFields
       ? JSON.stringify(snapshot.applied.customFields)
       : null;
@@ -1024,6 +1044,7 @@ export function markAiResultApplyStarted(
       preApplyTagNamesJson: snapshot.preApply.tagNames
         ? JSON.stringify(snapshot.preApply.tagNames)
         : null,
+      preApplyCreated: snapshot.preApply.created ?? null,
       preApplyCustomFieldsJson: snapshot.preApply.customFields
         ? JSON.stringify(snapshot.preApply.customFields)
         : null,
@@ -1035,6 +1056,7 @@ export function markAiResultApplyStarted(
         : snapshot.applied.tagIds
           ? JSON.stringify(snapshot.applied.tagIds)
           : null,
+      appliedCreated: snapshot.applied.created ?? null,
       appliedCustomFieldsJson: snapshot.applied.customFields
         ? JSON.stringify(snapshot.applied.customFields)
         : null,

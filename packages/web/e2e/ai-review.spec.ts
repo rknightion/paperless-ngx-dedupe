@@ -244,6 +244,7 @@ test.describe('unified AI review inbox', () => {
         correspondent: false,
         documentType: false,
         tags: false,
+        created: false,
         processedTag: false,
         customFieldIds: [],
       },
@@ -392,5 +393,71 @@ test.describe('unified AI review inbox', () => {
     await page.keyboard.press('a');
     expect((await preflight).status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Apply to 1 document' })).toBeVisible();
+  });
+
+  test('shows current and suggested document date, applies only when selected, and never preselects date in bulk apply', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    db.prepare(
+      `UPDATE ai_processing_result
+       SET current_created = '2024-01-01', suggested_created = '2024-03-15',
+           confidence_json = '{"title":0.9,"correspondent":0.8,"documentType":0.7,"tags":0.9,"created":0.95}'
+       WHERE id = 'ai-review-one'`,
+    ).run();
+    db.close();
+
+    await page.goto('/ai-processing/review?queue=review&limit=20');
+    const detailResponse = page.waitForResponse((response) =>
+      response.url().includes('/api/v1/ai/results/ai-review-one?mode=inbox'),
+    );
+    await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
+    expect((await detailResponse).status()).toBe(200);
+
+    const fieldGroup = page.getByRole('group', { name: 'Choose fields to apply' });
+    await expect(fieldGroup).toContainText('Current: 2024-01-01');
+    await expect(fieldGroup).toContainText('Suggested: 2024-03-15');
+    const dateCheckbox = page.getByRole('checkbox', { name: 'Apply document date', exact: true });
+    await expect(dateCheckbox).toBeChecked();
+
+    // Unchecking document date excludes it from the single apply preflight payload
+    await dateCheckbox.uncheck();
+    const withoutDateReq = page.waitForRequest(
+      (req) => req.url().endsWith('/api/v1/ai/results/preflight') && req.method() === 'POST',
+    );
+    await page.getByRole('button', { name: /Apply \d+ field/ }).click();
+    expect((await withoutDateReq).postDataJSON().selection.created).toBe(false);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    // Checking only document date applies the date to Paperless
+    await page.getByRole('checkbox', { name: 'Apply title', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Apply correspondent', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Apply tags', exact: true }).uncheck();
+    await dateCheckbox.check();
+
+    const withDateReq = page.waitForRequest(
+      (req) => req.url().endsWith('/api/v1/ai/results/preflight') && req.method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Apply 1 field', exact: true }).click();
+    expect((await withDateReq).postDataJSON().selection.created).toBe(true);
+    await expect(page.getByRole('heading', { name: 'Apply to 1 document' })).toBeVisible();
+    await page.getByRole('button', { name: 'Apply 1 document', exact: true }).click();
+
+    await expect
+      .poll(async () => {
+        const res = await fetch('http://localhost:18923/api/documents/1/', {
+          headers: { Authorization: 'Token test-token-e2e' },
+        });
+        return ((await res.json()) as { created: string }).created;
+      })
+      .toBe('2024-03-15T00:00:00Z');
+
+    // Bulk apply never preselects document date
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Select Test Document 2', exact: true }).check();
+    const bulkGroup = page.getByRole('group', { name: 'Fields for selected documents' });
+    await expect(
+      bulkGroup.getByRole('checkbox', { name: 'Document date', exact: true }),
+    ).not.toBeChecked();
   });
 });

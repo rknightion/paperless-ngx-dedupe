@@ -470,7 +470,12 @@ export {
   AI_CONFIG_PREFIX,
   aiFieldSelectionSchema,
 } from './ai/types.js';
-export type { AiConfig, AiBatchResult, AiFieldSelection } from './ai/types.js';
+export type {
+  AiConfig,
+  AiBatchResult,
+  AiFieldSelection,
+  AiFieldSelectionInput,
+} from './ai/types.js';
 export { DEFAULT_TAG_ALIAS_MAP } from './ai/tag-alias-defaults.js';
 export { validateTagAliasYaml } from './ai/tag-alias-validation.js';
 export type { TagAliasValidationResult } from './ai/tag-alias-validation.js';
@@ -483,7 +488,11 @@ export type {
   AiFailureType,
   RateLimitInfo,
 } from './ai/providers/types.js';
-export { AiExtractionError, aiExtractionResponseSchema } from './ai/providers/types.js';
+export {
+  AiExtractionError,
+  aiExtractionResponseSchema,
+  aiExtractionResponseParseSchema,
+} from './ai/providers/types.js';
 export { createAiProvider, createInteractiveAiProvider } from './ai/providers/factory.js';
 export { buildPromptParts, truncateContent } from './ai/prompt.js';
 export type { PromptParts, BuildPromptOptions } from './ai/prompt.js';
@@ -529,7 +538,12 @@ export type {
   UnprocessedDocument,
   UnprocessedDocumentFilters,
 } from './ai/queries.js';
-export { normalizeSuggestedLabel, normalizeSuggestedTags } from './ai/normalize.js';
+export {
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+  normalizeSuggestedDate,
+  normalizePaperlessDate,
+} from './ai/normalize.js';
 export { scanCustomFieldCandidatesV2 } from './ai/custom-field-discovery-v2.js';
 export type {
   CustomFieldCandidateV2,

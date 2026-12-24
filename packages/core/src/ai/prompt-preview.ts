@@ -20,6 +20,7 @@ import {
   runDocumentExtraction,
 } from './extraction-pipeline.js';
 import { evaluateGates, type GateEvaluation } from './gates.js';
+import { normalizePaperlessDate } from './normalize.js';
 import { createInteractiveAiProvider } from './providers/factory.js';
 import { type OpenAiProviderOptions } from './providers/openai.js';
 import { usesOpenAiApi } from './providers/openai-capabilities.js';
@@ -52,12 +53,14 @@ export const promptPreviewInputSchema = z
     includeTags: z.boolean().optional(),
     tagAliasesEnabled: z.boolean().optional(),
     tagAliasMap: z.string().max(50_000).optional(),
+    extractCreated: z.boolean().optional(),
     extractCustomFields: z.boolean().optional(),
     confidenceThresholdGlobal: z.number().min(0).max(1).optional(),
     confidenceThresholdTitle: z.number().min(0).max(1).optional(),
     confidenceThresholdCorrespondent: z.number().min(0).max(1).optional(),
     confidenceThresholdDocumentType: z.number().min(0).max(1).optional(),
     confidenceThresholdTags: z.number().min(0).max(1).optional(),
+    confidenceThresholdCreated: z.number().min(0).max(1).optional(),
   })
   .strict();
 
@@ -100,6 +103,7 @@ export interface AiPromptPreviewSuccess {
     correspondent: string | null;
     documentType: string | null;
     tags: string[];
+    created: string | null;
   };
   model: string;
   apiStyle: 'responses' | 'chat';
@@ -108,6 +112,7 @@ export interface AiPromptPreviewSuccess {
     correspondent: string | null;
     documentType: string | null;
     tags: string[];
+    created: string | null;
     customFields: AiPromptPreviewCustomField[];
   };
   confidence: {
@@ -115,6 +120,7 @@ export interface AiPromptPreviewSuccess {
     correspondent: number;
     documentType: number;
     tags: number;
+    created: number;
   };
   gates: GateEvaluation;
   usage: {
@@ -212,6 +218,7 @@ export async function previewAiPrompt(
       ? { tagAliasesEnabled: input.tagAliasesEnabled }
       : {}),
     ...(input.tagAliasMap !== undefined ? { tagAliasMap: input.tagAliasMap } : {}),
+    ...(input.extractCreated !== undefined ? { extractCreated: input.extractCreated } : {}),
     ...(input.extractCustomFields !== undefined
       ? { extractCustomFields: input.extractCustomFields }
       : {}),
@@ -230,6 +237,9 @@ export async function previewAiPrompt(
     ...(input.confidenceThresholdTags !== undefined
       ? { confidenceThresholdTags: input.confidenceThresholdTags }
       : {}),
+    ...(input.confidenceThresholdCreated !== undefined
+      ? { confidenceThresholdCreated: input.confidenceThresholdCreated }
+      : {}),
   };
 
   const model = effectiveConfig.model.trim();
@@ -245,6 +255,7 @@ export async function previewAiPrompt(
       correspondent: document.correspondent,
       documentType: document.documentType,
       tagsJson: document.tagsJson,
+      createdDate: document.createdDate,
     })
     .from(document)
     .where(eq(document.id, input.documentId))
@@ -351,14 +362,24 @@ export async function previewAiPrompt(
     const normalized = normalizeExtractionSuggestions(extraction.response, {
       extractCustomFields: effectiveConfig.extractCustomFields,
       customFields: referenceData.customFields,
+      extractCreated: effectiveConfig.extractCreated,
     });
 
+    const confidence = {
+      title: extraction.response.confidence.title,
+      correspondent: extraction.response.confidence.correspondent,
+      documentType: extraction.response.confidence.documentType,
+      tags: extraction.response.confidence.tags,
+      created: extraction.response.confidence.created ?? 0,
+    };
+
     const gates = evaluateGates(effectiveConfig, {
-      confidence: extraction.response.confidence,
+      confidence,
       suggestedTitle: normalized.title,
       suggestedCorrespondent: normalized.correspondent,
       suggestedDocumentType: normalized.documentType,
       suggestedTags: normalized.tags,
+      suggestedCreated: normalized.created,
     });
 
     const fallbackPricing =
@@ -387,6 +408,7 @@ export async function previewAiPrompt(
         correspondent: doc.correspondent,
         documentType: doc.documentType,
         tags: parseTagsJson(doc.tagsJson),
+        created: normalizePaperlessDate(doc.createdDate),
       },
       model,
       apiStyle,
@@ -395,6 +417,7 @@ export async function previewAiPrompt(
         correspondent: normalized.correspondent,
         documentType: normalized.documentType,
         tags: normalized.tags,
+        created: normalized.created,
         customFields: normalized.customFields.map((field) => ({
           fieldId: field.fieldId,
           ...(field.fieldName !== undefined ? { fieldName: field.fieldName } : {}),
@@ -402,7 +425,7 @@ export async function previewAiPrompt(
           confidence: field.confidence,
         })),
       },
-      confidence: extraction.response.confidence,
+      confidence,
       gates,
       usage: {
         promptTokens: extraction.usage.promptTokens,

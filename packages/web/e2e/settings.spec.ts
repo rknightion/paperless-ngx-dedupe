@@ -667,6 +667,7 @@ test.describe('Settings Page', () => {
               correspondent: 'Charlie LLC',
               documentType: 'Contract',
               tags: ['important'],
+              created: '2024-03-01',
             },
             model: 'gpt-6-luna',
             apiStyle: 'responses',
@@ -675,6 +676,7 @@ test.describe('Settings Page', () => {
               correspondent: 'Charlie LLC',
               documentType: 'Contract',
               tags: ['legal', '2024'],
+              created: '2024-03-15',
               customFields: [],
             },
             confidence: {
@@ -682,10 +684,11 @@ test.describe('Settings Page', () => {
               correspondent: 0.96,
               documentType: 0.91,
               tags: 0.84,
+              created: 0.92,
             },
             gates: {
               passes: true,
-              fieldsPassing: ['title', 'correspondent', 'documentType', 'tags'],
+              fieldsPassing: ['title', 'correspondent', 'documentType', 'tags', 'created'],
               fieldsFailing: [],
               reasons: [],
             },
@@ -703,11 +706,14 @@ test.describe('Settings Page', () => {
     await expect(resultBox).toHaveAttribute('role', 'status');
     await expect(resultBox).toContainText('Charlie Contract 2024');
     await expect(resultBox).toContainText('legal, 2024');
+    await expect(resultBox).toContainText('2024-03-01');
+    await expect(resultBox).toContainText('2024-03-15');
     await expect(resultBox).toContainText('180 prompt + 36 completion tokens');
     await expect(resultBox).toContainText('$0.0004');
 
     expect(capturedBody).not.toBeNull();
     expect(capturedBody?.promptTemplate).toBe(unsavedPrompt);
+    expect(capturedBody?.extractCreated).toBe(true);
     expect(typeof capturedBody?.documentId).toBe('string');
 
     // Budget exhausted failure renders redacted alert
@@ -738,5 +744,34 @@ test.describe('Settings Page', () => {
     const afterResults = (await (await request.get('/api/v1/ai/results')).json()).data;
     expect(afterAi).toEqual(originalAi);
     expect(afterResults).toEqual(originalResults);
+  });
+
+  test('AI Document Date extraction is enabled by default and can be toggled off in Settings', async ({
+    page,
+    request,
+  }) => {
+    const original = (await (await request.get('/api/v1/ai/config')).json()).data;
+    try {
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing', exact: true }).click();
+
+      const dateToggle = page.getByRole('checkbox', { name: 'Document Date', exact: true });
+      await expect(dateToggle).toBeChecked();
+
+      await dateToggle.uncheck();
+      const saveResponse = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/ai/config') && res.request().method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Save AI Configuration', exact: true }).click();
+      expect((await saveResponse).ok()).toBe(true);
+
+      await page.reload();
+      await page.getByRole('tab', { name: 'AI Processing', exact: true }).click();
+      await expect(
+        page.getByRole('checkbox', { name: 'Document Date', exact: true }),
+      ).not.toBeChecked();
+    } finally {
+      await request.put('/api/v1/ai/config', { data: original });
+    }
   });
 });

@@ -19,12 +19,14 @@ export const aiProcessingResult = sqliteTable(
     suggestedCorrespondent: text('suggested_correspondent'),
     suggestedDocumentType: text('suggested_document_type'),
     suggestedTagsJson: text('suggested_tags_json'),
+    suggestedCreated: text('suggested_created'),
     suggestedCustomFieldsJson: text('suggested_custom_fields_json'),
     confidenceJson: text('confidence_json'),
     currentTitle: text('current_title'),
     currentCorrespondent: text('current_correspondent'),
     currentDocumentType: text('current_document_type'),
     currentTagsJson: text('current_tags_json'),
+    currentCreated: text('current_created'),
     currentCustomFieldsJson: text('current_custom_fields_json'),
     appliedStatus: text('applied_status').default('pending_review'),
     appliedAt: text('applied_at'),
@@ -46,6 +48,7 @@ export const aiProcessingResult = sqliteTable(
     preApplyDocumentTypeName: text('pre_apply_document_type_name'),
     preApplyTagIdsJson: text('pre_apply_tag_ids_json'),
     preApplyTagNamesJson: text('pre_apply_tag_names_json'),
+    preApplyCreated: text('pre_apply_created'),
     preApplyCustomFieldsJson: text('pre_apply_custom_fields_json'),
 
     // Audit: what was actually written to Paperless
@@ -53,6 +56,7 @@ export const aiProcessingResult = sqliteTable(
     appliedCorrespondentId: integer('applied_correspondent_id'),
     appliedDocumentTypeId: integer('applied_document_type_id'),
     appliedTagIdsJson: text('applied_tag_ids_json'),
+    appliedCreated: text('applied_created'),
     appliedCustomFieldsJson: text('applied_custom_fields_json'),
 
     // Revert tracking

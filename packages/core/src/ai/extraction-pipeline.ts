@@ -5,7 +5,11 @@ import { estimateResultCost, getModelPricing } from './costs.js';
 import { type ResolvedCustomField, resolveCustomFieldPolicy } from './custom-field-policy.js';
 import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import { type AiRequestBudget, type ProcessDocumentOptions, processDocument } from './extract.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
+import {
+  normalizeSuggestedDate,
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+} from './normalize.js';
 import {
   AiExtractionError,
   type AiCustomFieldRecommendation,
@@ -39,6 +43,7 @@ export interface NormalizedExtractionSuggestions {
   correspondent: string | null;
   documentType: string | null;
   tags: string[];
+  created: string | null;
   customFields: AiCustomFieldRecommendation[];
 }
 
@@ -139,6 +144,7 @@ export function normalizeExtractionSuggestions(
   options: {
     extractCustomFields: boolean;
     customFields: PaperlessCustomField[];
+    extractCreated?: boolean;
   },
 ): NormalizedExtractionSuggestions {
   return {
@@ -146,6 +152,7 @@ export function normalizeExtractionSuggestions(
     correspondent: normalizeSuggestedLabel(response.correspondent),
     documentType: normalizeSuggestedLabel(response.documentType),
     tags: normalizeSuggestedTags(response.tags),
+    created: options.extractCreated === false ? null : normalizeSuggestedDate(response.created),
     customFields: options.extractCustomFields
       ? normalizeCustomFieldRecommendations(response.customFields ?? [], options.customFields)
       : [],

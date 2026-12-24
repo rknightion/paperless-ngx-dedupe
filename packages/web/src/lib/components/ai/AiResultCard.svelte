@@ -113,6 +113,18 @@
         {/each}
       </div>
     {/if}
+    {#if result.suggestedCreated}
+      <div class="truncate">
+        <span class="label-micro mr-2">Date</span>
+        {#if result.currentCreated && result.currentCreated !== result.suggestedCreated}
+          <span class="text-muted font-mono tabular-nums line-through">
+            {result.currentCreated}
+          </span>
+          <span class="text-muted font-mono" aria-hidden="true">&rarr;</span>
+        {/if}
+        <span class="text-ink font-mono font-medium tabular-nums">{result.suggestedCreated}</span>
+      </div>
+    {/if}
     {#if result.suggestedCustomFields.length > 0}
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="label-micro mr-1">Custom</span>

@@ -13,6 +13,7 @@
       correspondent: boolean;
       documentType: boolean;
       tags: boolean;
+      created?: boolean;
       customFields: boolean;
       processedTag?: boolean;
     };
@@ -110,6 +111,23 @@
       </span>
       <span class="text-muted text-sm">Current: {display(result.currentTags)}</span>
       <span class="text-ink text-sm">Suggested: {display(result.suggestedTags)}</span>
+    </label>
+  {/if}
+
+  {#if (extractEnabled.created ?? true) && result.suggestedCreated}
+    <label class="border-border bg-surface grid cursor-pointer gap-1 border p-3">
+      <span class="flex items-center gap-2 text-sm font-medium">
+        <input
+          class="accent-accent h-3.5 w-3.5"
+          type="checkbox"
+          checked={selection.created}
+          onchange={() => toggle('created')}
+          aria-label="Apply document date"
+        />
+        Document date
+      </span>
+      <span class="text-muted text-sm">Current: {display(result.currentCreated)}</span>
+      <span class="text-ink text-sm">Suggested: {display(result.suggestedCreated)}</span>
     </label>
   {/if}
 

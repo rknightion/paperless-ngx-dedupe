@@ -109,7 +109,40 @@ describe('OpenAI response usage', () => {
     });
   }
   it('returns cached tokens and the tier reported by the response', async () => {
-    await expect(respond()).resolves.toMatchObject({ response: output, usage });
+    await expect(respond()).resolves.toMatchObject({
+      response: {
+        ...output,
+        created: null,
+        confidence: { ...output.confidence, created: 0 },
+      },
+      usage,
+    });
+  });
+
+  it('sends strict schema without default keywords and parses created date when present', async () => {
+    const params = await buildOpenAiRequestParams(
+      { systemPrompt: 'Classify', userPrompt: 'Invoice dated 2024-03-15' },
+      'gpt-5.4-mini',
+    );
+    const schemaJson = JSON.stringify(params.text.format.schema);
+    expect(schemaJson).not.toContain('"default"');
+    expect(params.text.format.schema.required).toContain('created');
+    expect(params.text.format.schema.properties.confidence.required).toContain('created');
+
+    await expect(
+      respond({
+        output_parsed: {
+          ...output,
+          created: '2024-03-15',
+          confidence: { ...output.confidence, created: 0.92 },
+        },
+      }),
+    ).resolves.toMatchObject({
+      response: {
+        created: '2024-03-15',
+        confidence: { created: 0.92 },
+      },
+    });
   });
   it.each([
     [{ refusal: 'Synthetic refusal' }, 'refusal'],

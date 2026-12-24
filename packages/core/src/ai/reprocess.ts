@@ -14,6 +14,7 @@ import {
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from './extraction-pipeline.js';
+import { normalizePaperlessDate } from './normalize.js';
 
 const logger = createLogger('ai-reprocess');
 
@@ -69,6 +70,7 @@ export async function reprocessSingleResult(
       correspondent: document.correspondent,
       documentType: document.documentType,
       tagsJson: document.tagsJson,
+      createdDate: document.createdDate,
       customFieldsJson: document.customFieldsJson,
     })
     .from(document)
@@ -131,6 +133,7 @@ export async function reprocessSingleResult(
   const normalized = normalizeExtractionSuggestions(extraction.response, {
     extractCustomFields: config.extractCustomFields,
     customFields: referenceData.customFields,
+    extractCreated: config.extractCreated,
   });
 
   // 7. Compute cost
@@ -145,12 +148,14 @@ export async function reprocessSingleResult(
     suggestedCorrespondent: normalized.correspondent,
     suggestedDocumentType: normalized.documentType,
     suggestedTagsJson: JSON.stringify(normalized.tags),
+    suggestedCreated: normalized.created,
     suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
     confidenceJson: JSON.stringify(extraction.response.confidence),
     currentTitle: doc.title,
     currentCorrespondent: doc.correspondent,
     currentDocumentType: doc.documentType,
     currentTagsJson: doc.tagsJson,
+    currentCreated: normalizePaperlessDate(doc.createdDate),
     currentCustomFieldsJson: doc.customFieldsJson,
     appliedStatus: 'pending_review',
     appliedAt: null,

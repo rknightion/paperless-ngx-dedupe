@@ -197,12 +197,14 @@ describe('previewAiPrompt', () => {
       correspondent: 'Old Vendor',
       documentType: 'Receipt',
       tags: ['legacy'],
+      created: null,
     });
     expect(result.suggestions).toEqual({
       title: 'Acme Invoice INV-99',
       correspondent: 'Acme Corp',
       documentType: null,
       tags: ['Finance', 'tax'],
+      created: null,
       customFields: [
         {
           fieldId: 7,
@@ -586,5 +588,144 @@ describe('previewAiPrompt', () => {
         tagAliasMap: 'not_a_list: true',
       }),
     ).rejects.toThrow(PromptPreviewValidationError);
+  });
+
+  it('includes normalized current and suggested document dates and honors extractCreated=false and custom prompts without dates', async () => {
+    db.insert(document)
+      .values({
+        id: 'doc-dated',
+        paperlessId: 120,
+        title: 'Invoice_120.pdf',
+        correspondent: 'Old Vendor',
+        documentType: 'Receipt',
+        tagsJson: '["legacy"]',
+        createdDate: '2024-01-01T00:00:00Z',
+        customFieldsJson: '[]',
+        processingStatus: 'completed',
+        syncedAt: '2026-01-01T00:00:00Z',
+      })
+      .run();
+    db.insert(documentContent)
+      .values({
+        documentId: 'doc-dated',
+        fullText: 'Acme Corp Invoice dated 15 Mar 2024',
+        normalizedText: 'acme corp invoice dated 15 mar 2024',
+        wordCount: 7,
+        contentHash: 'hash-dated',
+      })
+      .run();
+
+    const enabled = await previewAiPrompt({
+      db,
+      sqlite,
+      client: createMockPaperlessClient(),
+      apiKey: 'sk-test',
+      documentId: 'doc-dated',
+      promptTemplate: 'Extract title and date',
+      confidenceThresholdCreated: 0.9,
+      providerFactory: async () => ({
+        provider: 'openai',
+        async extract() {
+          return {
+            response: {
+              title: 'Acme Invoice',
+              correspondent: 'Acme Corp',
+              documentType: 'Invoice',
+              tags: ['finance'],
+              created: '2024-03-15',
+              customFields: [],
+              confidence: {
+                title: 0.95,
+                correspondent: 0.95,
+                documentType: 0.95,
+                tags: 0.95,
+                created: 0.75,
+              },
+              evidence: 'dated 15 Mar 2024',
+            },
+            usage: { promptTokens: 50, completionTokens: 20 },
+          };
+        },
+      }),
+    });
+
+    expect(enabled.ok).toBe(true);
+    if (enabled.ok) {
+      expect(enabled.document.created).toBe('2024-01-01');
+      expect(enabled.suggestions.created).toBe('2024-03-15');
+      expect(enabled.confidence.created).toBe(0.75);
+      expect(enabled.gates.fieldsFailing).toContain('created');
+    }
+
+    const disabled = await previewAiPrompt({
+      db,
+      sqlite,
+      client: createMockPaperlessClient(),
+      apiKey: 'sk-test',
+      documentId: 'doc-dated',
+      promptTemplate: 'Extract title only',
+      extractCreated: false,
+      providerFactory: async () => ({
+        provider: 'openai',
+        async extract() {
+          return {
+            response: {
+              title: 'Acme Invoice',
+              correspondent: 'Acme Corp',
+              documentType: 'Invoice',
+              tags: [],
+              created: '2024-03-15',
+              customFields: [],
+              confidence: {
+                title: 0.95,
+                correspondent: 0.95,
+                documentType: 0.95,
+                tags: 0.95,
+                created: 0.95,
+              },
+              evidence: 'Acme',
+            },
+            usage: { promptTokens: 50, completionTokens: 20 },
+          };
+        },
+      }),
+    });
+
+    expect(disabled.ok).toBe(true);
+    if (disabled.ok) {
+      expect(disabled.suggestions.created).toBeNull();
+    }
+
+    // Saved custom prompt response that never asks for or returns created
+    const legacyPrompt = await previewAiPrompt({
+      db,
+      sqlite,
+      client: createMockPaperlessClient(),
+      apiKey: 'sk-test',
+      documentId: 'doc-dated',
+      promptTemplate: 'Legacy custom prompt mentioning only title and correspondent',
+      providerFactory: async () => ({
+        provider: 'openai',
+        async extract() {
+          return {
+            response: {
+              title: 'Acme Invoice',
+              correspondent: 'Acme Corp',
+              documentType: 'Invoice',
+              tags: [],
+              confidence: { title: 0.95, correspondent: 0.95, documentType: 0.95, tags: 0.95 },
+              evidence: 'Acme',
+            },
+            usage: { promptTokens: 40, completionTokens: 15 },
+          };
+        },
+      }),
+    });
+
+    expect(legacyPrompt.ok).toBe(true);
+    if (legacyPrompt.ok) {
+      expect(legacyPrompt.suggestions.created).toBeNull();
+      expect(legacyPrompt.confidence.created).toBe(0);
+    }
   });
 });

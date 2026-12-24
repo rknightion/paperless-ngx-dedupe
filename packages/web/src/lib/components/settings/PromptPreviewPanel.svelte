@@ -25,12 +25,14 @@
     includeTags: boolean;
     tagAliasesEnabled: boolean;
     tagAliasMap: string;
+    extractCreated: boolean;
     extractCustomFields: boolean;
     confidenceThresholdGlobal: number;
     confidenceThresholdTitle: number;
     confidenceThresholdCorrespondent: number;
     confidenceThresholdDocumentType: number;
     confidenceThresholdTags: number;
+    confidenceThresholdCreated: number;
   }
 
   let { draft }: { draft: PromptPreviewDraft } = $props();
@@ -117,12 +119,14 @@
         includeTags: draft.includeTags,
         tagAliasesEnabled: draft.tagAliasesEnabled,
         tagAliasMap: draft.tagAliasMap,
+        extractCreated: draft.extractCreated,
         extractCustomFields: draft.extractCustomFields,
         confidenceThresholdGlobal: draft.confidenceThresholdGlobal,
         confidenceThresholdTitle: draft.confidenceThresholdTitle,
         confidenceThresholdCorrespondent: draft.confidenceThresholdCorrespondent,
         confidenceThresholdDocumentType: draft.confidenceThresholdDocumentType,
         confidenceThresholdTags: draft.confidenceThresholdTags,
+        confidenceThresholdCreated: draft.confidenceThresholdCreated,
       };
 
       const res = await fetch('/api/v1/ai/prompt-preview', {
@@ -164,8 +168,8 @@
     }
   }
 
-  function formatConfidence(score: number): string {
-    return `${Math.round(score * 100)}%`;
+  function formatConfidence(score: number | undefined): string {
+    return `${Math.round((score ?? 0) * 100)}%`;
   }
 
   function formatCost(costUsd: number | null): string {
@@ -340,6 +344,18 @@
               </td>
               <td class="text-ink py-2 text-right font-mono tabular-nums">
                 {formatConfidence(previewResult.confidence.tags)}
+              </td>
+            </tr>
+            <tr class="border-soft border-b">
+              <td class="text-muted py-2 pr-3 font-medium">Document Date</td>
+              <td class="text-muted py-2 pr-3 font-mono tabular-nums">
+                {previewResult.document.created ?? '-'}
+              </td>
+              <td class="text-ink py-2 pr-3 font-mono font-medium tabular-nums">
+                {previewResult.suggestions.created ?? '(none)'}
+              </td>
+              <td class="text-ink py-2 text-right font-mono tabular-nums">
+                {formatConfidence(previewResult.confidence.created)}
               </td>
             </tr>
             {#each previewResult.suggestions.customFields as field (field.fieldId)}

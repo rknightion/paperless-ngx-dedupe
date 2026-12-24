@@ -18,6 +18,7 @@ function parseConfigValue(key: string, value: string): unknown {
     shortKey === 'extractCorrespondent' ||
     shortKey === 'extractDocumentType' ||
     shortKey === 'extractTags' ||
+    shortKey === 'extractCreated' ||
     shortKey === 'extractCustomFields' ||
     shortKey === 'tagAliasesEnabled'
   ) {

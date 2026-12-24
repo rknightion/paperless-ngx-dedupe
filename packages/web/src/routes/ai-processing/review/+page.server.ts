@@ -68,6 +68,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       correspondent: aiConfig.extractCorrespondent,
       documentType: aiConfig.extractDocumentType,
       tags: aiConfig.extractTags,
+      created: aiConfig.extractCreated,
       customFields: aiConfig.extractCustomFields,
       processedTag: aiConfig.addProcessedTag,
     },

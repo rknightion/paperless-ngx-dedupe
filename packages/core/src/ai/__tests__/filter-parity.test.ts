@@ -335,4 +335,112 @@ describe('AI filter and confidence parity across views and actions', () => {
       low: 2,
     });
   });
+
+  it('includes suggested date changes in changedOnly and ignores null suggestedCreated', () => {
+    db.insert(document)
+      .values([
+        {
+          id: 'doc-date-changed',
+          paperlessId: 20,
+          title: 'Date changed doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-date-null',
+          paperlessId: 21,
+          title: 'Null suggested date doc',
+          createdDate: '2024-01-01',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-date-same',
+          paperlessId: 22,
+          title: 'Same date doc',
+          createdDate: '2024-03-15',
+          processingStatus: 'completed',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+
+    db.insert(aiProcessingResult)
+      .values([
+        {
+          id: 'res-date-changed',
+          documentId: 'doc-date-changed',
+          paperlessId: 20,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-01-01',
+          suggestedCreated: '2024-03-15',
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.95}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'res-date-null',
+          documentId: 'doc-date-null',
+          paperlessId: 21,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-01-01',
+          suggestedCreated: null,
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.0}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-02T00:00:00Z',
+        },
+        {
+          id: 'res-date-same',
+          documentId: 'doc-date-same',
+          paperlessId: 22,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          currentTitle: 'Same',
+          suggestedTitle: 'Same',
+          currentCorrespondent: 'Acme',
+          suggestedCorrespondent: 'Acme',
+          currentDocumentType: 'Invoice',
+          suggestedDocumentType: 'Invoice',
+          currentTagsJson: '[]',
+          suggestedTagsJson: '[]',
+          currentCreated: '2024-03-15',
+          suggestedCreated: '2024-03-15',
+          suggestedCustomFieldsJson: '[]',
+          confidenceJson:
+            '{"title":0.9,"correspondent":0.9,"documentType":0.9,"tags":0.9,"created":0.95}',
+          appliedStatus: 'pending_review',
+          createdAt: '2024-01-03T00:00:00Z',
+        },
+      ])
+      .run();
+
+    const inbox = listAiReviewInbox(db, { queue: 'review', changedOnly: true, limit: 20 });
+    expect(inbox.items.map((item) => item.id)).toEqual(['res-date-changed']);
+
+    const offsetList = getAiResults(db, { changedOnly: true }, 20, 0);
+    expect(offsetList.items.map((item) => item.id)).toEqual(['res-date-changed']);
+  });
 });

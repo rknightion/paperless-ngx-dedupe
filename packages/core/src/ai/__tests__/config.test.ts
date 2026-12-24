@@ -30,6 +30,8 @@ describe('getAiConfig', () => {
     expect(config.reasoningEffort).toBe('low');
     expect(config.maxRetries).toBe(10);
     expect(config.maxOutputTokens).toBe(1000);
+    expect(config.extractCreated).toBe(true);
+    expect(config.confidenceThresholdCreated).toBe(0);
     expect(config.extractCustomFields).toBe(false);
     expect(config).not.toHaveProperty('flexProcessing');
   });
@@ -67,10 +69,17 @@ describe('setAiConfig', () => {
   });
 
   it('persists and retrieves config', () => {
-    setAiConfig(db, { provider: 'openai', model: 'gpt-5.4' });
+    setAiConfig(db, {
+      provider: 'openai',
+      model: 'gpt-5.4',
+      extractCreated: false,
+      confidenceThresholdCreated: 0.75,
+    });
     const config = getAiConfig(db);
     expect(config.provider).toBe('openai');
     expect(config.model).toBe('gpt-5.4');
+    expect(config.extractCreated).toBe(false);
+    expect(config.confidenceThresholdCreated).toBe(0.75);
   });
 
   it('persists free-text custom model IDs and rejects empty or whitespace-only model IDs', () => {

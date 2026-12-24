@@ -21,12 +21,14 @@ export interface AiExtractionResponse {
   correspondent: string | null;
   documentType: string | null;
   tags: string[];
+  created?: string | null;
   customFields?: AiCustomFieldRecommendation[];
   confidence: {
     title: number;
     correspondent: number;
     documentType: number;
     tags: number;
+    created?: number;
   };
   evidence: string;
 }
@@ -80,11 +82,17 @@ export class AiExtractionError extends Error {
   }
 }
 
+/**
+ * Strict structured-output schema sent to OpenAI Responses and Chat APIs.
+ * Every property is required (with nullable types where absent values are allowed)
+ * so strict JSON Schema validation never emits unsupported `default` keywords.
+ */
 export const aiExtractionResponseSchema = z.object({
   title: z.string().nullable(),
   correspondent: z.string().nullable(),
   documentType: z.string().nullable(),
   tags: z.array(z.string()).max(5),
+  created: z.string().nullable(),
   customFields: z.array(
     z.object({
       fieldId: z.number().int(),
@@ -98,8 +106,20 @@ export const aiExtractionResponseSchema = z.object({
     correspondent: z.number().min(0).max(1),
     documentType: z.number().min(0).max(1),
     tags: z.number().min(0).max(1),
+    created: z.number().min(0).max(1),
   }),
   evidence: z.string(),
+});
+
+/**
+ * Response parser tolerant of saved custom prompts or non-strict OpenAI-compatible
+ * endpoints that omit `created` or `confidence.created`.
+ */
+export const aiExtractionResponseParseSchema = aiExtractionResponseSchema.extend({
+  created: z.string().nullable().default(null),
+  confidence: aiExtractionResponseSchema.shape.confidence.extend({
+    created: z.number().min(0).max(1).default(0),
+  }),
 });
 
 export const EXTRACTION_JSON_SCHEMA = {
@@ -124,6 +144,11 @@ export const EXTRACTION_JSON_SCHEMA = {
       items: { type: 'string' as const },
       description: 'Up to 5 relevant descriptive labels',
       maxItems: 5,
+    },
+    created: {
+      type: ['string', 'null'] as const,
+      description:
+        'The document issue or creation date in ISO YYYY-MM-DD format, or null if no clear single calendar date is present',
     },
     customFields: {
       type: 'array' as const,
@@ -174,8 +199,14 @@ export const EXTRACTION_JSON_SCHEMA = {
           minimum: 0,
           maximum: 1,
         },
+        created: {
+          type: 'number' as const,
+          description: 'Confidence score for the extracted document date (0.0 to 1.0)',
+          minimum: 0,
+          maximum: 1,
+        },
       },
-      required: ['title', 'correspondent', 'documentType', 'tags'] as const,
+      required: ['title', 'correspondent', 'documentType', 'tags', 'created'] as const,
       additionalProperties: false,
     },
     evidence: {
@@ -190,6 +221,7 @@ export const EXTRACTION_JSON_SCHEMA = {
     'correspondent',
     'documentType',
     'tags',
+    'created',
     'customFields',
     'confidence',
     'evidence',

@@ -15,6 +15,7 @@
     getActiveResultId,
     closeDetail,
     addToast,
+    createDefaultBatchFieldSelection,
     createDefaultFieldSelection,
     selectResult,
     removeSelection,
@@ -70,14 +71,7 @@
   let pendingApplyToken = $state<string | null>(null);
   let searchInputRef = $state<HTMLInputElement | null>(null);
   let batchCustomFieldIds = $state('');
-  let batchSelection = $state<AiFieldSelection>({
-    title: false,
-    correspondent: false,
-    documentType: false,
-    tags: false,
-    processedTag: false,
-    customFieldIds: [],
-  });
+  let batchSelection = $state<AiFieldSelection>(createDefaultBatchFieldSelection());
 
   // ── Mobile Detection ──
   let isMobile = $state(false);
@@ -113,6 +107,7 @@
       selection.correspondent && 'correspondent',
       selection.documentType && 'documentType',
       selection.tags && 'tags',
+      selection.created && 'created',
       selection.processedTag && 'processedTag',
       ...selection.customFieldIds.map((fieldId) => `customField:${fieldId}`),
     ].filter((field): field is string => Boolean(field));
@@ -296,6 +291,7 @@
       !selection.correspondent &&
       !selection.documentType &&
       !selection.tags &&
+      !selection.created &&
       !selection.processedTag &&
       selection.customFieldIds.length === 0
     ) {
@@ -479,8 +475,8 @@
 <!-- One legend per screen: the field codes and the confidence bands live here, not on every row. -->
 {#if data.queue !== 'failures'}
   <p class="text-muted mb-3 font-mono text-xs">
-    TI title &middot; CO correspondent &middot; TY type &middot; TG tags &middot; CF custom field
-    &nbsp;&nbsp; <span aria-hidden="true">■</span> HIGH &gt;= 90 &middot;
+    TI title &middot; CO correspondent &middot; TY type &middot; TG tags &middot; DT date &middot;
+    CF custom field &nbsp;&nbsp; <span aria-hidden="true">■</span> HIGH &gt;= 90 &middot;
     <span aria-hidden="true">◆</span> MEDIUM 75-90 &middot;
     <span aria-hidden="true">●</span> LOW &lt; 75
   </p>
@@ -502,6 +498,9 @@
       {/if}
       {#if data.extractEnabled.tags}
         <Checkbox bind:checked={batchSelection.tags} label="Tags" />
+      {/if}
+      {#if data.extractEnabled.created}
+        <Checkbox bind:checked={batchSelection.created} label="Document date" />
       {/if}
       {#if data.extractEnabled.processedTag}
         <Checkbox bind:checked={batchSelection.processedTag} label="Processed tag" />

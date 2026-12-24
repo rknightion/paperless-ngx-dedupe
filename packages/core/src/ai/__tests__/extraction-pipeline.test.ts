@@ -291,6 +291,7 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       correspondent: 'Acme Corp',
       documentType: null,
       tags: ['finance', 'tax'],
+      created: null,
       customFields: [],
     });
 
@@ -301,6 +302,7 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       correspondent: 'Acme Corp',
       documentType: null,
       tags: ['finance', 'tax'],
+      created: null,
       customFields: [
         {
           fieldId: 7,
@@ -577,5 +579,63 @@ describe('ai extraction pipeline helpers and batch/reprocess parity', () => {
       estimatedCostUsd: failedReprocessRow.estimatedCostUsd,
     });
     expect(failedBatchRow.estimatedCostUsd).toBeCloseTo(0.00325, 12);
+  });
+
+  it('extracts validated calendar dates when enabled, coerces invalid dates to null, and suppresses dates when disabled', async () => {
+    const valid = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: ['finance'],
+        created: '2024-02-29',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.95 },
+        evidence: 'Date: 29 Feb 2024',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(valid.created).toBe('2024-02-29');
+
+    const invalid = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        created: '2026-02-29',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.9 },
+        evidence: 'Bad leap day',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(invalid.created).toBeNull();
+
+    const disabled = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        created: '2024-03-15',
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8, created: 0.9 },
+        evidence: 'Date: 15 Mar 2024',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: false },
+    );
+    expect(disabled.created).toBeNull();
+
+    // Saved custom prompt that omits created entirely
+    const legacyCustomPrompt = normalizeExtractionSuggestions(
+      {
+        title: 'Invoice',
+        correspondent: 'Acme',
+        documentType: 'Invoice',
+        tags: [],
+        confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.8 },
+        evidence: 'Legacy prompt',
+      },
+      { extractCustomFields: false, customFields: [], extractCreated: true },
+    );
+    expect(legacyCustomPrompt.created).toBeNull();
   });
 });
