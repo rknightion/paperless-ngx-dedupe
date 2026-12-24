@@ -67,6 +67,11 @@ parameters and use values in that range; in the review inbox, the minimum must n
 In the legacy list, choosing **All** under **Status** keeps you in that list. Deleted groups are
 excluded by default; use the **Deleted** review queue to see them.
 
+Changing a filter or switching list mode clears the selected groups. In a group detail view,
+**Previous** and **Skip** move through the review queue without changing the current group. They
+respect the queue, correspondent and confidence filters from the review inbox. **Previous** is
+disabled at the start of the filtered queue; **Skip** is absent at the end.
+
 ### 6. Batch Operations
 
 For large numbers of duplicates, use the **Bulk Operations Wizard** (button on the Duplicates page) to dismiss, ignore, or delete non-primary documents in batch.
@@ -78,6 +83,24 @@ delete dialog on the duplicate list uses the same review and expiry flow.
 
 !!! danger "Destructive Action"
     The "Delete Non-Primary Documents" batch operation moves documents to the Paperless-NGX recycle bin. Emptying that bin permanently removes them. Always verify your primary document selections before deleting.
+
+## Use the interface with a keyboard
+
+In duplicate detail or AI review, select **Keyboard shortcuts (?)** to see the available actions.
+You can also press `?`, including with Shift when your keyboard layout needs it. Single-key
+shortcuts are on by default. Turn them off in the help dialog or **Settings > Accessibility** to
+avoid accidental actions from stray keystrokes or speech input. The choice is saved per browser;
+if browser storage is blocked, it lasts for the current page session. Shortcuts pause while typing or
+when a modal dialog is open. The help button remains available when shortcuts are off.
+
+Use the left and right arrow keys to move between Settings tabs, or Home and End to reach the
+first and last tab. Focus an information button, confidence badge, skipped-job count or wizard
+thumbnail to show its help or enlarged preview; press Escape to dismiss it.
+Modal dialogs keep focus inside until you close them; Escape closes the active dialog.
+
+Charts on the dashboard, Documents page and bulk wizard offer **View data** when data is
+available. On the similarity graph, use **Keyboard graph explorer** to select a document or
+connection and inspect its details. Its document and connection lists have separate page controls.
 
 ## Manage jobs
 
