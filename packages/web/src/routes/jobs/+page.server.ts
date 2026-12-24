@@ -14,6 +14,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     'sync',
     'analysis',
     'batch_operation',
+    'duplicate_restore',
     'ai_processing',
     'ai_apply',
     'ai_revert',
@@ -39,7 +40,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   }
 
   try {
-    const page = listJobHistory(locals.db, { type, status, limit: pageSize, cursor });
+    const page = listJobHistory(locals.db, {
+      type,
+      status,
+      limit: pageSize,
+      cursor,
+      ...(locals.config
+        ? {
+            readOnly: locals.config.PAPERLESS_READ_ONLY,
+            aiEnabled: locals.config.AI_ENABLED,
+          }
+        : {}),
+    });
     return {
       jobs: page.items,
       nextCursor: page.nextCursor,

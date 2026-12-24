@@ -67,6 +67,28 @@ describe('jobs page server', () => {
     });
   });
 
+  it('forwards read-only and AI-enabled policy flags from runtime config to listJobHistory', async () => {
+    await load({
+      url: new URL('http://localhost/jobs?pageSize=25'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_READ_ONLY: true, AI_ENABLED: false },
+      },
+    } as never);
+
+    expect(mocks.listJobHistory).toHaveBeenCalledWith(
+      {},
+      {
+        type: undefined,
+        status: undefined,
+        limit: 25,
+        cursor: undefined,
+        readOnly: true,
+        aiEnabled: false,
+      },
+    );
+  });
+
   it.each([
     ['type=unknown', 'type'],
     ['status=unknown', 'status'],

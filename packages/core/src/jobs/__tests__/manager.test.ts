@@ -6,6 +6,7 @@ import type { AppDatabase } from '../../db/client.js';
 import {
   createJob,
   getJob,
+  getJobByHistoryKey,
   listJobs,
   listJobHistory,
   getJobHistoryCounts,
@@ -18,6 +19,7 @@ import {
   recoverStaleJobs,
   clearJobHistory,
   retryDeadLetterJob,
+  dismissDeadLetterJob,
   JobAlreadyRunningError,
   type JobHistoryQuery,
 } from '../manager.js';
@@ -404,6 +406,17 @@ describe('Job Manager', () => {
           startedAt: null,
           completedAt: null,
           createdAt: '2026-07-23T12:00:00.000Z',
+          failureSummary: {
+            category: 'unknown',
+            summary: 'Job failed. Check server logs for details.',
+          },
+          controls: {
+            canCancel: false,
+            canPause: false,
+            canResume: false,
+            canRetry: false,
+            canDismiss: false,
+          },
         },
       ]);
       const serialized = JSON.stringify(page);
@@ -419,6 +432,80 @@ describe('Job Manager', () => {
       }
       expect(Object.keys(JSON.parse(decodedCursor))).toEqual(['key']);
       expect(getJobHistoryCounts(db)).toEqual({ clearable: 2 });
+    });
+
+    it('exposes safe failure summaries and server-matching controls across job states', () => {
+      const deadLetterId = createJob(db, JobType.SYNC);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        failJob(db, deadLetterId, 'Paperless network timeout at http://secret.internal/api');
+      }
+
+      const aiDeadLetterId = createJob(db, JobType.AI_APPLY);
+      failJob(db, aiDeadLetterId, 'OpenAI 401 Unauthorized: Bearer sk-secret-token');
+
+      const runningId = createJob(db, JobType.ANALYSIS);
+      db.update(jobTable)
+        .set({ status: JobStatus.RUNNING })
+        .where(eq(jobTable.id, runningId))
+        .run();
+
+      const page = listJobHistory(db, { readOnly: true, aiEnabled: false });
+      const byType = new Map(page.items.map((item) => [item.type, item]));
+
+      const runningItem = byType.get(JobType.ANALYSIS)!;
+      expect(runningItem.failureSummary).toBeNull();
+      expect(runningItem.controls).toEqual({
+        canCancel: true,
+        canPause: true,
+        canResume: false,
+        canRetry: false,
+        canDismiss: false,
+      });
+      expect(getJobByHistoryKey(db, runningItem.key)?.id).toBe(runningId);
+      expect(getJobByHistoryKey(db, 'not-a-valid-key')).toBeNull();
+
+      const syncItem = byType.get(JobType.SYNC)!;
+      expect(syncItem.failureSummary).toEqual({
+        category: 'connection',
+        summary: 'Connection or upstream service error; automatic retries exhausted.',
+      });
+      expect(syncItem.controls).toEqual({
+        canCancel: false,
+        canPause: false,
+        canResume: false,
+        canRetry: true,
+        canDismiss: true,
+      });
+
+      const aiItem = byType.get(JobType.AI_APPLY)!;
+      expect(aiItem.failureSummary).toEqual({
+        category: 'auth',
+        summary: 'Authentication or credentials error.',
+      });
+      // Blocked by both readOnly and aiEnabled: false, but dead-letter dismissal remains valid.
+      expect(aiItem.controls).toEqual({
+        canCancel: false,
+        canPause: false,
+        canResume: false,
+        canRetry: false,
+        canDismiss: true,
+      });
+
+      // Raw secrets and hostnames never appear in serialized history output.
+      const serialized = JSON.stringify(page);
+      expect(serialized).not.toContain('secret.internal');
+      expect(serialized).not.toContain('sk-secret-token');
+
+      // Dismissing removes retry and dismiss eligibility on the next read.
+      expect(dismissDeadLetterJob(db, deadLetterId)).toBe(true);
+      const afterDismiss = listJobHistory(db, { type: JobType.SYNC }).items[0];
+      expect(afterDismiss.controls).toEqual({
+        canCancel: false,
+        canPause: false,
+        canResume: false,
+        canRetry: false,
+        canDismiss: false,
+      });
     });
 
     it('preserves manually retryable dead letters during cleanup', () => {

@@ -2,12 +2,20 @@
   import { page } from '$app/state';
   import { goto, invalidateAll } from '$app/navigation';
   import { Button, ConfirmDialog, Select, StatusBadge } from '$lib/components';
+  import { runJobControlRequest, type JobControlAction } from '$lib/job-workflows';
+  import { type JobHistoryItem } from '@paperless-dedupe/core';
+  import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
+  import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
+  import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import XIcon from 'phosphor-svelte/lib/XIcon';
 
   let { data } = $props();
 
   let isClearing = $state(false);
   let showClearConfirm = $state(false);
+  let cancelTarget: JobHistoryItem | null = $state(null);
+  let pendingControl: { key: string; action: JobControlAction } | null = $state(null);
   let feedback: { type: 'success' | 'error'; message: string } | null = $state(null);
 
   // Shape prefix is generated content so the message text stays exactly the message.
@@ -21,6 +29,7 @@
     { value: 'sync', label: 'Sync' },
     { value: 'analysis', label: 'Analysis' },
     { value: 'batch_operation', label: 'Batch Delete' },
+    { value: 'duplicate_restore', label: 'Duplicate Restore' },
     { value: 'ai_processing', label: 'AI Processing' },
     { value: 'ai_apply', label: 'AI Apply' },
     { value: 'ai_revert', label: 'AI Revert' },
@@ -51,7 +60,7 @@
     goto(`?${params.toString()}`, { replaceState: true });
   }
 
-  let nextPageHref = $derived.by(() => {
+  const nextPageHref = $derived.by(() => {
     if (!data.nextCursor) return null;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const params = new URLSearchParams(page.url.searchParams.toString());
@@ -81,6 +90,10 @@
     jobTypeOptions.filter((option) => option.value !== '').map((o) => [o.value, o.label]),
   );
 
+  function jobTypeLabel(type: string): string {
+    return typeLabels[type] ?? type;
+  }
+
   function formatDuration(startedAt: string | null, completedAt: string | null): string {
     if (!startedAt) return '-';
     const start = new Date(startedAt).getTime();
@@ -95,6 +108,57 @@
     if (status === 'running') return 'bg-accent';
     if (status === 'paused') return 'bg-warn';
     return 'bg-muted';
+  }
+
+  function hasAnyControl(controls: JobHistoryItem['controls']): boolean {
+    return (
+      controls.canPause ||
+      controls.canResume ||
+      controls.canCancel ||
+      controls.canRetry ||
+      controls.canDismiss
+    );
+  }
+
+  function controlSuccessMessage(action: JobControlAction, label: string): string {
+    switch (action) {
+      case 'cancel':
+        return `Cancelled ${label} job.`;
+      case 'pause':
+        return `Paused ${label} job.`;
+      case 'resume':
+        return `Resumed ${label} job.`;
+      case 'retry':
+        return `Requeued ${label} job for retry.`;
+      case 'dismiss':
+        return `Dismissed ${label} failure.`;
+    }
+  }
+
+  async function executeControl(item: JobHistoryItem, action: JobControlAction) {
+    pendingControl = { key: item.key, action };
+    feedback = null;
+    try {
+      const result = await runJobControlRequest(item.key, action);
+      if (!result.ok) {
+        feedback = { type: 'error', message: result.message };
+      } else {
+        feedback = {
+          type: 'success',
+          message: controlSuccessMessage(action, jobTypeLabel(item.type)),
+        };
+      }
+      await invalidateAll();
+    } finally {
+      pendingControl = null;
+    }
+  }
+
+  async function confirmCancelJob() {
+    const target = cancelTarget;
+    cancelTarget = null;
+    if (!target) return;
+    await executeControl(target, 'cancel');
   }
 
   async function clearHistory() {
@@ -183,9 +247,9 @@
     </p>
   {/if}
 
-  <!-- Job list: one status word per row, mono timestamps and durations -->
+  <!-- Job list: one status word per row, safe failure summaries, and status-valid controls -->
   {#if data.jobs.length > 0}
-    <div class="border-border bg-surface rounded-lg border">
+    <div class="border-border bg-surface overflow-x-auto rounded-lg border">
       <table class="w-full border-collapse text-left">
         <thead class="bg-canvas-deep sticky top-0 z-10">
           <tr class="border-border-hover border-b">
@@ -209,22 +273,40 @@
               Duration
             </th>
             <th scope="col" class="label-micro px-3 py-1.5 font-medium">State</th>
-            <th scope="col" class="label-micro px-3 py-1.5 text-right font-medium last:pr-6">
+            <th
+              scope="col"
+              class="label-micro hidden px-3 py-1.5 text-right font-medium sm:table-cell"
+            >
               Created
+            </th>
+            <th scope="col" class="label-micro px-3 py-1.5 text-right font-medium last:pr-6">
+              Actions
             </th>
           </tr>
         </thead>
         <tbody>
           {#each data.jobs as j (j.key)}
             {@const fraction = Math.min(1, Math.max(0, j.progress ?? 0))}
+            {@const label = jobTypeLabel(j.type)}
+            {@const rowBusy = pendingControl?.key === j.key}
             <tr
               data-job-key={j.key}
-              class="border-border hover:bg-canvas-deep h-9 border-b last:border-b-0"
+              data-job-status={j.status ?? 'pending'}
+              class="border-border hover:bg-canvas-deep min-h-9 border-b last:border-b-0"
             >
-              <td class="text-ink px-3 py-1 text-sm font-medium first:pl-6">
-                {typeLabels[j.type] ?? j.type}
+              <td class="text-ink px-3 py-2 text-sm font-medium first:pl-6">
+                <div>{label}</div>
+                {#if j.failureSummary}
+                  <p
+                    data-testid="job-failure-summary"
+                    data-failure-category={j.failureSummary.category}
+                    class="text-ember mt-0.5 text-xs font-normal"
+                  >
+                    {j.failureSummary.summary}
+                  </p>
+                {/if}
               </td>
-              <td class="hidden px-3 py-1 text-right md:table-cell">
+              <td class="hidden px-3 py-2 text-right md:table-cell">
                 {#if fraction > 0}
                   <span class="inline-flex items-center justify-end gap-2">
                     <span
@@ -245,20 +327,94 @@
                 {/if}
               </td>
               <td
-                class="text-muted hidden px-3 py-1 text-right font-mono text-xs tabular-nums md:table-cell"
+                class="text-muted hidden px-3 py-2 text-right font-mono text-xs tabular-nums md:table-cell"
               >
                 {j.startedAt ? formatDate(j.startedAt) : '-'}
               </td>
               <td
-                class="text-ink hidden px-3 py-1 text-right font-mono text-xs tabular-nums md:table-cell"
+                class="text-ink hidden px-3 py-2 text-right font-mono text-xs tabular-nums md:table-cell"
               >
                 {formatDuration(j.startedAt, j.completedAt)}
               </td>
-              <td class="px-3 py-1">
+              <td class="px-3 py-2">
                 <StatusBadge status={j.status ?? 'pending'} />
               </td>
-              <td class="text-muted px-3 py-1 text-right font-mono text-xs tabular-nums last:pr-6">
+              <td
+                class="text-muted hidden px-3 py-2 text-right font-mono text-xs tabular-nums sm:table-cell"
+              >
                 {formatDate(j.createdAt)}
+              </td>
+              <td class="px-3 py-2 text-right last:pr-6">
+                {#if hasAnyControl(j.controls)}
+                  <div class="flex flex-wrap items-center justify-end gap-1.5">
+                    {#if j.controls.canPause}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={PauseIcon}
+                        loading={rowBusy && pendingControl?.action === 'pause'}
+                        disabled={rowBusy}
+                        onclick={() => executeControl(j, 'pause')}
+                        ariaLabel={`Pause ${label} job`}
+                      >
+                        Pause
+                      </Button>
+                    {/if}
+                    {#if j.controls.canResume}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={PlayIcon}
+                        loading={rowBusy && pendingControl?.action === 'resume'}
+                        disabled={rowBusy}
+                        onclick={() => executeControl(j, 'resume')}
+                        ariaLabel={`Resume ${label} job`}
+                      >
+                        Resume
+                      </Button>
+                    {/if}
+                    {#if j.controls.canCancel}
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        icon={XIcon}
+                        loading={rowBusy && pendingControl?.action === 'cancel'}
+                        disabled={rowBusy}
+                        onclick={() => (cancelTarget = j)}
+                        ariaLabel={`Cancel ${label} job`}
+                      >
+                        Cancel
+                      </Button>
+                    {/if}
+                    {#if j.controls.canRetry}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={ArrowsClockwiseIcon}
+                        loading={rowBusy && pendingControl?.action === 'retry'}
+                        disabled={rowBusy}
+                        onclick={() => executeControl(j, 'retry')}
+                        ariaLabel={`Retry ${label} job`}
+                      >
+                        Retry
+                      </Button>
+                    {/if}
+                    {#if j.controls.canDismiss}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        loading={rowBusy && pendingControl?.action === 'dismiss'}
+                        disabled={rowBusy}
+                        onclick={() => executeControl(j, 'dismiss')}
+                        ariaLabel={`Dismiss ${label} failure`}
+                      >
+                        Dismiss
+                      </Button>
+                    {/if}
+                  </div>
+                {:else}
+                  <span class="text-muted font-mono text-xs">-</span>
+                {/if}
               </td>
             </tr>
           {/each}
@@ -276,6 +432,17 @@
     </p>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={cancelTarget !== null}
+  title="Cancel {cancelTarget ? jobTypeLabel(cancelTarget.type) : 'this'} job?"
+  message="The active job will be marked as cancelled and stopped at its next checkpoint."
+  detail="Work already completed before cancellation is not undone."
+  confirmLabel="Cancel job"
+  variant="ember"
+  onconfirm={confirmCancelJob}
+  oncancel={() => (cancelTarget = null)}
+/>
 
 <ConfirmDialog
   open={showClearConfirm}

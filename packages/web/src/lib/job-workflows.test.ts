@@ -19,6 +19,7 @@ import {
   resolveDeletionOutcome,
   resolveRestoreOutcome,
   restoreDisconnectedOutcome,
+  runJobControlRequest,
 } from './job-workflows';
 
 class FakeEventSource {
@@ -374,6 +375,43 @@ describe('cancellation OK check and revert wording (AC3)', () => {
       message: 'Failed to cancel job',
     });
   });
+
+  it.each(['pause', 'resume', 'retry', 'dismiss'] as const)(
+    'runJobControlRequest(%s) reports success only on OK and surfaces safe errors on failure',
+    async (action) => {
+      const okFetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ data: { jobId: 'key-1' } }, action === 'retry' ? 202 : 200),
+        );
+      await expect(runJobControlRequest('key-1', action, okFetcher)).resolves.toEqual({ ok: true });
+      expect(okFetcher).toHaveBeenCalledWith(`/api/v1/jobs/key-1/${action}`, { method: 'POST' });
+
+      const conflictFetcher = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: 'The request conflicts with the current state',
+            },
+          },
+          409,
+        ),
+      );
+      await expect(runJobControlRequest('key-1', action, conflictFetcher)).resolves.toEqual({
+        ok: false,
+        message: 'The request conflicts with the current state',
+      });
+
+      const plainErrorFetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response('Bad Gateway', { status: 502 }));
+      await expect(runJobControlRequest('key-1', action, plainErrorFetcher)).resolves.toEqual({
+        ok: false,
+        message: `Failed to ${action} job`,
+      });
+    },
+  );
 
   it('uses revert wording across progress, completion, cancellation, failure, and disconnect', () => {
     const copy = aiMutationCopy('revert');

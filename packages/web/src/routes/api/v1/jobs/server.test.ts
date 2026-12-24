@@ -93,6 +93,29 @@ describe('jobs API', () => {
     );
   });
 
+  it('forwards read-only and AI-enabled policy flags from runtime config in cursor mode', async () => {
+    const response = await GET({
+      url: new URL('http://localhost/api/v1/jobs?pageSize=25'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_READ_ONLY: true, AI_ENABLED: false },
+      },
+    } as never);
+
+    expect(response.status).toBe(200);
+    expect(mocks.listJobHistory).toHaveBeenCalledWith(
+      {},
+      {
+        type: undefined,
+        status: undefined,
+        limit: 25,
+        cursor: undefined,
+        readOnly: true,
+        aiEnabled: false,
+      },
+    );
+  });
+
   it.each([
     ['pageSize=0', 'pageSize'],
     ['pageSize=1e2', 'pageSize'],

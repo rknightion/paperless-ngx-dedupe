@@ -20,6 +20,14 @@ import {
 import type { OperationKind } from '../scheduler/store.js';
 import { document } from '../schema/sqlite/documents.js';
 import { createLogger } from '../logger.js';
+import {
+  getJobControls,
+  isPublicHistoryKey,
+  summarizeJobFailure,
+  type JobControlPolicy,
+  type JobControls,
+  type JobFailureSummary,
+} from './controls.js';
 
 const logger = createLogger('job-manager');
 
@@ -44,6 +52,8 @@ export interface JobHistoryQuery {
   status?: JobStatus;
   limit?: number;
   cursor?: string;
+  readOnly?: boolean;
+  aiEnabled?: boolean;
 }
 
 export interface JobHistoryPage {
@@ -59,6 +69,8 @@ export interface JobHistoryItem {
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
+  failureSummary: JobFailureSummary | null;
+  controls: JobControls;
 }
 
 const JOB_TYPES: readonly JobType[] = [
@@ -183,6 +195,13 @@ export function getJob(db: AppDatabase, id: string): LegacyJob | null {
   return result ? toLegacyJob(result) : null;
 }
 
+export function getJobByHistoryKey(db: AppDatabase, key: string): LegacyJob | null {
+  if (!isPublicHistoryKey(key)) return null;
+  const result = db.select().from(job).where(eq(job.publicHistoryKey, key)).get();
+
+  return result ? toLegacyJob(result) : null;
+}
+
 export function listJobs(db: AppDatabase, filters?: JobFilters): LegacyJob[] {
   const conditions = [];
 
@@ -251,6 +270,8 @@ export function listJobHistory(db: AppDatabase, query: JobHistoryQuery = {}): Jo
       startedAt: job.startedAt,
       completedAt: job.completedAt,
       createdAt: job.createdAt,
+      errorMessage: job.errorMessage,
+      terminalReason: job.terminalReason,
     })
     .from(job)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -263,9 +284,37 @@ export function listJobHistory(db: AppDatabase, query: JobHistoryQuery = {}): Jo
   if (pageRows.some(({ publicHistoryKey }) => !publicHistoryKey)) {
     throw new Error('Job history public key invariant is not satisfied');
   }
-  const items = pageRows.map(({ id: _id, publicHistoryKey, ...row }) => ({
+  const failedJobIds = pageRows.filter((row) => row.status === 'failed').map((row) => row.id);
+  const intentStatusByJobId = new Map<string, string>();
+  if (failedJobIds.length > 0) {
+    const placeholders = failedJobIds.map(() => '?').join(', ');
+    const intents = sqliteFor(db)
+      .prepare(
+        `SELECT job_id AS jobId, status FROM dispatch_intent WHERE job_id IN (${placeholders})`,
+      )
+      .all(...failedJobIds) as { jobId: string; status: string }[];
+    for (const intent of intents) {
+      intentStatusByJobId.set(intent.jobId, intent.status);
+    }
+  }
+  const policy: JobControlPolicy = {
+    ...(query.readOnly !== undefined ? { readOnly: query.readOnly } : {}),
+    ...(query.aiEnabled !== undefined ? { aiEnabled: query.aiEnabled } : {}),
+  };
+  const items = pageRows.map(({ id, publicHistoryKey, errorMessage, terminalReason, ...row }) => ({
     key: publicHistoryKey!,
     ...row,
+    failureSummary: summarizeJobFailure(row.status, errorMessage, terminalReason),
+    controls: getJobControls(
+      {
+        type: row.type,
+        status: row.status,
+        terminalReason,
+        dispatchIntentStatus:
+          row.status === 'failed' ? (intentStatusByJobId.get(id) ?? null) : null,
+      },
+      policy,
+    ),
   }));
   return {
     items,

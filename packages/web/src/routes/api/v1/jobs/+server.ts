@@ -30,6 +30,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       'sync',
       'analysis',
       'batch_operation',
+      'duplicate_restore',
       'ai_processing',
       'ai_apply',
       'ai_revert',
@@ -64,6 +65,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
         status,
         limit: pageSize,
         cursor,
+        ...(locals.config
+          ? {
+              readOnly: locals.config.PAPERLESS_READ_ONLY,
+              aiEnabled: locals.config.AI_ENABLED,
+            }
+          : {}),
       });
       return apiSuccess(page.items, {
         nextCursor: page.nextCursor,

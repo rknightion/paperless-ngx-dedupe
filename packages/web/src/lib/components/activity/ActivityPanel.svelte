@@ -1,13 +1,48 @@
 <script lang="ts">
   import { activity } from '$lib/activity/ActivityStore.svelte';
-  import type { ActivityJob } from '$lib/activity/types';
+  import { type ActivityJob } from '$lib/activity/types';
+  import { Button, ConfirmDialog } from '$lib/components';
+  import { runJobControlRequest, type JobControlAction } from '$lib/job-workflows';
+  import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
+  import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
+  import XIcon from 'phosphor-svelte/lib/XIcon';
+  import { SvelteMap } from 'svelte/reactivity';
   import JobMeter from './JobMeter.svelte';
   import { jobProgressPercent, jobStatusWord } from './job-status';
 
   let { jobs }: { jobs: ActivityJob[] } = $props();
 
+  let pendingControl: { id: string; action: JobControlAction } | null = $state(null);
+  let cancelTarget: ActivityJob | null = $state(null);
+  const controlErrors = new SvelteMap<string, string>();
+
   function jobName(type: string): string {
     return type.replaceAll('_', ' ');
+  }
+
+  function isActiveStatus(status: ActivityJob['status']): boolean {
+    return status === 'pending' || status === 'running' || status === 'paused';
+  }
+
+  async function executeControl(job: ActivityJob, action: 'pause' | 'resume' | 'cancel') {
+    pendingControl = { id: job.id, action };
+    controlErrors.delete(job.id);
+    try {
+      const result = await runJobControlRequest(job.id, action);
+      if (!result.ok) {
+        controlErrors.set(job.id, result.message);
+      }
+      await activity.refresh(job.id);
+    } finally {
+      pendingControl = null;
+    }
+  }
+
+  async function confirmCancelJob() {
+    const target = cancelTarget;
+    cancelTarget = null;
+    if (!target) return;
+    await executeControl(target, 'cancel');
   }
 </script>
 
@@ -24,6 +59,8 @@
       {#each jobs as job (job.id)}
         {@const word = jobStatusWord(job)}
         {@const percent = jobProgressPercent(job.progress)}
+        {@const busy = pendingControl?.id === job.id}
+        {@const controlError = controlErrors.get(job.id)}
         <li class="px-4 py-3" data-testid={`activity-job-${job.id}`} data-job-state={job.status}>
           <div class="flex items-baseline justify-between gap-3">
             <div class="flex min-w-0 flex-wrap items-baseline gap-x-3">
@@ -39,7 +76,10 @@
               <button
                 class="text-muted hover:text-ink text-xs underline"
                 type="button"
-                onclick={() => activity.dismiss(job.id)}
+                onclick={() => {
+                  controlErrors.delete(job.id);
+                  activity.dismiss(job.id);
+                }}
                 aria-label={`Dismiss ${jobName(job.type)} activity`}
               >
                 Dismiss
@@ -49,6 +89,50 @@
           <div class="mt-2">
             <JobMeter progress={job.progress} status={job.status} />
           </div>
+          {#if isActiveStatus(job.status)}
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              {#if job.status === 'running'}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={PauseIcon}
+                  loading={busy && pendingControl?.action === 'pause'}
+                  disabled={busy}
+                  onclick={() => executeControl(job, 'pause')}
+                  ariaLabel={`Pause ${jobName(job.type)} job`}
+                >
+                  Pause
+                </Button>
+              {/if}
+              {#if job.status === 'paused'}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={PlayIcon}
+                  loading={busy && pendingControl?.action === 'resume'}
+                  disabled={busy}
+                  onclick={() => executeControl(job, 'resume')}
+                  ariaLabel={`Resume ${jobName(job.type)} job`}
+                >
+                  Resume
+                </Button>
+              {/if}
+              <Button
+                variant="destructive"
+                size="sm"
+                icon={XIcon}
+                loading={busy && pendingControl?.action === 'cancel'}
+                disabled={busy}
+                onclick={() => (cancelTarget = job)}
+                ariaLabel={`Cancel ${jobName(job.type)} job`}
+              >
+                Cancel
+              </Button>
+            </div>
+          {/if}
+          {#if controlError}
+            <p role="alert" class="text-ember mt-2 text-xs">{controlError}</p>
+          {/if}
           {#if job.message}
             <p class="text-muted mt-2 truncate text-sm">{job.message}</p>
           {/if}
@@ -74,3 +158,14 @@
     </ul>
   </section>
 {/if}
+
+<ConfirmDialog
+  open={cancelTarget !== null}
+  title="Cancel {cancelTarget ? jobName(cancelTarget.type) : 'this'} job?"
+  message="The active job will be marked as cancelled and stopped at its next checkpoint."
+  detail="Work already completed before cancellation is not undone."
+  confirmLabel="Cancel job"
+  variant="ember"
+  onconfirm={confirmCancelJob}
+  oncancel={() => (cancelTarget = null)}
+/>

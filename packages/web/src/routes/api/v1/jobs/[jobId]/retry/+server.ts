@@ -1,27 +1,24 @@
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
+import { resolveJobForControl } from '$lib/server/job-control';
 import { RuntimeUnavailableError } from '$lib/server/scheduler';
-import { getJob, retryDeadLetterJob } from '@paperless-dedupe/core';
+import { getJobRetryPolicyRejection, retryDeadLetterJob } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 import { getServerRuntime } from '../../../../../../runtime.server';
 
-const PAPERLESS_WRITING_JOBS = new Set([
-  'batch_operation',
-  'duplicate_restore',
-  'ai_apply',
-  'ai_revert',
-]);
-
-const AI_JOBS = new Set(['ai_processing', 'ai_apply', 'ai_revert', 'custom_field_discovery']);
-
 export const POST: RequestHandler = async ({ params, locals }) => {
-  const job = getJob(locals.db, params.jobId);
+  const job = resolveJobForControl(locals.db, params.jobId);
   if (!job) return apiError(ErrorCode.NOT_FOUND, { operation: 'job_retry', retryable: false });
-  if (locals.config.PAPERLESS_READ_ONLY && PAPERLESS_WRITING_JOBS.has(job.type)) {
+
+  const rejection = getJobRetryPolicyRejection(job.type, {
+    readOnly: locals.config.PAPERLESS_READ_ONLY,
+    aiEnabled: locals.config.AI_ENABLED,
+  });
+  if (rejection === 'read_only') {
     return apiError(ErrorCode.READ_ONLY, { operation: 'job_retry', retryable: false });
   }
 
   // The workers do not check this switch, and a retry would send document text to the provider.
-  if (!locals.config.AI_ENABLED && AI_JOBS.has(job.type)) {
+  if (rejection === 'ai_disabled') {
     return apiError(ErrorCode.BAD_REQUEST, { operation: 'job_retry', retryable: false });
   }
 
@@ -29,7 +26,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
   try {
     runtime.acceptingGate.assertAccepting();
     return await runtime.acceptingGate.run(async () => {
-      if (!retryDeadLetterJob(locals.db, params.jobId)) {
+      if (!retryDeadLetterJob(locals.db, job.id)) {
         return apiError(ErrorCode.CONFLICT, { operation: 'job_retry', retryable: false });
       }
       await runtime.dispatchPending();
