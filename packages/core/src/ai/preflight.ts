@@ -18,6 +18,7 @@ import type { GateInput } from './gates.js';
 import type { AiApplyField } from './apply.js';
 import { AiApplyConflictError, applyAiResult } from './apply.js';
 import { finalizeStartedAiApply, type AppliedTagAudit } from './queries.js';
+import { computeAiAverageConfidence, parseAiConfidence } from './result-filters.js';
 import { aiFieldSelectionSchema, type AiFieldSelection } from './types.js';
 import { MutationPlanError, REVIEWED_MUTATION_PLAN_TTL_MS } from '../review/mutation-plans.js';
 import { PaperlessApiError, PaperlessConnectionError } from '../paperless/errors.js';
@@ -708,36 +709,14 @@ export async function computeApplyPreflight(
       row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : [],
     );
 
-    let confidence: Record<string, number> | null = null;
-    if (row.confidenceJson) {
-      try {
-        confidence = JSON.parse(row.confidenceJson);
-      } catch {
-        // ignore
-      }
-    }
-
-    // Compute average confidence (backward compat: handle 3 or 4 fields)
-    if (confidence) {
-      const fields = ['title', 'correspondent', 'documentType', 'tags'];
-      const scores = fields.map((f) => confidence![f] ?? 0).filter((s) => s > 0);
-      const avg = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-      if (avg >= 0.8) result.confidenceDistribution.high++;
-      else if (avg >= 0.5) result.confidenceDistribution.medium++;
-      else result.confidenceDistribution.low++;
-    } else {
-      result.confidenceDistribution.low++;
-    }
+    const confidence = parseAiConfidence(row.confidenceJson);
+    const avg = computeAiAverageConfidence(confidence);
+    if (avg >= 0.8) result.confidenceDistribution.high++;
+    else if (avg >= 0.5) result.confidenceDistribution.medium++;
+    else result.confidenceDistribution.low++;
 
     const reviewInput: GateInput = {
-      confidence: confidence
-        ? {
-            title: confidence.title ?? 0,
-            correspondent: confidence.correspondent ?? 0,
-            documentType: confidence.documentType ?? 0,
-            tags: confidence.tags ?? 0,
-          }
-        : null,
+      confidence,
       suggestedTitle: sugTitle,
       suggestedCorrespondent: sugCorr,
       suggestedDocumentType: sugDocType,

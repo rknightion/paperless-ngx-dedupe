@@ -1,8 +1,9 @@
-import { eq, sql, and } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document } from '../schema/sqlite/documents.js';
-import type { AppDatabase } from '../db/client.js';
-import type { AiResultFilters } from './queries.js';
+import { type AppDatabase } from '../db/client.js';
+import { type AiResultFilters } from './queries.js';
+import { aiConfidenceScoreSql, buildAiResultFilterConditions } from './result-filters.js';
 
 export type GroupByField =
   'suggestedCorrespondent' | 'suggestedDocumentType' | 'failureType' | 'confidenceBand';
@@ -17,49 +18,12 @@ export interface AiGroupedResults {
   groups: AiResultGroup[];
 }
 
-function buildFilterConditions(filters: AiResultFilters) {
-  const conditions = [];
-
-  if (filters.status) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, filters.status));
-  }
-  if (filters.search) {
-    conditions.push(sql`${document.title} LIKE ${'%' + filters.search + '%'}`);
-  }
-  if (filters.failed === true) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, 'failed'));
-  }
-  if (filters.minConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= ${filters.minConfidence}`,
-    );
-  }
-  if (filters.maxConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 <= ${filters.maxConfidence}`,
-    );
-  }
-  if (filters.provider) {
-    conditions.push(eq(aiProcessingResult.provider, filters.provider));
-  }
-  if (filters.model) {
-    conditions.push(eq(aiProcessingResult.model, filters.model));
-  }
-  if (filters.changedOnly) {
-    conditions.push(
-      sql`(${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson})`,
-    );
-  }
-
-  return conditions.length > 0 ? and(...conditions) : undefined;
-}
-
 export function getAiResultGroups(
   db: AppDatabase,
   groupBy: GroupByField,
   filters: AiResultFilters = {},
 ): AiGroupedResults {
-  const where = buildFilterConditions(filters);
+  const where = buildAiResultFilterConditions(filters);
 
   if (groupBy === 'confidenceBand') {
     return getConfidenceBandGroups(db, where);
@@ -104,13 +68,13 @@ export function getAiResultGroups(
 
 function getConfidenceBandGroups(
   db: AppDatabase,
-  where: ReturnType<typeof buildFilterConditions>,
+  where: ReturnType<typeof buildAiResultFilterConditions>,
 ): AiGroupedResults {
   const rows = db
     .select({
       band: sql<string>`CASE
-        WHEN (json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= 0.8 THEN 'high'
-        WHEN (json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= 0.5 THEN 'medium'
+        WHEN ${aiConfidenceScoreSql} >= 0.8 THEN 'high'
+        WHEN ${aiConfidenceScoreSql} >= 0.5 THEN 'medium'
         ELSE 'low'
       END`,
       count: sql<number>`count(*)`,
@@ -122,8 +86,8 @@ function getConfidenceBandGroups(
     .groupBy(sql`1`)
     .orderBy(
       sql`CASE
-      WHEN (json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= 0.8 THEN 1
-      WHEN (json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= 0.5 THEN 2
+      WHEN ${aiConfidenceScoreSql} >= 0.8 THEN 1
+      WHEN ${aiConfidenceScoreSql} >= 0.5 THEN 2
       ELSE 3
     END`,
     )
