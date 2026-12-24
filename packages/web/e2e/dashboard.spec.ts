@@ -209,6 +209,105 @@ test.describe('Dashboard', () => {
 
     await expect(page.getByText('Recent Jobs')).toBeVisible();
   });
+
+  test('renders immediately without blocking on readiness probe and shows redacted failure category', async ({
+    page,
+  }) => {
+    let releaseProbe!: () => void;
+    const probeHold = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+
+    await page.route('**/api/v1/dashboard/readiness', async (route) => {
+      await probeHold;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            paperless: {
+              status: 'unavailable',
+              apiVersion: null,
+              category: 'timeout',
+              message: 'Paperless-NGX connection timed out (timeout)',
+            },
+            firstRunChecklist: {
+              steps: [
+                { id: 'connect', done: false },
+                { id: 'sync', done: true },
+                { id: 'analysis', done: true },
+              ],
+              doneCount: 2,
+              allDone: false,
+              dismissed: false,
+              visible: true,
+              regressed: [],
+            },
+          },
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main h1')).toHaveText('Dashboard');
+    await expect(page.getByTestId('paperless-readiness-badge')).toContainText('Checking Paperless');
+
+    releaseProbe();
+
+    await expect(page.getByTestId('paperless-readiness-badge')).toContainText(
+      'Paperless unavailable · timeout',
+    );
+    await expect(page.getByRole('region', { name: 'Readiness' })).toContainText(
+      'Paperless-NGX connection timed out (timeout)',
+    );
+    await expect(
+      page.getByRole('region', { name: 'Readiness' }).getByRole('link', { name: 'Check Settings' }),
+    ).toHaveAttribute('href', '/settings');
+  });
+
+  test('shows safe server error reasons when starting sync or analysis fails', async ({ page }) => {
+    await page.route('**/api/v1/sync', async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'JOB_ALREADY_RUNNING',
+            message: 'secret raw text must not appear',
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/analysis', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'secret raw text must not appear',
+          },
+        }),
+      });
+    });
+
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Sync Now' }).click();
+    const alert = page.getByTestId('dashboard-action-error');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText(
+      'The sync could not be started: The operation is already running.',
+    );
+    await expect(alert).not.toContainText('secret raw text');
+
+    await page.getByRole('button', { name: 'Run Analysis' }).click();
+    await expect(alert).toContainText(
+      'Duplicate analysis could not be started: The upstream service is unavailable. Please try again.',
+    );
+    await expect(alert).not.toContainText('secret raw text');
+  });
 });
 
 function makeDashboardActionable(): void {

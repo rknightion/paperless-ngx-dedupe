@@ -128,7 +128,7 @@ export const OPENAI_MODELS = [
 export const aiConfigSchema = z
   .object({
     provider: z.literal('openai').default('openai'),
-    model: z.string().default('gpt-6-luna'),
+    model: z.string().trim().min(1, 'Model ID is required').max(200).default('gpt-6-luna'),
     promptTemplate: z.string().default(DEFAULT_EXTRACTION_PROMPT),
     maxContentLength: z.number().int().min(500).max(100000).default(8000),
     batchSize: z.number().int().min(1).max(500).default(100),

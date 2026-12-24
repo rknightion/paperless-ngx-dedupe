@@ -95,4 +95,41 @@ describe('requestJson', () => {
       id: 'safe',
     });
   });
+
+  it('preserves status-consistent safe error codes like JOB_ALREADY_RUNNING and READ_ONLY without trusting message text', async () => {
+    const alreadyRunning = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'JOB_ALREADY_RUNNING',
+            message: 'secret internal detail',
+          },
+        }),
+        { status: 409 },
+      ),
+    );
+    expect(alreadyRunning.safeError).toMatchObject({
+      code: 'JOB_ALREADY_RUNNING',
+      message: 'The operation is already running',
+      retryable: false,
+    });
+    expect(JSON.stringify(alreadyRunning.safeError)).not.toContain('secret internal detail');
+
+    const readOnly = await requestFailure(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'READ_ONLY',
+            message: 'secret internal detail',
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+    expect(readOnly.safeError).toMatchObject({
+      code: 'READ_ONLY',
+      message: 'Paperless mutations are disabled in read-only mode',
+      retryable: false,
+    });
+  });
 });

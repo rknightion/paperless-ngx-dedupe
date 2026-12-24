@@ -35,6 +35,34 @@ function remoteValidationIssues(value: unknown) {
   return issues?.map((issue) => ({ path: issue.path, message: 'Invalid value' }));
 }
 
+const STATUS_ALLOWED_CODES: Record<number, readonly SafeErrorCode[]> = {
+  400: ['BAD_REQUEST', 'VALIDATION_FAILED'],
+  401: ['UNAUTHORIZED'],
+  403: ['READ_ONLY'],
+  404: ['NOT_FOUND'],
+  409: ['CONFLICT', 'JOB_ALREADY_RUNNING'],
+  502: ['BAD_GATEWAY'],
+  503: ['SERVICE_UNAVAILABLE', 'NOT_READY'],
+};
+
+function statusConsistentCode(
+  payloadError: Record<string, unknown> | undefined,
+  status: number,
+  fallbackCode: string,
+): SafeErrorCode {
+  const payloadCode = payloadError?.code;
+  const allowedForStatus = STATUS_ALLOWED_CODES[status];
+  if (isSafeErrorCode(payloadCode) && allowedForStatus && allowedForStatus.includes(payloadCode)) {
+    return payloadCode;
+  }
+
+  if (status === 403) {
+    return 'READ_ONLY';
+  }
+
+  return isSafeErrorCode(fallbackCode) ? fallbackCode : 'INTERNAL_ERROR';
+}
+
 function safeErrorFromPayload(
   payload: unknown,
   operation: string,
@@ -49,15 +77,16 @@ function safeErrorFromPayload(
       : undefined;
   const code: SafeErrorCode = validationIssues
     ? 'VALIDATION_FAILED'
-    : isSafeErrorCode(fallback.code)
-      ? fallback.code
-      : 'INTERNAL_ERROR';
+    : statusConsistentCode(payloadError, status, fallback.code);
 
   return {
     code,
     operation,
     message: safeMessageForCode(code),
-    retryable: validationIssues ? false : fallback.retryable,
+    retryable:
+      validationIssues || code === 'JOB_ALREADY_RUNNING' || code === 'READ_ONLY'
+        ? false
+        : fallback.retryable,
     occurredAt: fallback.occurredAt,
     ...(fallback.correlationId ? { correlationId: fallback.correlationId } : {}),
     ...(validationIssues ? { validationIssues } : {}),

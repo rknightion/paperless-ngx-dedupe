@@ -246,7 +246,16 @@ export class OpenAiProvider implements AiProviderInterface {
           error instanceof APIConnectionError
         ) {
           const sdkError = error as { message: string; requestID?: string };
-          throw new AiExtractionError('provider_unavailable', sdkError.message, sdkError.requestID);
+          throw new AiExtractionError(
+            'provider_unavailable',
+            sdkError.message,
+            sdkError.requestID,
+            undefined,
+            undefined,
+            {
+              cause: error,
+            },
+          );
         }
       }
       throw error;

@@ -75,7 +75,12 @@
   // Derived read-only system info (tracks data changes from invalidateAll)
   let system = $derived(data.system);
 
-  let connectionStatus = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let connectionStatus = $state<{
+    type: 'success' | 'error';
+    category?: string;
+    message: string;
+    hint?: string;
+  } | null>(null);
   let isTesting = $state(false);
 
   // Dedup settings - use $state for form binding
@@ -142,7 +147,24 @@
 
   let isSavingAi = $state(false);
   let aiSaveStatus = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let aiModelError = $state<string | null>(null);
+  let isTestingAi = $state(false);
+  let aiTestStatus = $state<{
+    type: 'success' | 'error';
+    category?: string;
+    message: string;
+    hint?: string;
+  } | null>(null);
   let aiModels = $state<{ id: string; name: string }[]>([]);
+
+  const CUSTOM_MODEL_OPTION = '__custom__';
+  const aiPresetSelection = $derived(
+    aiModels.some((model) => model.id === aiModel.trim()) ? aiModel.trim() : CUSTOM_MODEL_OPTION,
+  );
+  const aiPresetOptions = $derived([
+    ...aiModels.map((model) => ({ value: model.id, label: `${model.name} (${model.id})` })),
+    { value: CUSTOM_MODEL_OPTION, label: 'Custom model ID' },
+  ]);
 
   // Confidence gates
   let aiConfidenceGlobal = $state(
@@ -212,6 +234,8 @@
     aiConfidenceDocType = Math.round((aiConfig?.confidenceThresholdDocumentType ?? 0) * 100);
     aiConfidenceTags = Math.round((aiConfig?.confidenceThresholdTags ?? 0) * 100);
     tagAliasValidationError = null;
+    aiModelError = null;
+    aiTestStatus = null;
   }
 
   let syncedDedupConfig = initialDedup;
@@ -263,6 +287,14 @@
         connectionStatus = {
           type: 'success',
           message: `Connected! Paperless v${json.data.version} - ${json.data.documentCount} documents`,
+        };
+      } else if (res.ok && json.data && json.data.connected === false) {
+        trackConnectionTested(false);
+        connectionStatus = {
+          type: 'error',
+          category: json.data.category,
+          message: json.data.message ?? 'Connection failed',
+          hint: json.data.hint,
         };
       } else {
         trackConnectionTested(false);
@@ -389,6 +421,14 @@
   async function saveAiConfig() {
     isSavingAi = true;
     aiSaveStatus = null;
+    const trimmedModel = aiModel.trim();
+    if (!trimmedModel) {
+      aiModelError = 'Model ID is required';
+      isSavingAi = false;
+      return;
+    }
+    aiModelError = null;
+    aiModel = trimmedModel;
     // Validate tag alias YAML before saving (always validate - server rejects invalid YAML regardless of toggle)
     if (aiTagAliasMap.trim()) {
       const validation = validateTagAliasYaml(aiTagAliasMap);
@@ -404,7 +444,7 @@
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: aiModel,
+          model: trimmedModel,
           addProcessedTag: aiAddProcessedTag,
           processedTagName: aiProcessedTagName,
           promptTemplate: aiPromptTemplate,
@@ -446,6 +486,47 @@
       aiSaveStatus = { type: 'error', message: 'Save failed' };
     }
     isSavingAi = false;
+  }
+
+  async function testAiProviderConnection() {
+    const trimmedModel = aiModel.trim();
+    if (!trimmedModel) {
+      aiModelError = 'Model ID is required';
+      return;
+    }
+    aiModelError = null;
+    isTestingAi = true;
+    aiTestStatus = null;
+    try {
+      const res = await fetch('/api/v1/ai/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: trimmedModel }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data?.connected) {
+        aiTestStatus = {
+          type: 'success',
+          message: `Connected! Model ${json.data.model} (${json.data.apiStyle}) - ${json.data.usage.promptTokens} prompt + ${json.data.usage.completionTokens} completion tokens`,
+        };
+      } else if (res.ok && json.data && json.data.connected === false) {
+        aiTestStatus = {
+          type: 'error',
+          category: json.data.category,
+          message: json.data.message ?? 'AI connection test failed',
+          hint: json.data.hint,
+        };
+      } else {
+        aiTestStatus = {
+          type: 'error',
+          message: json.error?.message ?? 'AI connection test failed',
+        };
+      }
+    } catch {
+      aiTestStatus = { type: 'error', message: 'Request failed' };
+    } finally {
+      isTestingAi = false;
+    }
   }
 
   async function revertPrompt() {
@@ -618,9 +699,13 @@
         role="status"
         aria-live="polite"
         aria-atomic="true"
+        data-testid="paperless-connection-status"
         class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[connectionStatus.type]}"
       >
-        {connectionStatus.message}
+        <p>{connectionStatus.message}</p>
+        {#if connectionStatus.hint}
+          <p class="text-muted mt-1 text-xs">{connectionStatus.hint}</p>
+        {/if}
       </div>
     {/if}
   </div>
@@ -942,15 +1027,67 @@
     <div class="panel" id="ai-processing" class:hidden={activeSettingsSection !== 'ai'}>
       <h2 class="text-ink text-lg font-semibold">AI Processing</h2>
 
-      <!-- Model Selection -->
-      <div class="mt-4">
-        <Select
-          id="ai-model"
-          label="Model"
-          options={aiModels.map((model) => ({ value: model.id, label: model.name }))}
-          bind:value={aiModel}
-          class="w-full sm:w-64"
-        />
+      <!-- Model Selection & Connection Test -->
+      <div class="mt-4 space-y-3">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Select
+            id="ai-model-preset"
+            label="Preset model"
+            value={aiPresetSelection}
+            options={aiPresetOptions}
+            onchange={(selected) => {
+              if (selected !== CUSTOM_MODEL_OPTION) {
+                aiModel = selected;
+                aiModelError = null;
+              }
+            }}
+          />
+          <TextField
+            id="ai-model"
+            label="Model ID"
+            mono
+            required
+            maxlength={200}
+            bind:value={aiModel}
+            error={aiModelError ?? undefined}
+            hint="Choose a preset or enter any model ID supported by your endpoint."
+            oninput={() => {
+              if (aiModelError && aiModel.trim()) aiModelError = null;
+            }}
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            onclick={testAiProviderConnection}
+            loading={isTestingAi}
+            disabled={isSavingAi}
+          >
+            {isTestingAi ? 'Testing AI...' : 'Test AI Connection'}
+          </Button>
+          <span class="text-muted text-xs">
+            API style: <span class="text-ink font-mono">{data.aiApiStyle}</span>
+            {#if data.hasCustomAiBaseUrl}
+              (custom endpoint configured; set <span class="font-mono">
+                AI_OPENAI_API_STYLE=chat
+              </span> if the server does not implement Responses)
+            {/if}
+          </span>
+        </div>
+        {#if aiTestStatus}
+          <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-testid="ai-connection-status"
+            class="border-l-2 py-1 pl-3 text-sm {statusClasses[aiTestStatus.type]}"
+          >
+            <p>{aiTestStatus.message}</p>
+            {#if aiTestStatus.hint}
+              <p class="text-muted mt-1 text-xs">{aiTestStatus.hint}</p>
+            {/if}
+          </div>
+        {/if}
       </div>
 
       <!-- Reasoning Effort -->

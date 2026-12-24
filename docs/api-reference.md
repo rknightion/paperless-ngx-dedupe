@@ -150,6 +150,13 @@ Only server-thread metrics are exposed; worker sync, analysis and AI processing 
 
 Returns summary cards and top correspondents.
 
+### GET /api/v1/dashboard/readiness
+
+Runs a bounded Paperless connectivity probe (`timeout: 5000ms`, zero retries) asynchronously
+from initial dashboard rendering and returns `{ paperless, firstRunChecklist }`. When
+unavailable, `paperless` carries a redacted failure `category` and `message` without raw error
+text or credentials.
+
 ### GET /api/v1/dashboard/first-run-checklist
 
 Returns whether the first-run checklist has been dismissed.
@@ -400,6 +407,21 @@ Success:
   }
 }
 ```
+
+Failure (redacted category, no raw error text or credentials):
+
+```json
+{
+  "data": {
+    "connected": false,
+    "category": "authentication",
+    "message": "Paperless-NGX authentication failed (authentication)",
+    "hint": "Check PAPERLESS_API_TOKEN or PAPERLESS_USERNAME and PAPERLESS_PASSWORD."
+  }
+}
+```
+
+Categories: `authentication`, `timeout`, `tls`, `unreachable`, `http_error`, `invalid_response`.
 
 ### GET /api/v1/config/dedup
 
@@ -785,6 +807,20 @@ Returns the available OpenAI models. No query parameters are required or consume
   ]
 }
 ```
+
+### POST /api/v1/ai/test-connection
+
+Tests the server-configured AI provider using a small synthetic structured-output extraction call
+on the configured `AI_OPENAI_API_STYLE` (`responses` or `chat`). It never reads or sends stored
+document content, and never accepts browser-supplied credentials or endpoint URLs. An optional
+strict JSON body `{ "model": "custom-model" }` overrides only the model ID for the check.
+
+When a positive monthly AI budget is configured under automation settings, the probe reserves and
+reconciles actual usage against `ai_budget_reservation` and refuses with `budget_exceeded` if
+the monthly budget is exhausted. Failed probes return `{ connected: false, category, message, hint }`
+with one of the redacted categories: `authentication`, `timeout`, `tls`, `unreachable`,
+`rate_limit`, `quota_exceeded`, `budget_exceeded`, `api_style_mismatch`, `invalid_response`,
+`http_error`, or `configuration`.
 
 ### POST /api/v1/ai/process
 

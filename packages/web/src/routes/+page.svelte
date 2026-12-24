@@ -2,7 +2,8 @@
   import constellation from '$lib/theme/constellation.svg';
   import { invalidateAll } from '$app/navigation';
   import { activity } from '$lib/activity/ActivityStore.svelte';
-  import { requestJson } from '$lib/api/client';
+  import { ApiRequestError, requestJson } from '$lib/api/client';
+  import { type FirstRunChecklistState, type PaperlessReadiness } from '@paperless-dedupe/core';
   import JobMeter from '$lib/components/activity/JobMeter.svelte';
   import {
     jobDisplayName,
@@ -29,6 +30,52 @@
 
   let startingAction = $state<SafeAction | null>(null);
   let actionError = $state<string | null>(null);
+  let livePaperless = $state<PaperlessReadiness | null>(null);
+  let liveChecklist = $state<FirstRunChecklistState | null>(null);
+
+  const effectiveReadiness = $derived({
+    ...data.readiness,
+    paperless: livePaperless ?? data.readiness.paperless,
+  });
+  const effectiveChecklist = $derived(liveChecklist ?? data.firstRunChecklist);
+
+  $effect(() => {
+    // Re-probe whenever page load data refreshes (e.g. after invalidateAll).
+    void data.readiness;
+    const controller = new AbortController();
+
+    void requestJson<{ paperless: PaperlessReadiness; firstRunChecklist: FirstRunChecklistState }>(
+      '/api/v1/dashboard/readiness',
+      { signal: controller.signal },
+      'check Paperless readiness',
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        livePaperless = result.paperless;
+        liveChecklist = result.firstRunChecklist;
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        livePaperless = {
+          status: 'unavailable',
+          apiVersion: null,
+          category: 'unreachable',
+          message: 'Paperless-NGX readiness check failed (unreachable)',
+        };
+      });
+
+    return () => controller.abort();
+  });
+
+  function formatActionStartError(actionLabel: string, error: unknown): string {
+    if (error instanceof ApiRequestError) {
+      const detail = error.safeError.message;
+      return error.safeError.retryable
+        ? `${actionLabel} could not be started: ${detail}. Please try again.`
+        : `${actionLabel} could not be started: ${detail}.`;
+    }
+    return `${actionLabel} could not be started. Please try again.`;
+  }
 
   const currentActivity = $derived(
     activity.jobs.filter((job) => !['completed', 'failed', 'cancelled'].includes(job.status)),
@@ -79,8 +126,8 @@
 
       activity.track(jobId);
       refreshAfterStart();
-    } catch {
-      actionError = 'The sync could not be started. Please try again.';
+    } catch (error) {
+      actionError = formatActionStartError('The sync', error);
       trackSyncFailed(actionError);
     } finally {
       startingAction = null;
@@ -113,8 +160,8 @@
 
       activity.track(jobId);
       refreshAfterStart();
-    } catch {
-      actionError = 'Duplicate analysis could not be started. Please try again.';
+    } catch (error) {
+      actionError = formatActionStartError('Duplicate analysis', error);
       trackAnalysisFailed(actionError);
     } finally {
       startingAction = null;
@@ -154,9 +201,9 @@
   />
 
   <div class="flex flex-col gap-4 pb-6">
-    <FirstRunChecklist checklist={data.firstRunChecklist} />
+    <FirstRunChecklist checklist={effectiveChecklist} />
 
-    <ReadinessStrip readiness={data.readiness} automation={data.automation} />
+    <ReadinessStrip readiness={effectiveReadiness} automation={data.automation} />
 
     <NextActions
       actions={data.dashboard.nextActions}
@@ -170,6 +217,7 @@
       <div
         class="border-ember flex items-baseline gap-3 border bg-[color-mix(in_oklab,var(--color-ember)_7%,var(--color-surface))] px-4 py-3 text-base"
         role="alert"
+        data-testid="dashboard-action-error"
       >
         <span class="status-word text-ember">● FAIL</span>
         <p class="text-ink">{actionError}</p>

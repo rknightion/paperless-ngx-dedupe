@@ -36,6 +36,11 @@ import {
   PaperlessConnectionError,
   PaperlessReadOnlyError,
 } from './errors.js';
+import {
+  classifyPaperlessConnectionError,
+  describePaperlessConnectionFailure,
+  type PaperlessConnectionDiagnostic,
+} from './diagnostics.js';
 
 /** Paperless-NGX matching_algorithm=0 disables automatic assignment matching. */
 const MATCHING_NONE = 0;
@@ -248,6 +253,26 @@ export class PaperlessClient {
         success: false,
         error: error instanceof Error ? error.message : String(error),
       };
+    }
+  }
+
+  async diagnoseConnection(): Promise<PaperlessConnectionDiagnostic> {
+    try {
+      const statsResponse = await this.fetchWithRetry(this.buildUrl('/api/statistics/'));
+      const statsJson = await statsResponse.json();
+      paperlessStatisticsSchema.parse(statsJson);
+
+      const docsResponse = await this.fetchWithRetry(this.buildUrl('/api/documents/?page_size=1'));
+      const docsJson = await docsResponse.json();
+      const paginated = paginatedResponseSchema(paperlessDocumentSchema).parse(docsJson);
+
+      return {
+        connected: true,
+        version: this.detectedPngxVersion ?? this.detectedApiVersion ?? 'unknown',
+        documentCount: paginated.count,
+      };
+    } catch (error) {
+      return describePaperlessConnectionFailure(classifyPaperlessConnectionError(error));
     }
   }
 
