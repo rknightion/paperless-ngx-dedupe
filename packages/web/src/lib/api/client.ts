@@ -26,7 +26,7 @@ function errorPayload(value: unknown): Record<string, unknown> | undefined {
 }
 
 function isValidationFailure(value: Record<string, unknown> | undefined, status: number): boolean {
-  return status === 400 && value?.code === 'VALIDATION_FAILED';
+  return (status === 400 || status === 403) && value?.code === 'VALIDATION_FAILED';
 }
 
 function remoteValidationIssues(value: unknown) {
@@ -38,7 +38,7 @@ function remoteValidationIssues(value: unknown) {
 const STATUS_ALLOWED_CODES: Record<number, readonly SafeErrorCode[]> = {
   400: ['BAD_REQUEST', 'VALIDATION_FAILED'],
   401: ['UNAUTHORIZED'],
-  403: ['READ_ONLY'],
+  403: ['READ_ONLY', 'VALIDATION_FAILED'],
   404: ['NOT_FOUND'],
   409: ['CONFLICT', 'JOB_ALREADY_RUNNING'],
   502: ['BAD_GATEWAY'],
@@ -54,10 +54,6 @@ function statusConsistentCode(
   const allowedForStatus = STATUS_ALLOWED_CODES[status];
   if (isSafeErrorCode(payloadCode) && allowedForStatus && allowedForStatus.includes(payloadCode)) {
     return payloadCode;
-  }
-
-  if (status === 403) {
-    return 'READ_ONLY';
   }
 
   return isSafeErrorCode(fallbackCode) ? fallbackCode : 'INTERNAL_ERROR';
@@ -78,13 +74,21 @@ function safeErrorFromPayload(
   const code: SafeErrorCode = validationIssues
     ? 'VALIDATION_FAILED'
     : statusConsistentCode(payloadError, status, fallback.code);
+  const message =
+    status === 403 && code !== 'READ_ONLY' && code !== 'VALIDATION_FAILED'
+      ? 'The request was rejected'
+      : safeMessageForCode(code);
 
   return {
     code,
     operation,
-    message: safeMessageForCode(code),
+    message,
     retryable:
-      validationIssues || code === 'JOB_ALREADY_RUNNING' || code === 'READ_ONLY'
+      validationIssues ||
+      code === 'VALIDATION_FAILED' ||
+      code === 'JOB_ALREADY_RUNNING' ||
+      code === 'READ_ONLY' ||
+      status === 403
         ? false
         : fallback.retryable,
     occurredAt: fallback.occurredAt,
@@ -126,12 +130,13 @@ export async function requestJson<T>(
   try {
     payload = await response.json();
   } catch (error) {
+    const safeError = toSafeError(error, {
+      operation,
+      status: response.status,
+      correlationId: requestCorrelationId,
+    });
     throw new ApiRequestError(
-      toSafeError(error, {
-        operation,
-        status: response.status,
-        correlationId: requestCorrelationId,
-      }),
+      response.status === 403 ? { ...safeError, message: 'The request was rejected' } : safeError,
     );
   }
 
