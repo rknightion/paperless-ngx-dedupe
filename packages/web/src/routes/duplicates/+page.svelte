@@ -45,6 +45,7 @@
 
   $effect(() => {
     void data.groups;
+    void page.url.search;
     selectedIds = new Set();
     showDeletePreview = false;
   });
@@ -236,6 +237,10 @@
   <DuplicateInboxFilters
     paginationMode={data.paginationMode}
     queue={data.query?.queue ?? 'pending'}
+    onfilterchange={() => {
+      selectedIds = new Set();
+      showDeletePreview = false;
+    }}
   />
 
   <DuplicateInboxList

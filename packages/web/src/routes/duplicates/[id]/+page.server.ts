@@ -3,6 +3,7 @@ import {
   getDuplicateGroupLight,
   getDedupConfig,
   getNextDuplicateGroupId,
+  getPreviousDuplicateGroupId,
   duplicateInboxQuerySchema,
 } from '@paperless-dedupe/core';
 import { createPaperlessMediaUrl } from '$lib/server/paperless-auth';
@@ -21,10 +22,17 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   const correspondent = duplicateInboxQuerySchema.shape.correspondent.safeParse(
     returnParams.get('correspondent') ?? undefined,
   );
+  const queueValue = queue.success ? queue.data : 'pending';
+  const correspondentValue = correspondent.success ? correspondent.data : undefined;
   const nextGroupId = getNextDuplicateGroupId(locals.db, {
-    queue: queue.success ? queue.data : 'pending',
-    correspondent: correspondent.success ? correspondent.data : undefined,
+    queue: queueValue,
+    correspondent: correspondentValue,
     afterGroupId: params.id,
+  });
+  const previousGroupId = getPreviousDuplicateGroupId(locals.db, {
+    queue: queueValue,
+    correspondent: correspondentValue,
+    beforeGroupId: params.id,
   });
   const dedupConfig = getDedupConfig(locals.db);
   const mediaByDocumentId = Object.fromEntries(
@@ -40,6 +48,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   return {
     group,
     nextGroupId,
+    previousGroupId,
     mediaByDocumentId,
     paperlessUrl: locals.config.PAPERLESS_URL,
     weights: {

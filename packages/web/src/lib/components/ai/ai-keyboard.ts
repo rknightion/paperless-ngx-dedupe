@@ -38,6 +38,7 @@ export type ResolvedAiShortcut =
   | 'toggle-correspondent'
   | 'toggle-document-type'
   | 'toggle-tags'
+  | 'toggle-title'
   | 'search'
   | 'close-detail'
   | 'help';
@@ -101,6 +102,8 @@ export function resolveAiShortcut(
         : null;
     case '3':
       return isAiKeyboardActionAllowed(state.activeResult, 'toggle-field') ? 'toggle-tags' : null;
+    case '4':
+      return isAiKeyboardActionAllowed(state.activeResult, 'toggle-field') ? 'toggle-title' : null;
     default:
       return null;
   }

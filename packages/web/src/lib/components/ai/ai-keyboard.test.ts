@@ -60,6 +60,7 @@ describe('resolveAiShortcut', () => {
     expect(resolveAiShortcut({ key: '1' }, baseState)).toBe('toggle-correspondent');
     expect(resolveAiShortcut({ key: '2' }, baseState)).toBe('toggle-document-type');
     expect(resolveAiShortcut({ key: '3' }, baseState)).toBe('toggle-tags');
+    expect(resolveAiShortcut({ key: '4' }, baseState)).toBe('toggle-title');
     expect(resolveAiShortcut({ key: '/' }, baseState)).toBe('search');
     expect(resolveAiShortcut({ key: '?' }, baseState)).toBe('help');
     expect(resolveAiShortcut({ key: '?', shiftKey: true }, baseState)).toBe('help');
@@ -68,7 +69,7 @@ describe('resolveAiShortcut', () => {
 
   it('disables every single-key shortcut when shortcuts are turned off', () => {
     const disabled = { ...baseState, enabled: false };
-    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '/', '?']) {
+    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '4', '/', '?']) {
       expect(resolveAiShortcut({ key }, disabled)).toBeNull();
     }
     expect(resolveAiShortcut({ key: '?', shiftKey: true }, disabled)).toBeNull();
@@ -81,6 +82,10 @@ describe('resolveAiShortcut', () => {
     expect(resolveAiShortcut({ key: 'j', altKey: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: 'k', ctrlKey: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: 'a', shiftKey: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', ctrlKey: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', metaKey: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', altKey: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', shiftKey: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: '?', ctrlKey: true, shiftKey: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: '?', metaKey: true, shiftKey: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: '?', altKey: true }, baseState)).toBeNull();
@@ -88,7 +93,7 @@ describe('resolveAiShortcut', () => {
 
   it('blocks all shortcuts including Escape when a modal dialog is open', () => {
     const withDialog = { ...baseState, dialogOpen: true };
-    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '/', '?', 'Escape']) {
+    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '4', '/', '?', 'Escape']) {
       expect(resolveAiShortcut({ key }, withDialog)).toBeNull();
     }
     expect(resolveAiShortcut({ key: '?', shiftKey: true }, withDialog)).toBeNull();
@@ -96,17 +101,46 @@ describe('resolveAiShortcut', () => {
 
   it('ignores repeat, composing, defaultPrevented, and editable targets', () => {
     expect(resolveAiShortcut({ key: 'a', repeat: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', repeat: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: 'a', isComposing: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', isComposing: true }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: 'a', defaultPrevented: true }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', defaultPrevented: true }, baseState)).toBeNull();
     expect(
       resolveAiShortcut({ key: 'a', target: { tagName: 'INPUT', type: 'text' } }, baseState),
     ).toBeNull();
+    expect(
+      resolveAiShortcut({ key: '4', target: { tagName: 'INPUT', type: 'text' } }, baseState),
+    ).toBeNull();
     expect(resolveAiShortcut({ key: '?', target: { tagName: 'TEXTAREA' } }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', target: { tagName: 'TEXTAREA' } }, baseState)).toBeNull();
     expect(resolveAiShortcut({ key: 'j', target: { tagName: 'SELECT' } }, baseState)).toBeNull();
+    expect(resolveAiShortcut({ key: '4', target: { tagName: 'SELECT' } }, baseState)).toBeNull();
     expect(
       resolveAiShortcut(
         { key: 'r', target: { tagName: 'DIV', isContentEditable: true } },
         baseState,
+      ),
+    ).toBeNull();
+    expect(
+      resolveAiShortcut(
+        { key: '4', target: { tagName: 'DIV', isContentEditable: true } },
+        baseState,
+      ),
+    ).toBeNull();
+  });
+
+  it('ignores key 4 when activeResult is ineligible for field toggling', () => {
+    expect(
+      resolveAiShortcut(
+        { key: '4' },
+        { ...baseState, activeResult: { appliedStatus: 'applied', failureType: null } },
+      ),
+    ).toBeNull();
+    expect(
+      resolveAiShortcut(
+        { key: '4' },
+        { ...baseState, activeResult: { appliedStatus: 'failed', failureType: 'timeout' } },
       ),
     ).toBeNull();
   });

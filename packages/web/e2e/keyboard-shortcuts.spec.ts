@@ -72,7 +72,7 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await expect(
       aiHelp.getByRole('switch', { name: 'Single-key shortcuts', exact: true }),
     ).toHaveAttribute('aria-checked', 'true');
-    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '/', '?', 'Esc']) {
+    for (const key of ['j', 'k', 'a', 'r', '1', '2', '3', '4', '/', '?', 'Esc']) {
       await expect(
         aiHelp.locator('kbd').filter({ hasText: new RegExp(`^${key.replace('?', '\\?')}$`) }),
       ).toBeVisible();
@@ -135,9 +135,13 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
 
     // Even with a row opened via click, field toggles, apply, reject, and navigation stay disabled
     await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
+    const titleCheckbox = page.getByRole('checkbox', { name: 'Apply title' });
     const correspondentCheckbox = page.getByRole('checkbox', { name: 'Apply correspondent' });
+    await expect(titleCheckbox).toBeChecked();
     await expect(correspondentCheckbox).toBeChecked();
     await page.keyboard.press('1');
+    await page.keyboard.press('4');
+    await expect(titleCheckbox).toBeChecked();
     await expect(correspondentCheckbox).toBeChecked();
     await page.keyboard.press('a');
     await page.keyboard.press('r');
@@ -202,9 +206,21 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await expect(page.getByRole('checkbox', { name: 'Apply title' })).toBeChecked();
 
     // Modified keys never apply, reject, toggle fields, or navigate
-    for (const key of ['Control+a', 'Meta+a', 'Control+r', 'Meta+r', 'Alt+j', 'Shift+A']) {
+    for (const key of [
+      'Control+a',
+      'Meta+a',
+      'Control+r',
+      'Meta+r',
+      'Alt+j',
+      'Shift+A',
+      'Control+4',
+      'Meta+4',
+      'Alt+4',
+      'Shift+4',
+    ]) {
       await page.keyboard.press(key);
     }
+    await expect(page.getByRole('checkbox', { name: 'Apply title' })).toBeChecked();
     await expect(page.getByRole('heading', { name: 'Test Document 1', exact: true })).toBeVisible();
     expect(mutationRequests).toEqual([]);
 
@@ -212,8 +228,9 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await page.keyboard.press('/');
     const searchInput = page.getByRole('textbox', { name: 'Search documents' });
     await expect(searchInput).toBeFocused();
-    await page.keyboard.type('jkar123?');
-    await expect(searchInput).toHaveValue('jkar123?');
+    await page.keyboard.type('jkar1234?');
+    await expect(searchInput).toHaveValue('jkar1234?');
+    await expect(page.getByRole('checkbox', { name: 'Apply title' })).toBeChecked();
     await expect(
       page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true }),
     ).toBeHidden();
@@ -224,16 +241,31 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await page.keyboard.press('Shift+?');
     const helpDialog = page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true });
     await expect(helpDialog).toBeVisible();
-    for (const key of ['j', 'k', 'a', 'r', '1', '/']) {
+    for (const key of ['j', 'k', 'a', 'r', '1', '4', '/']) {
       await page.keyboard.press(key);
     }
     expect(mutationRequests).toEqual([]);
+    await expect(page.getByRole('checkbox', { name: 'Apply title' })).toBeChecked();
     await expect(page.getByRole('heading', { name: 'Test Document 1', exact: true })).toBeVisible();
 
     // Escape closes only the open modal dialog, leaving the AI detail drawer open
     await page.keyboard.press('Escape');
     await expect(helpDialog).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Test Document 1', exact: true })).toBeVisible();
+
+    // With dialog closed, key 4 toggles title selection and keys 1-3 keep their meanings
+    const titleCheckbox = page.getByRole('checkbox', { name: 'Apply title' });
+    const correspondentCheckbox = page.getByRole('checkbox', { name: 'Apply correspondent' });
+    await expect(titleCheckbox).toBeChecked();
+    await expect(correspondentCheckbox).toBeChecked();
+    await page.keyboard.press('4');
+    await expect(titleCheckbox).not.toBeChecked();
+    await expect(correspondentCheckbox).toBeChecked();
+    await page.keyboard.press('4');
+    await expect(titleCheckbox).toBeChecked();
+    await page.keyboard.press('1');
+    await expect(correspondentCheckbox).not.toBeChecked();
+    await expect(titleCheckbox).toBeChecked();
 
     // With dialog closed, plain 'j' navigates to the second result
     await page.keyboard.press('j');

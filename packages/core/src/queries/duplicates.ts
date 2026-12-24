@@ -1,7 +1,7 @@
 import { selectPrimary } from '../dedup/primary.js';
 import { type PrimaryStrategy } from '../dedup/types.js';
 import { type PaperlessFileMetadata } from '../paperless/types.js';
-import { and, count, desc, asc, eq, gte, lt, lte, or, sql, inArray, ne } from 'drizzle-orm';
+import { and, count, desc, asc, eq, gt, gte, lt, lte, or, sql, inArray, ne } from 'drizzle-orm';
 
 import type { AppDatabase } from '../db/client.js';
 import { recordPairDecisions, listPairDecisions } from '../dedup/pair-decisions.js';
@@ -103,10 +103,33 @@ function duplicateInboxAfterWhere(cursor: {
   );
 }
 
-/** Find the next queue row even after the current group leaves that queue. */
-export function getNextDuplicateGroupId(
+function duplicateInboxBeforeWhere(cursor: {
+  confidenceScore: number;
+  createdAt: string;
+  id: string;
+}) {
+  return or(
+    gt(duplicateGroup.confidenceScore, cursor.confidenceScore),
+    and(
+      eq(duplicateGroup.confidenceScore, cursor.confidenceScore),
+      gt(duplicateGroup.createdAt, cursor.createdAt),
+    ),
+    and(
+      eq(duplicateGroup.confidenceScore, cursor.confidenceScore),
+      eq(duplicateGroup.createdAt, cursor.createdAt),
+      gt(duplicateGroup.id, cursor.id),
+    ),
+  );
+}
+
+function getAdjacentDuplicateGroupId(
   db: AppDatabase,
-  query: { queue: DuplicateInboxQueue; correspondent?: string; afterGroupId: string },
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    groupId: string;
+    direction: 'next' | 'previous';
+  },
 ): string | null {
   const current = db
     .select({
@@ -115,9 +138,27 @@ export function getNextDuplicateGroupId(
       createdAt: duplicateGroup.createdAt,
     })
     .from(duplicateGroup)
-    .where(eq(duplicateGroup.id, query.afterGroupId))
+    .where(eq(duplicateGroup.id, query.groupId))
     .get();
   if (!current) return null;
+
+  const positionWhere =
+    query.direction === 'next'
+      ? duplicateInboxAfterWhere(current)
+      : duplicateInboxBeforeWhere(current);
+  const ordering =
+    query.direction === 'next'
+      ? [
+          desc(duplicateGroup.confidenceScore),
+          desc(duplicateGroup.createdAt),
+          desc(duplicateGroup.id),
+        ]
+      : [
+          asc(duplicateGroup.confidenceScore),
+          asc(duplicateGroup.createdAt),
+          asc(duplicateGroup.id),
+        ];
+
   return (
     db
       .select({ id: duplicateGroup.id })
@@ -126,17 +167,39 @@ export function getNextDuplicateGroupId(
         and(
           duplicateInboxQueueWhere(query.queue),
           duplicateInboxCorrespondentWhere(query.correspondent),
-          duplicateInboxAfterWhere(current),
+          positionWhere,
         ),
       )
-      .orderBy(
-        desc(duplicateGroup.confidenceScore),
-        desc(duplicateGroup.createdAt),
-        desc(duplicateGroup.id),
-      )
+      .orderBy(...ordering)
       .limit(1)
       .get()?.id ?? null
   );
+}
+
+/** Find the next queue row even after the current group leaves that queue. */
+export function getNextDuplicateGroupId(
+  db: AppDatabase,
+  query: { queue: DuplicateInboxQueue; correspondent?: string; afterGroupId: string },
+): string | null {
+  return getAdjacentDuplicateGroupId(db, {
+    queue: query.queue,
+    correspondent: query.correspondent,
+    groupId: query.afterGroupId,
+    direction: 'next',
+  });
+}
+
+/** Find the previous queue row even after the current group leaves that queue. */
+export function getPreviousDuplicateGroupId(
+  db: AppDatabase,
+  query: { queue: DuplicateInboxQueue; correspondent?: string; beforeGroupId: string },
+): string | null {
+  return getAdjacentDuplicateGroupId(db, {
+    queue: query.queue,
+    correspondent: query.correspondent,
+    groupId: query.beforeGroupId,
+    direction: 'previous',
+  });
 }
 
 export function listDuplicateInbox(

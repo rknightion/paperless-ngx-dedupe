@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   getDuplicateGroupLight: vi.fn(),
   getDedupConfig: vi.fn(),
   getNextDuplicateGroupId: vi.fn().mockReturnValue(null),
+  getPreviousDuplicateGroupId: vi.fn().mockReturnValue(null),
 }));
 
 vi.mock('@paperless-dedupe/core', async (importOriginal) => ({
@@ -61,5 +62,39 @@ describe('duplicate detail page load', () => {
       expect(media?.thumbnailUrl).not.toContain('paperless-secret');
       expect(media?.previewUrl).not.toContain('paperless-secret');
     }
+  });
+
+  it('returns both nextGroupId and previousGroupId using returnParams queue and correspondent', async () => {
+    mocks.getNextDuplicateGroupId.mockReturnValue('group-2');
+    mocks.getPreviousDuplicateGroupId.mockReturnValue('group-0');
+
+    const result = (await load({
+      params: { id: 'group-1' },
+      url: new URL(
+        'http://localhost/duplicates/group-1?returnParams=' +
+          encodeURIComponent('queue=high-confidence&correspondent=Alice+Corp'),
+      ),
+      locals: {
+        db: {},
+        config: {
+          PAPERLESS_URL: 'http://paperless.internal',
+          PAPERLESS_API_TOKEN: 'paperless-secret',
+        },
+      },
+    } as never)) as {
+      nextGroupId: string | null;
+      previousGroupId: string | null;
+    };
+
+    expect(mocks.getNextDuplicateGroupId).toHaveBeenCalledWith(
+      {},
+      { queue: 'high-confidence', correspondent: 'Alice Corp', afterGroupId: 'group-1' },
+    );
+    expect(mocks.getPreviousDuplicateGroupId).toHaveBeenCalledWith(
+      {},
+      { queue: 'high-confidence', correspondent: 'Alice Corp', beforeGroupId: 'group-1' },
+    );
+    expect(result.nextGroupId).toBe('group-2');
+    expect(result.previousGroupId).toBe('group-0');
   });
 });

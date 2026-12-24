@@ -1045,4 +1045,86 @@ test.describe('Duplicates List Page', () => {
       .poll(() => submittedPayloads)
       .toEqual([{ planToken: 'refreshed-paged-preview-token-0000000002', confirm: true }]);
   });
+
+  test('filter changes navigate client-side, preserve status=all bookmarks, and reset selection', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    await page.goto('/duplicates');
+    await page.evaluate(() => {
+      (window as Window & { __clientNavMarker?: string }).__clientNavMarker = 'alive';
+    });
+
+    // Select a row before changing inbox filters
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('queue') === 'high-confidence'),
+      page.locator('#review-queue').selectOption('high-confidence'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Re-select and filter by correspondent via client-side navigation
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await page.locator('#correspondent-filter').fill('Alice Corp');
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('queue') === 'high-confidence' &&
+          url.searchParams.get('correspondent') === 'Alice Corp',
+      ),
+      page.locator('#correspondent-filter').press('Enter'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Switch to legacy mode client-side and verify status=all bookmark + confidence/sort filters
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'all'),
+      page.locator('#status-filter').selectOption('all'),
+    ]);
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          url.searchParams.get('sortBy') === 'created_at',
+      ),
+      page.locator('#sort-by').selectOption('created_at'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Reloading the bookmarked status=all URL preserves status=all and sortBy=created_at
+    await page.reload();
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.locator('#sort-by')).toHaveValue('created_at');
+  });
 });
