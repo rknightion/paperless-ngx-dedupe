@@ -161,6 +161,10 @@ Open the **AI Processing** page to review suggestions. Each result shows:
 - Per-field confidence scores (color-coded: green >= 80%, yellow >= 50%, red < 50%)
 - An evidence snippet from the document
 
+In AI review, press `4` to toggle the title field for an eligible result. Keys `1`, `2` and `3`
+toggle correspondent, document type and tags. See [keyboard use](getting-started.md#use-the-interface-with-a-keyboard)
+for shortcut help and the per-browser switch.
+
 ### Status Lifecycle
 
 Results move through these statuses:

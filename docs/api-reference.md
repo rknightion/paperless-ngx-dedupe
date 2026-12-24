@@ -655,7 +655,9 @@ The neighbour follows inbox order: confidence descending, creation time descendi
 descending. Its position is calculated from the current group even after that group's status
 changes. Confidence range filters do not affect this neighbour.
 
-The detail page defaults to the pending queue when opened without valid inbox return filters.
+The detail page defaults to the pending queue when opened without valid inbox return filters. Its
+[navigation controls](getting-started.md#5-review-duplicates) also respect valid confidence bounds,
+unlike this API neighbour.
 **Not a Duplicate** and **Keep All** advance by default; **Skip** advances without changing status.
 The **Go to next group after an action** preference is saved in this browser. The delete flow keeps
 its existing recycle-bin result screen.
