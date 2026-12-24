@@ -328,7 +328,7 @@ describe('POST /api/v1/batch/delete-non-primary', () => {
       .mockImplementationOnce(async () => {
         runtime.acceptingGate.stopAccepting();
         runtime.acceptingGate.assertAccepting();
-        return { claimed: 0, launched: 0, deferred: 0, skipped: 0, failed: 0 };
+        return { dispatched: 0, retried: 0, deadLettered: 0 };
       });
 
     const response = await POST({
