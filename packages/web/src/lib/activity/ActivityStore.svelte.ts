@@ -207,55 +207,59 @@ async function connect(jobId: string, token: Token): Promise<void> {
     return;
 
   const connectionId = ++nextConnectionId;
-  const connection = connectJobSSE(jobId, {
-    onProgress: (event) => {
-      if (!isCurrentConnection(jobId, token, connectionId)) return;
-      const status = (event.status ?? findJob(jobId)?.status ?? 'running') as ActivityJobStatus;
-      if (isTerminal(status)) {
-        return finish(
+  const connection = connectJobSSE(
+    jobId,
+    {
+      onProgress: (event) => {
+        if (!isCurrentConnection(jobId, token, connectionId)) return;
+        const status = (event.status ?? findJob(jobId)?.status ?? 'running') as ActivityJobStatus;
+        if (isTerminal(status)) {
+          return finish(
+            jobId,
+            status,
+            {
+              progress: event.progress,
+              phaseProgress: event.phaseProgress,
+              progressMessage: event.message,
+            },
+            token,
+          );
+        }
+        clearDegradedTimer(jobId);
+        retryAttempts.delete(jobId);
+        updateJob(
           jobId,
-          status,
           {
+            status,
             progress: event.progress,
-            phaseProgress: event.phaseProgress,
-            progressMessage: event.message,
+            ...(event.phaseProgress == null ? {} : { phaseProgress: event.phaseProgress }),
+            ...(event.message == null ? {} : { message: event.message }),
+            connection: 'live',
           },
           token,
         );
-      }
-      clearDegradedTimer(jobId);
-      retryAttempts.delete(jobId);
-      updateJob(
-        jobId,
-        {
-          status,
-          progress: event.progress,
-          ...(event.phaseProgress == null ? {} : { phaseProgress: event.phaseProgress }),
-          ...(event.message == null ? {} : { message: event.message }),
-          connection: 'live',
-        },
-        token,
-      );
+      },
+      onComplete: (event) => {
+        if (isCurrentConnection(jobId, token, connectionId)) {
+          finish(
+            jobId,
+            event.status as ActivityJobStatus,
+            {
+              progress: event.progress,
+              phaseProgress: event.phaseProgress,
+              progressMessage: event.message,
+            },
+            token,
+          );
+        }
+      },
+      onDiagnostic: (diagnostic) => {
+        addDiagnostic(jobId, { ...diagnostic, occurredAt: new Date().toISOString() }, token);
+      },
+      onError: () => void recoverConnection(jobId, token, connectionId),
     },
-    onComplete: (event) => {
-      if (isCurrentConnection(jobId, token, connectionId)) {
-        finish(
-          jobId,
-          event.status as ActivityJobStatus,
-          {
-            progress: event.progress,
-            phaseProgress: event.phaseProgress,
-            progressMessage: event.message,
-          },
-          token,
-        );
-      }
-    },
-    onDiagnostic: (diagnostic) => {
-      addDiagnostic(jobId, { ...diagnostic, occurredAt: new Date().toISOString() }, token);
-    },
-    onError: () => void recoverConnection(jobId, token, connectionId),
-  });
+    { reconnect: false },
+  );
   if (!isCurrent(jobId, token)) {
     connection.close();
     return;

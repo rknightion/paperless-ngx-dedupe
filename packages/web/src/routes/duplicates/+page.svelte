@@ -1,8 +1,10 @@
 <script lang="ts">
   import {
-    deletionRunFromCompletion,
+    deletionDisconnectedOutcome,
+    resolveDeletionOutcome,
+    type FeedbackTone,
     type UndoDeletionRun,
-  } from '$lib/components/duplicates/UndoDeletion.svelte';
+  } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -21,16 +23,23 @@
   const readOnly = $derived(data.readOnly === true);
   let selectedIds = $state<Set<string>>(new Set());
   let isSubmitting = $state(false);
-  let actionFeedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let actionFeedback = $state<{ type: FeedbackTone; message: string } | null>(null);
   let showDeletePreview = $state(false);
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
+  let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let previewGroup = $state<{
     id: string;
     primaryDocumentTitle: string | null;
     confidenceScore: number;
   } | null>(null);
+
+  $effect(() => {
+    return () => {
+      deleteStream?.close();
+    };
+  });
 
   $effect(() => {
     void data.groups;
@@ -72,23 +81,45 @@
       return;
     }
     isSubmitting = true;
+    actionFeedback = null;
     deleteProgress = { progress: 0, message: 'Starting reviewed deletion…' };
-    connectJobSSE(jobId, {
+    deleteStream?.close();
+    deleteStream = connectJobSSE(jobId, {
       onProgress: (event) => {
         deleteProgress = { progress: event.progress, message: event.message ?? '' };
       },
-      onComplete: async (event) => {
-        deletionRun = deletionRunFromCompletion(event);
-        deleteProgress = null;
-        isSubmitting = false;
-        selectedIds = new Set();
-        await invalidateAll();
-        showRecycleBinPrompt = true;
+      onConnectionStateChange: (state) => {
+        if (state === 'reconnecting' && deleteProgress) {
+          deleteProgress = {
+            ...deleteProgress,
+            message: 'Connection interrupted, reconnecting...',
+          };
+        }
       },
-      onError: () => {
+      onComplete: async (event) => {
+        deleteStream = null;
         deleteProgress = null;
         isSubmitting = false;
-        actionFeedback = { type: 'error', message: 'Reviewed deletion failed.' };
+        const outcome = resolveDeletionOutcome(event);
+        deletionRun = outcome.deletionRun;
+        if (outcome.outcome === 'completed') {
+          selectedIds = new Set();
+          await invalidateAll();
+          showRecycleBinPrompt = outcome.openRecycleBinPrompt;
+        } else {
+          showRecycleBinPrompt = false;
+          actionFeedback = { type: outcome.tone, message: outcome.message };
+          await invalidateAll();
+        }
+      },
+      onDisconnect: () => {
+        deleteStream = null;
+        deleteProgress = null;
+        isSubmitting = false;
+        const outcome = deletionDisconnectedOutcome();
+        deletionRun = outcome.deletionRun;
+        showRecycleBinPrompt = false;
+        actionFeedback = { type: outcome.tone, message: outcome.message };
       },
     });
   }
@@ -170,7 +201,9 @@
       role={actionFeedback.type === 'error' ? 'alert' : 'status'}
       class="border px-3 py-2 text-sm {actionFeedback.type === 'success'
         ? 'border-success bg-success-light text-success'
-        : 'border-ember bg-ember-light text-ember'}"
+        : actionFeedback.type === 'warning'
+          ? 'border-warn bg-warn-light text-warn'
+          : 'border-ember bg-ember-light text-ember'}"
     >
       {actionFeedback.message}
     </div>

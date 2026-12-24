@@ -4,9 +4,11 @@
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import KeeperSelection from '$lib/components/duplicates/KeeperSelection.svelte';
   import {
-    deletionRunFromCompletion,
+    deletionDisconnectedOutcome,
+    resolveDeletionOutcome,
     type UndoDeletionRun,
-  } from '$lib/components/duplicates/UndoDeletion.svelte';
+    type WorkflowOutcome,
+  } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { goto } from '$app/navigation';
   import type { DuplicateGroupMember } from '@paperless-dedupe/core';
@@ -40,6 +42,7 @@
   import GridFourIcon from 'phosphor-svelte/lib/GridFourIcon';
   import ListIcon from 'phosphor-svelte/lib/ListIcon';
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import WarningCircleIcon from 'phosphor-svelte/lib/WarningCircleIcon';
   import XCircleIcon from 'phosphor-svelte/lib/XCircleIcon';
   import type { EChartsOption } from 'echarts';
 
@@ -94,10 +97,20 @@
   // Step 5-6
   let executionProgress = $state(0);
   let executionMessage = $state('');
-  let executionResult = $state<{ success: boolean; processed: number; errors: string[] } | null>(
-    null,
-  );
+  let executionResult = $state<{
+    outcome: WorkflowOutcome;
+    success: boolean;
+    processed: number;
+    errors: string[];
+  } | null>(null);
   let showRecycleBinSection = $state(false);
+  let executionStream: ReturnType<typeof connectJobSSE> | null = null;
+
+  $effect(() => {
+    return () => {
+      executionStream?.close();
+    };
+  });
 
   // ── Derived values ────────────────────────────────────────────────────
   let selectedCount = $derived(groupsTotal - excludedGroupIds.size);
@@ -304,7 +317,12 @@
         offset += limit;
         if (offset >= (json.meta?.total ?? 0)) break;
       } catch {
-        executionResult = { success: false, processed: 0, errors: ['Failed to fetch group IDs'] };
+        executionResult = {
+          outcome: 'failed',
+          success: false,
+          processed: 0,
+          errors: ['Failed to fetch group IDs'],
+        };
         step = 6;
         return;
       }
@@ -325,25 +343,56 @@
           const json = await res.json();
           const jobId = json.data?.jobId;
           if (jobId) {
-            connectJobSSE(jobId, {
+            executionStream?.close();
+            executionStream = connectJobSSE(jobId, {
               onProgress: (d) => {
                 executionProgress = d.progress;
                 executionMessage = d.message ?? '';
               },
+              onConnectionStateChange: (state) => {
+                if (state === 'reconnecting') {
+                  executionMessage = 'Connection interrupted, reconnecting...';
+                }
+              },
               onComplete: (event) => {
-                deletionRun = deletionRunFromCompletion(event);
-                executionResult = { success: true, processed: allGroupIds.length, errors: [] };
-                showRecycleBinSection = true;
+                executionStream = null;
+                const outcome = resolveDeletionOutcome(event);
+                deletionRun = outcome.deletionRun;
+                showRecycleBinSection = outcome.openRecycleBinPrompt;
+                executionResult =
+                  outcome.outcome === 'completed'
+                    ? {
+                        outcome: 'completed',
+                        success: true,
+                        processed: allGroupIds.length,
+                        errors: [],
+                      }
+                    : {
+                        outcome: outcome.outcome,
+                        success: false,
+                        processed: 0,
+                        errors: [outcome.message],
+                      };
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
                   groupCount: allGroupIds.length,
-                  success: true,
+                  success: outcome.outcome === 'completed',
+                  ...(outcome.outcome === 'completed' ? {} : { errors: 1 }),
                 });
                 step = 6;
               },
-              onError: () => {
-                executionResult = { success: false, processed: 0, errors: ['Job failed'] };
+              onDisconnect: () => {
+                executionStream = null;
+                const outcome = deletionDisconnectedOutcome();
+                deletionRun = outcome.deletionRun;
+                showRecycleBinSection = outcome.openRecycleBinPrompt;
+                executionResult = {
+                  outcome: outcome.outcome,
+                  success: false,
+                  processed: 0,
+                  errors: [outcome.message],
+                };
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
@@ -357,12 +406,22 @@
             return;
           }
         } else {
-          executionResult = { success: false, processed: 0, errors: ['Request failed'] };
+          executionResult = {
+            outcome: 'failed',
+            success: false,
+            processed: 0,
+            errors: ['Request failed'],
+          };
           step = 6;
           return;
         }
       } catch {
-        executionResult = { success: false, processed: 0, errors: ['Request failed'] };
+        executionResult = {
+          outcome: 'failed',
+          success: false,
+          processed: 0,
+          errors: ['Request failed'],
+        };
         step = 6;
         return;
       }
@@ -382,9 +441,10 @@
           executionProgress = (start + groupIds.length) / allGroupIds.length;
           executionMessage = `${processed} groups processed...`;
         }
-        executionResult = { success: true, processed, errors: [] };
+        executionResult = { outcome: 'completed', success: true, processed, errors: [] };
       } catch {
         executionResult = {
+          outcome: 'failed',
           success: false,
           processed,
           errors: [
@@ -406,6 +466,8 @@
 
   // ── Reset ─────────────────────────────────────────────────────────────
   function resetWizard() {
+    executionStream?.close();
+    executionStream = null;
     step = 1;
     threshold = 95;
     matchCount = null;
@@ -864,7 +926,7 @@
 
       <!-- Step 6: Results -->
     {:else if step === 6}
-      {#if executionResult?.success}
+      {#if executionResult?.outcome === 'completed'}
         <div class="flex flex-col items-center text-center">
           <CheckCircleIcon class="text-success h-6 w-6" />
           <h2 class="text-success mt-2 text-lg font-semibold">Operation Complete</h2>
@@ -877,11 +939,40 @@
         {#if showRecycleBinSection && selectedAction === 'delete'}
           <RecycleBinPrompt {deletionRun} />
         {/if}
+      {:else if executionResult?.outcome === 'disconnected'}
+        <div class="flex flex-col items-center text-center">
+          <WarningCircleIcon class="text-warn h-6 w-6" />
+          <h2 class="text-warn mt-2 text-lg font-semibold">Connection Lost</h2>
+          <div
+            role="status"
+            class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
+          >
+            {#each executionResult.errors as message, i (i)}
+              <p>{message}</p>
+            {/each}
+          </div>
+        </div>
+      {:else if executionResult?.outcome === 'cancelled'}
+        <div class="flex flex-col items-center text-center">
+          <WarningCircleIcon class="text-warn h-6 w-6" />
+          <h2 class="text-warn mt-2 text-lg font-semibold">Operation Cancelled</h2>
+          <div
+            role="status"
+            class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
+          >
+            {#each executionResult.errors as message, i (i)}
+              <p>{message}</p>
+            {/each}
+          </div>
+        </div>
       {:else}
         <div class="flex flex-col items-center text-center">
           <XCircleIcon class="text-ember h-6 w-6" />
           <h2 class="text-ember mt-2 text-lg font-semibold">Operation Failed</h2>
-          <div class="border-ember bg-ember-light text-ember mt-4 border px-4 py-3 text-sm">
+          <div
+            role="alert"
+            class="border-ember bg-ember-light text-ember mt-4 border px-4 py-3 text-sm"
+          >
             {#each executionResult?.errors ?? ['Unknown error'] as error, i (i)}
               <p>{error}</p>
             {/each}

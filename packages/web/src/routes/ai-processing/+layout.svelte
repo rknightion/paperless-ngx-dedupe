@@ -6,6 +6,11 @@
   import AiToastContainer from '$lib/components/ai/AiToastContainer.svelte';
   import AiDocumentPickerModal from '$lib/components/ai/AiDocumentPickerModal.svelte';
   import { addToast, resetStore } from '$lib/components/ai/AiReviewStore.svelte';
+  import {
+    AI_PROCESSING_DISCONNECTED_MESSAGE,
+    cancelJobRequest,
+    resolveAiProcessingOutcome,
+  } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
   import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon';
@@ -27,6 +32,7 @@
   let jobPhaseProgress = $state<number | undefined>(undefined);
   let jobMessage = $state(initialData.activeJob?.progressMessage ?? '');
   let jobError = $state<string | null>(null);
+  let connectionWarning = $state<string | null>(null);
   let sseConnection: { close: () => void } | null = null;
   let showResumeHint = $state(false);
   let lastInvalidateTime = 0;
@@ -127,6 +133,7 @@
     sseConnection?.close();
     isProcessing = true;
     jobError = null;
+    connectionWarning = null;
     sseConnection = connectJobSSE(id, {
       onProgress: (d) => {
         jobProgress = d.progress;
@@ -139,31 +146,37 @@
           invalidateAll();
         }
       },
+      onConnectionStateChange: (state) => {
+        if (state === 'reconnecting') {
+          connectionWarning = 'Live connection interrupted; reconnecting...';
+        } else if (state === 'live') {
+          connectionWarning = null;
+        }
+      },
       onComplete: (d) => {
         isProcessing = false;
         jobId = null;
         jobPhaseProgress = undefined;
         sseConnection = null;
+        connectionWarning = null;
 
-        const sseData = d as { status?: string; errorMessage?: string };
-        if (sseData.status === 'failed') {
-          jobProgress = 0;
-          jobError = sseData.errorMessage ?? 'Processing failed';
-          jobMessage = '';
-        } else if (sseData.status === 'cancelled') {
-          jobMessage = 'Processing paused';
-          showResumeHint = true;
-        } else {
-          jobProgress = 1;
-          jobMessage = 'Processing complete';
+        const outcome = resolveAiProcessingOutcome(d);
+        if (outcome.progress !== undefined) {
+          jobProgress = outcome.progress;
         }
+        jobError = outcome.error;
+        jobMessage = outcome.message;
+        showResumeHint = outcome.showResumeHint;
 
         invalidateAll();
       },
-      onError: () => {
+      onDisconnect: () => {
         isProcessing = false;
         jobId = null;
+        jobPhaseProgress = undefined;
         sseConnection = null;
+        jobError = null;
+        connectionWarning = AI_PROCESSING_DISCONNECTED_MESSAGE;
         invalidateAll();
       },
     });
@@ -274,11 +287,11 @@
 
   async function cancelCurrentJob() {
     if (!jobId) return;
-    try {
-      await fetch(`/api/v1/jobs/${jobId}/cancel`, { method: 'POST' });
+    const result = await cancelJobRequest(jobId);
+    if (result.ok) {
       addToast('success', 'Processing cancelled');
-    } catch {
-      addToast('error', 'Failed to cancel job');
+    } else {
+      addToast('error', result.message);
     }
   }
 
@@ -394,6 +407,26 @@
       <div class="mt-3">
         <ProgressBar progress={jobProgress} phaseProgress={jobPhaseProgress} message={jobMessage} />
       </div>
+    </div>
+  {/if}
+
+  <!-- Connection Warning Banner -->
+  {#if connectionWarning}
+    <div role="status" class="border-warn bg-warn-light flex items-start gap-3 border p-3">
+      <span class="status-word text-warn mt-0.5"><span aria-hidden="true">◆</span> CONNECTION</span>
+      <div class="min-w-0 flex-1">
+        <p class="text-ink text-sm font-semibold">Connection interrupted</p>
+        <p class="text-ink-light mt-0.5 text-sm break-words">{connectionWarning}</p>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={XIcon}
+        ariaLabel="Dismiss"
+        title="Dismiss"
+        class="-mt-0.5 shrink-0"
+        onclick={() => (connectionWarning = null)}
+      />
     </div>
   {/if}
 

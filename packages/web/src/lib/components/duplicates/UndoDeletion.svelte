@@ -1,18 +1,5 @@
 <script module lang="ts">
-  import { type JobCompletion } from '$lib/sse';
-  export interface UndoDeletionRun {
-    planId: string;
-    documentsDeleted: number;
-    groupCount: number;
-  }
-  export function deletionRunFromCompletion(event: JobCompletion): UndoDeletionRun | null {
-    if (event.status !== 'completed' || !event.planId) return null;
-    return {
-      planId: event.planId,
-      documentsDeleted: (event.deletedDocuments ?? 0) - (event.alreadyMissingDocuments ?? 0),
-      groupCount: event.deletedGroups ?? 0,
-    };
-  }
+  export { deletionRunFromCompletion, type UndoDeletionRun } from '$lib/job-workflows';
 </script>
 
 <script lang="ts">
@@ -20,13 +7,19 @@
   import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
   import { Button, ConfirmDialog } from '$lib/components';
+  import {
+    resolveRestoreOutcome,
+    restoreDisconnectedOutcome,
+    type FeedbackTone,
+    type UndoDeletionRun,
+  } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
 
   let { run }: { run: UndoDeletionRun } = $props();
   const readOnly = $derived(page.data.readOnly === true);
   let confirming = $state(false);
   let busy = $state(false);
-  let feedback = $state<{ ok: boolean; message: string } | null>(null);
+  let feedback = $state<{ tone: FeedbackTone; message: string } | null>(null);
   let stream: ReturnType<typeof connectJobSSE> | undefined;
   onDestroy(() => stream?.close());
 
@@ -42,7 +35,7 @@
       );
       if (!response.ok) {
         feedback = {
-          ok: false,
+          tone: 'error',
           message:
             response.status === 409
               ? 'A document operation is already running. Try again after it finishes.'
@@ -52,38 +45,27 @@
         return;
       }
       const body = await response.json();
+      stream?.close();
       stream = connectJobSSE(body.data.jobId, {
         onComplete: async (event) => {
+          stream = undefined;
           busy = false;
-          if (event.status !== 'completed') {
-            feedback = {
-              ok: false,
-              message: 'Restore did not complete. Check Jobs before retrying.',
-            };
-            return;
+          const outcome = resolveRestoreOutcome(event);
+          feedback = { tone: outcome.tone, message: outcome.message };
+          if (outcome.ok) {
+            await invalidateAll();
           }
-          const restored = event.restored ?? 0,
-            missing = event.notRestorable ?? 0;
-          feedback = {
-            ok: true,
-            message:
-              restored === 0
-                ? `Nothing to restore. ${missing} ${missing === 1 ? 'document is' : 'documents are'} no longer in the recycle bin.`
-                : `Restored ${restored} document${restored === 1 ? '' : 's'}. ${missing} not restorable.`,
-          };
-          await invalidateAll();
         },
-        onError: () => {
+        onDisconnect: () => {
+          stream = undefined;
           busy = false;
-          feedback = {
-            ok: false,
-            message: 'Unable to follow restore progress. Check Jobs before retrying.',
-          };
+          const outcome = restoreDisconnectedOutcome();
+          feedback = { tone: outcome.tone, message: outcome.message };
         },
       });
     } catch {
       busy = false;
-      feedback = { ok: false, message: 'Unable to start restore. Try again.' };
+      feedback = { tone: 'error', message: 'Unable to start restore. Try again.' };
     }
   }
 </script>
@@ -99,8 +81,12 @@
     {busy ? 'Restoring...' : 'Undo'}
   </Button>
   {#if feedback}<p
-      role={feedback.ok ? 'status' : 'alert'}
-      class={feedback.ok ? 'text-success text-sm' : 'text-ember text-sm'}
+      role={feedback.tone === 'error' ? 'alert' : 'status'}
+      class={feedback.tone === 'success'
+        ? 'text-success text-sm'
+        : feedback.tone === 'warning'
+          ? 'text-warn text-sm'
+          : 'text-ember text-sm'}
     >
       {feedback.message}
     </p>{/if}
