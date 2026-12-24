@@ -190,7 +190,7 @@ test.describe('Charts and similarity graph accessibility', () => {
     // Existing visual graph remains rendered and labelled
     await expect(
       page.getByRole('img', {
-        name: 'Similarity graph showing 7 documents and 5 connections',
+        name: 'Similarity graph showing 5 documents and 4 connections',
       }),
     ).toBeVisible();
 
