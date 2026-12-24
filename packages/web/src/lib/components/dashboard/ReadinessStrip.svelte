@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type AutomationSettings, type Readiness } from '@paperless-dedupe/core';
+  import type { AutomationSettings, Readiness } from '@paperless-dedupe/core';
 
   interface Props {
     readiness: Readiness;

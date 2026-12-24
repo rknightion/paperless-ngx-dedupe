@@ -3,7 +3,7 @@
   import { invalidateAll } from '$app/navigation';
   import { activity } from '$lib/activity/ActivityStore.svelte';
   import { ApiRequestError, requestJson } from '$lib/api/client';
-  import { type FirstRunChecklistState, type PaperlessReadiness } from '@paperless-dedupe/core';
+  import type { FirstRunChecklistState, PaperlessReadiness } from '@paperless-dedupe/core';
   import JobMeter from '$lib/components/activity/JobMeter.svelte';
   import {
     jobDisplayName,
