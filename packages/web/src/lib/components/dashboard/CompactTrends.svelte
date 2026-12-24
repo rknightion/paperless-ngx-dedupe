@@ -29,6 +29,11 @@
     ],
     grid: { left: 50, right: 20, top: 30, bottom: 40 },
   });
+  const confidenceTableData = $derived({
+    caption: 'Confidence distribution by duplicate group count',
+    columns: ['Confidence range', 'Groups'],
+    rows: confidenceDistribution.map((bucket) => [bucket.label, bucket.count]),
+  });
 </script>
 
 <section aria-labelledby="trends-heading">
@@ -88,7 +93,12 @@
           <span class="text-warn">◆ MEDIUM 75-90</span>
           <span class="text-ember">● LOW &lt; 75</span>
         </p>
-        <EChart option={chartOption} height="220px" />
+        <EChart
+          option={chartOption}
+          height="220px"
+          ariaLabel="Confidence distribution bar chart"
+          tableData={confidenceTableData}
+        />
       </div>
     {/if}
   </div>

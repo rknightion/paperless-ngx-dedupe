@@ -187,6 +187,16 @@
     grid: { left: 40, right: 20, top: 20, bottom: 40 },
   });
 
+  const chartTableData = $derived({
+    caption: 'Confidence distribution by threshold status',
+    columns: ['Confidence range', 'Groups', 'Threshold status'],
+    rows: data.stats.confidenceDistribution.map((b) => [
+      b.label,
+      b.count,
+      b.min * 100 >= threshold ? 'Included' : 'Excluded',
+    ]),
+  });
+
   const canProceedStep1 = $derived(matchCount !== null && matchCount > 0 && !isLoadingCount);
   const canProceedStep4 = $derived(
     confirmChecks.understand &&
@@ -788,7 +798,12 @@
           }}
         />
 
-        <EChart option={chartOption} height="250px" />
+        <EChart
+          option={chartOption}
+          height="250px"
+          ariaLabel={`Confidence distribution bar chart at ${threshold}% minimum threshold`}
+          tableData={chartTableData}
+        />
 
         <div class="text-muted text-sm">
           {#if isLoadingCount}
