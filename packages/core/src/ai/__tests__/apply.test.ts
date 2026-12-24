@@ -24,6 +24,7 @@ vi.mock('../../telemetry/spans.js', () => ({
 
 vi.mock('../../telemetry/metrics.js', () => ({
   aiApplyTotal: vi.fn(() => ({ add: vi.fn() })),
+  paperlessRequestsTotal: vi.fn(() => ({ add: vi.fn() })),
 }));
 
 // Import after mocks are registered
@@ -2657,5 +2658,72 @@ describe('document created date apply, bulk default, and revert conflict detecti
         .where(eq(document.id, 'doc-dated'))
         .get(),
     ).toEqual({ createdDate: '2024-01-10' });
+  });
+
+  it('negotiates Paperless API version before patching created_date in legacy revertAiResult on API < v9', async () => {
+    const { PaperlessClient: RealPaperlessClient } = await import('../../paperless/client.js');
+    const resultId = seedDatedResult({
+      appliedStatus: 'partial',
+      appliedFieldsJson: JSON.stringify(['created']),
+      preApplyCreated: '2024-01-10',
+      appliedCreated: '2024-03-15',
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 501,
+            title: 'Invoice 501',
+            content: '',
+            tags: [],
+            correspondent: null,
+            document_type: null,
+            created: '2024-03-15T00:00:00Z',
+            modified: '2024-03-15T00:00:00Z',
+            added: '2024-01-10T00:00:00Z',
+            original_file_name: 'inv.pdf',
+            archived_file_name: null,
+            archive_serial_number: null,
+            custom_fields: [],
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Api-Version': '5',
+              'X-Version': '2.13.5',
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    try {
+      const freshClient = new RealPaperlessClient({
+        url: 'http://localhost:8000',
+        token: 'tok',
+      });
+      await revertAiResult(db, freshClient, resultId);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy.mock.calls[0][0]).toContain('/api/documents/501/?fields=');
+      const [patchUrl, patchInit] = fetchSpy.mock.calls[1];
+      expect(patchUrl).toBe('http://localhost:8000/api/documents/501/');
+      expect(patchInit?.method).toBe('PATCH');
+      expect(JSON.parse(String(patchInit?.body))).toMatchObject({
+        created_date: '2024-01-10',
+      });
+      expect(JSON.parse(String(patchInit?.body))).not.toHaveProperty('created');
+      expect(getAiResult(db, resultId)!.appliedStatus).toBe('reverted');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

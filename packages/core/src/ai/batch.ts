@@ -28,6 +28,7 @@ import {
   estimateUsageCost,
   extractFailureDetails,
   fetchExtractionReferenceData,
+  normalizeExtractionConfidence,
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from './extraction-pipeline.js';
@@ -394,6 +395,10 @@ export async function processBatch(
               customFields: referenceData.customFields,
               extractCreated: config.extractCreated,
             });
+            const normalizedConfidence = normalizeExtractionConfidence(
+              extraction.response.confidence,
+              { extractCreated: config.extractCreated },
+            );
             const estimatedCostUsd = estimateUsageCost(db, config.model, extraction.usage);
 
             writeAiResultWithHistory(db, {
@@ -407,7 +412,7 @@ export async function processBatch(
               suggestedTagsJson: JSON.stringify(normalized.tags),
               suggestedCreated: normalized.created,
               suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
-              confidenceJson: JSON.stringify(extraction.response.confidence),
+              confidenceJson: JSON.stringify(normalizedConfidence),
               currentTitle: doc.title,
               currentCorrespondent: doc.correspondent,
               currentDocumentType: doc.documentType,

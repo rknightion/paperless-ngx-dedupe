@@ -109,14 +109,16 @@ describe('OpenAI response usage', () => {
     });
   }
   it('returns cached tokens and the tier reported by the response', async () => {
-    await expect(respond()).resolves.toMatchObject({
+    const result = await respond();
+    expect(result).toMatchObject({
       response: {
         ...output,
         created: null,
-        confidence: { ...output.confidence, created: 0 },
+        confidence: output.confidence,
       },
       usage,
     });
+    expect(result.response.confidence).not.toHaveProperty('created');
   });
 
   it('sends strict schema without default keywords and parses created date when present', async () => {

@@ -11,6 +11,7 @@ import {
   estimateUsageCost,
   extractFailureDetails,
   fetchExtractionReferenceData,
+  normalizeExtractionConfidence,
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from './extraction-pipeline.js';
@@ -135,6 +136,9 @@ export async function reprocessSingleResult(
     customFields: referenceData.customFields,
     extractCreated: config.extractCreated,
   });
+  const normalizedConfidence = normalizeExtractionConfidence(extraction.response.confidence, {
+    extractCreated: config.extractCreated,
+  });
 
   // 7. Compute cost
   const estimatedCostUsd = estimateUsageCost(db, config.model, extraction.usage);
@@ -150,7 +154,7 @@ export async function reprocessSingleResult(
     suggestedTagsJson: JSON.stringify(normalized.tags),
     suggestedCreated: normalized.created,
     suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
-    confidenceJson: JSON.stringify(extraction.response.confidence),
+    confidenceJson: JSON.stringify(normalizedConfidence),
     currentTitle: doc.title,
     currentCorrespondent: doc.correspondent,
     currentDocumentType: doc.documentType,

@@ -694,6 +694,7 @@ describe('previewAiPrompt', () => {
     expect(disabled.ok).toBe(true);
     if (disabled.ok) {
       expect(disabled.suggestions.created).toBeNull();
+      expect(disabled.confidence).not.toHaveProperty('created');
     }
 
     // Saved custom prompt response that never asks for or returns created
@@ -725,7 +726,7 @@ describe('previewAiPrompt', () => {
     expect(legacyPrompt.ok).toBe(true);
     if (legacyPrompt.ok) {
       expect(legacyPrompt.suggestions.created).toBeNull();
-      expect(legacyPrompt.confidence.created).toBe(0);
+      expect(legacyPrompt.confidence).not.toHaveProperty('created');
     }
   });
 });

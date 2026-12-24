@@ -612,6 +612,16 @@ export async function revertAiResult(
         revertUpdate.customFields = preApplyCustomFields;
       }
 
+      if (
+        revertUpdate.created !== undefined &&
+        !client.apiVersion &&
+        typeof client.getDocumentMetadata === 'function'
+      ) {
+        // Negotiate Paperless API version before patching created so older v2 instances
+        // (API < v9) receive created_date instead of bare YYYY-MM-DD on created.
+        await client.getDocumentMetadata(row.paperlessId);
+      }
+
       await client.updateDocument(row.paperlessId, revertUpdate);
 
       const localUpdate: Record<string, unknown> = {

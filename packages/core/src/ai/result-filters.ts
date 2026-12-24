@@ -17,7 +17,7 @@ export interface AiConfidenceScores {
  * and the 5-field average when `$.created` is recorded.
  */
 export const aiConfidenceScoreSql = sql<number>`CASE
-  WHEN json_extract(${aiProcessingResult.confidenceJson}, '$.created') IS NOT NULL
+  WHEN json_type(${aiProcessingResult.confidenceJson}, '$.created') IN ('integer', 'real')
   THEN (
     coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.title'), 0) +
     coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent'), 0) +

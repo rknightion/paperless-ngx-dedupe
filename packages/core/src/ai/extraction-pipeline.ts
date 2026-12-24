@@ -10,6 +10,7 @@ import {
   normalizeSuggestedLabel,
   normalizeSuggestedTags,
 } from './normalize.js';
+import { type AiConfidenceScores } from './result-filters.js';
 import {
   AiExtractionError,
   type AiCustomFieldRecommendation,
@@ -157,6 +158,31 @@ export function normalizeExtractionSuggestions(
       ? normalizeCustomFieldRecommendations(response.customFields ?? [], options.customFields)
       : [],
   };
+}
+
+/**
+ * Normalize confidence scores for persistence and display.
+ * Omits `created` when date extraction is disabled or when the model response
+ * did not report a `created` confidence score, preventing 4-field average dilution.
+ */
+export function normalizeExtractionConfidence(
+  confidence: AiExtractionResponse['confidence'],
+  options: { extractCreated?: boolean } = {},
+): AiConfidenceScores {
+  const normalized: AiConfidenceScores = {
+    title: confidence.title,
+    correspondent: confidence.correspondent,
+    documentType: confidence.documentType,
+    tags: confidence.tags,
+  };
+  if (
+    options.extractCreated !== false &&
+    typeof confidence.created === 'number' &&
+    Number.isFinite(confidence.created)
+  ) {
+    normalized.created = confidence.created;
+  }
+  return normalized;
 }
 
 /**

@@ -169,7 +169,8 @@
   }
 
   function formatConfidence(score: number | undefined): string {
-    return `${Math.round((score ?? 0) * 100)}%`;
+    if (score === undefined) return '-';
+    return `${Math.round(score * 100)}%`;
   }
 
   function formatCost(costUsd: number | null): string {

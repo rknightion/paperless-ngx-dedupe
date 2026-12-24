@@ -16,6 +16,7 @@ import { type AiRequestBudget } from './extract.js';
 import {
   estimateUsageCost,
   fetchExtractionReferenceData,
+  normalizeExtractionConfidence,
   normalizeExtractionSuggestions,
   runDocumentExtraction,
 } from './extraction-pipeline.js';
@@ -120,7 +121,7 @@ export interface AiPromptPreviewSuccess {
     correspondent: number;
     documentType: number;
     tags: number;
-    created: number;
+    created?: number;
   };
   gates: GateEvaluation;
   usage: {
@@ -365,13 +366,9 @@ export async function previewAiPrompt(
       extractCreated: effectiveConfig.extractCreated,
     });
 
-    const confidence = {
-      title: extraction.response.confidence.title,
-      correspondent: extraction.response.confidence.correspondent,
-      documentType: extraction.response.confidence.documentType,
-      tags: extraction.response.confidence.tags,
-      created: extraction.response.confidence.created ?? 0,
-    };
+    const confidence = normalizeExtractionConfidence(extraction.response.confidence, {
+      extractCreated: effectiveConfig.extractCreated,
+    });
 
     const gates = evaluateGates(effectiveConfig, {
       confidence,

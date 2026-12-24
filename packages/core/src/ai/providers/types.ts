@@ -114,11 +114,13 @@ export const aiExtractionResponseSchema = z.object({
 /**
  * Response parser tolerant of saved custom prompts or non-strict OpenAI-compatible
  * endpoints that omit `created` or `confidence.created`.
+ * Keeps `confidence.created` omitted (`undefined`) when absent so 4-field confidence
+ * averages are not diluted by a synthetic 0.
  */
 export const aiExtractionResponseParseSchema = aiExtractionResponseSchema.extend({
   created: z.string().nullable().default(null),
   confidence: aiExtractionResponseSchema.shape.confidence.extend({
-    created: z.number().min(0).max(1).default(0),
+    created: z.number().min(0).max(1).optional(),
   }),
 });
 
