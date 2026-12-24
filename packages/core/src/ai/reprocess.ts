@@ -2,17 +2,18 @@ import { eq } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document, documentContent } from '../schema/sqlite/documents.js';
 import { type PaperlessClient } from '../paperless/client.js';
-import type { AppDatabase } from '../db/client.js';
-import type { AiProviderInterface } from './providers/types.js';
-import { AiExtractionError } from './providers/types.js';
-import { processDocument } from './extract.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
-import { getModelPricing, estimateResultCost } from './costs.js';
-import type { AiConfig } from './types.js';
+import { type AppDatabase } from '../db/client.js';
+import { type AiProviderInterface } from './providers/types.js';
+import { type AiConfig } from './types.js';
 import { createLogger } from '../logger.js';
-import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import { replaceAiResultWithRevision } from './history.js';
-import { resolveCustomFieldPolicy } from './custom-field-policy.js';
+import {
+  estimateUsageCost,
+  extractFailureDetails,
+  fetchExtractionReferenceData,
+  normalizeExtractionSuggestions,
+  runDocumentExtraction,
+} from './extraction-pipeline.js';
 
 const logger = createLogger('ai-reprocess');
 
@@ -88,111 +89,63 @@ export async function reprocessSingleResult(
   }
 
   // 4. Fetch reference data from Paperless per config toggles
-  const [correspondentNames, documentTypeNames, tagNames, customFields] = await Promise.all([
-    config.includeCorrespondents
-      ? client.getCorrespondents().then((list) => list.map((c) => c.name))
-      : Promise.resolve([] as string[]),
-    config.includeDocumentTypes
-      ? client.getDocumentTypes().then((list) => list.map((dt) => dt.name))
-      : Promise.resolve([] as string[]),
-    config.includeTags
-      ? client.getTags().then((list) => list.map((t) => t.name))
-      : Promise.resolve([] as string[]),
-    config.extractCustomFields
-      ? client.getCustomFields().then((liveFields) => resolveCustomFieldPolicy(db, liveFields))
-      : Promise.resolve([]),
-  ]);
+  const referenceData = await fetchExtractionReferenceData(db, client, config);
 
   // 5. Run extraction
   const startMs = performance.now();
   let extraction;
   try {
-    extraction = await processDocument({
+    extraction = await runDocumentExtraction({
       provider,
       documentTitle: doc.title,
       documentContent: content.fullText,
-      existingCorrespondents: correspondentNames,
-      existingDocumentTypes: documentTypeNames,
-      existingTags: tagNames,
-      promptTemplate: config.promptTemplate,
-      maxContentLength: config.maxContentLength,
-      includeCorrespondents: config.includeCorrespondents,
-      includeDocumentTypes: config.includeDocumentTypes,
-      includeTags: config.includeTags,
-      tagAliasesEnabled: config.tagAliasesEnabled,
-      tagAliasMap: config.tagAliasMap,
-      customFields,
-      extractCustomFields: config.extractCustomFields,
-      reasoningEffort: config.reasoningEffort,
-      maxOutputTokens: config.maxOutputTokens,
+      referenceData,
+      config,
     });
   } catch (error) {
-    const isAiError = error instanceof AiExtractionError;
-    const errorMsg = isAiError
-      ? `[${error.failureType}] ${error.message}`
-      : (error as Error).message;
-    const failureType = isAiError ? error.failureType : null;
-    const usage = isAiError ? error.usage : undefined;
-    const pricing = usage ? getModelPricing(db, config.model) : null;
+    const failure = extractFailureDetails(db, config.model, error);
 
     replaceAiResultWithRevision(db, row.documentId, {
       provider: provider.provider,
       model: config.model,
       appliedStatus: 'failed',
       appliedAt: null,
-      failureType,
-      errorMessage: errorMsg,
-      ...(usage
+      failureType: failure.failureType,
+      errorMessage: failure.errorMessage,
+      ...(failure.usage
         ? {
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            estimatedCostUsd: pricing
-              ? estimateResultCost(pricing, usage.promptTokens, usage.completionTokens, {
-                  cachedTokens: usage.cachedTokens,
-                })
-              : null,
+            promptTokens: failure.usage.promptTokens,
+            completionTokens: failure.usage.completionTokens,
+            estimatedCostUsd: failure.estimatedCostUsd,
           }
         : {}),
       createdAt: new Date().toISOString(),
     });
-    logger.error({ resultId, error: errorMsg }, 'Reprocess extraction failed');
+    logger.error({ resultId, error: failure.errorMessage }, 'Reprocess extraction failed');
     throw error;
   }
 
   const docDurationMs = Math.round(performance.now() - startMs);
 
   // 6. Normalize suggestions
-  const normalizedTitle = normalizeSuggestedLabel(extraction.response.title);
-  const normalizedCorrespondent = normalizeSuggestedLabel(extraction.response.correspondent);
-  const normalizedDocumentType = normalizeSuggestedLabel(extraction.response.documentType);
-  const normalizedTags = normalizeSuggestedTags(extraction.response.tags);
-  const suggestedCustomFields = config.extractCustomFields
-    ? normalizeCustomFieldRecommendations(extraction.response.customFields ?? [], customFields)
-    : [];
+  const normalized = normalizeExtractionSuggestions(extraction.response, {
+    extractCustomFields: config.extractCustomFields,
+    customFields: referenceData.customFields,
+  });
 
   // 7. Compute cost
-  const pricing = getModelPricing(db, config.model);
-  const estimatedCostUsd = pricing
-    ? estimateResultCost(
-        pricing,
-        extraction.usage.promptTokens,
-        extraction.usage.completionTokens,
-        {
-          cachedTokens: extraction.usage.cachedTokens,
-        },
-      )
-    : null;
+  const estimatedCostUsd = estimateUsageCost(db, config.model, extraction.usage);
 
   // 8. Update existing result row
   const now = new Date().toISOString();
   replaceAiResultWithRevision(db, row.documentId, {
     provider: provider.provider,
     model: config.model,
-    suggestedTitle: normalizedTitle,
-    suggestedCorrespondent: normalizedCorrespondent,
-    suggestedDocumentType: normalizedDocumentType,
-    suggestedTagsJson: JSON.stringify(normalizedTags),
-    suggestedCustomFieldsJson: JSON.stringify(suggestedCustomFields),
+    suggestedTitle: normalized.title,
+    suggestedCorrespondent: normalized.correspondent,
+    suggestedDocumentType: normalized.documentType,
+    suggestedTagsJson: JSON.stringify(normalized.tags),
+    suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
     confidenceJson: JSON.stringify(extraction.response.confidence),
     currentTitle: doc.title,
     currentCorrespondent: doc.correspondent,

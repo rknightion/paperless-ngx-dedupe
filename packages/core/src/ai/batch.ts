@@ -1,14 +1,13 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { type SQL, and, eq, inArray, sql } from 'drizzle-orm';
 import { document, documentContent } from '../schema/sqlite/documents.js';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { type PaperlessClient } from '../paperless/client.js';
-import type { AppDatabase } from '../db/client.js';
+import { type AppDatabase } from '../db/client.js';
 import {
   type AiProviderInterface,
   type AiFailureType,
   AiExtractionError,
 } from './providers/types.js';
-import { processDocument } from './extract.js';
 import { createLogger } from '../logger.js';
 import { withSpan } from '../telemetry/spans.js';
 import { withPyroscopeLabels } from '../telemetry/pyroscope.js';
@@ -19,17 +18,19 @@ import {
   aiBatchDuration,
   aiDocumentDuration,
 } from '../telemetry/metrics.js';
-import type { AiBatchResult } from './types.js';
-import type { AiConfig } from './types.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
-import { getModelPricing, estimateResultCost } from './costs.js';
+import { type AiBatchResult, type AiConfig } from './types.js';
 import { TpmThrottle } from './tpm-throttle.js';
-import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import { replaceAiResultWithRevision } from './history.js';
-import type { AiRequestBudget } from './extract.js';
-import type { NewAiProcessingResult } from '../schema/types.js';
+import { type AiRequestBudget } from './extract.js';
+import { type NewAiProcessingResult } from '../schema/types.js';
 import { AiBudgetPolicyError } from './budget.js';
-import { resolveCustomFieldPolicy } from './custom-field-policy.js';
+import {
+  estimateUsageCost,
+  extractFailureDetails,
+  fetchExtractionReferenceData,
+  normalizeExtractionSuggestions,
+  runDocumentExtraction,
+} from './extraction-pipeline.js';
 
 const logger = createLogger('ai-batch');
 
@@ -73,6 +74,74 @@ export interface BatchProcessOptions {
   maxDocuments?: number;
   requestBudget?: AiRequestBudget;
   onProgress?: (progress: number, message: string) => Promise<void>;
+}
+
+interface BatchDocumentRow {
+  id: string;
+  paperlessId: number;
+  title: string;
+  correspondent: string | null;
+  documentType: string | null;
+  tagsJson: string | null;
+  customFieldsJson: string | null;
+  hasContent: number;
+}
+
+function selectBatchDocuments(
+  db: AppDatabase,
+  options: Pick<
+    BatchProcessOptions,
+    'syncGenerationId' | 'documentIds' | 'reprocess' | 'maxDocuments'
+  >,
+): BatchDocumentRow[] {
+  const { syncGenerationId, documentIds, reprocess = false, maxDocuments } = options;
+
+  if (!syncGenerationId && documentIds !== undefined && documentIds.length === 0) {
+    return [];
+  }
+
+  let whereClause: SQL | undefined;
+  let limit = maxDocuments ?? -1;
+
+  if (syncGenerationId) {
+    whereClause = and(
+      eq(document.lastChangedBySyncGenerationId, syncGenerationId),
+      sql`NOT EXISTS (
+        SELECT 1
+        FROM ${aiProcessingResult} AS existing_ai_result
+        WHERE existing_ai_result.document_id = ${document.id}
+          AND existing_ai_result.sync_generation_id = ${syncGenerationId}
+      )`,
+    );
+    limit = maxDocuments ?? 25;
+  } else if (documentIds !== undefined) {
+    whereClause = sql`${document.id} IN (
+      SELECT value FROM json_each(${JSON.stringify(documentIds)})
+    )`;
+  } else if (!reprocess) {
+    whereClause = sql`NOT EXISTS (
+      SELECT 1
+      FROM ${aiProcessingResult} AS existing_ai_result
+      WHERE existing_ai_result.document_id = ${document.id}
+    )`;
+  }
+
+  const baseQuery = db
+    .select({
+      id: document.id,
+      paperlessId: document.paperlessId,
+      title: document.title,
+      correspondent: document.correspondent,
+      documentType: document.documentType,
+      tagsJson: document.tagsJson,
+      customFieldsJson: document.customFieldsJson,
+      hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
+    })
+    .from(document)
+    .leftJoin(documentContent, eq(document.id, documentContent.documentId));
+
+  const filteredQuery = whereClause ? baseQuery.where(whereClause) : baseQuery;
+  return filteredQuery.orderBy(document.id).limit(limit).all();
 }
 
 function sleep(ms: number): Promise<void> {
@@ -127,120 +196,15 @@ export async function processBatch(
         const startMs = performance.now();
 
         // Fetch reference data from Paperless-NGX only when the corresponding toggle is enabled
-        const [correspondentNames, documentTypeNames, tagNames, customFields] = await Promise.all([
-          config.includeCorrespondents
-            ? client.getCorrespondents().then((list) => list.map((c) => c.name))
-            : Promise.resolve([] as string[]),
-          config.includeDocumentTypes
-            ? client.getDocumentTypes().then((list) => list.map((dt) => dt.name))
-            : Promise.resolve([] as string[]),
-          config.includeTags
-            ? client.getTags().then((list) => list.map((t) => t.name))
-            : Promise.resolve([] as string[]),
-          config.extractCustomFields
-            ? client
-                .getCustomFields()
-                .then((liveFields) => resolveCustomFieldPolicy(db, liveFields))
-            : Promise.resolve([]),
-        ]);
+        const referenceData = await fetchExtractionReferenceData(db, client, config);
 
-        // Build document query
-        let docs;
-        if (syncGenerationId) {
-          docs = db
-            .select({
-              id: document.id,
-              paperlessId: document.paperlessId,
-              title: document.title,
-              correspondent: document.correspondent,
-              documentType: document.documentType,
-              tagsJson: document.tagsJson,
-              customFieldsJson: document.customFieldsJson,
-              hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
-            })
-            .from(document)
-            .leftJoin(documentContent, eq(document.id, documentContent.documentId))
-            .where(
-              and(
-                eq(document.lastChangedBySyncGenerationId, syncGenerationId),
-                sql`NOT EXISTS (
-                  SELECT 1
-                  FROM ${aiProcessingResult} AS existing_ai_result
-                  WHERE existing_ai_result.document_id = ${document.id}
-                    AND existing_ai_result.sync_generation_id = ${syncGenerationId}
-                )`,
-              ),
-            )
-            .orderBy(document.id)
-            .limit(maxDocuments ?? 25)
-            .all();
-        } else if (documentIds !== undefined) {
-          docs =
-            documentIds.length === 0
-              ? []
-              : db
-                  .select({
-                    id: document.id,
-                    paperlessId: document.paperlessId,
-                    title: document.title,
-                    correspondent: document.correspondent,
-                    documentType: document.documentType,
-                    tagsJson: document.tagsJson,
-                    customFieldsJson: document.customFieldsJson,
-                    hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
-                  })
-                  .from(document)
-                  .leftJoin(documentContent, eq(document.id, documentContent.documentId))
-                  .where(
-                    sql`${document.id} IN (
-                SELECT value FROM json_each(${JSON.stringify(documentIds)})
-              )`,
-                  )
-                  .orderBy(document.id)
-                  .limit(maxDocuments ?? -1)
-                  .all();
-        } else if (reprocess) {
-          docs = db
-            .select({
-              id: document.id,
-              paperlessId: document.paperlessId,
-              title: document.title,
-              correspondent: document.correspondent,
-              documentType: document.documentType,
-              tagsJson: document.tagsJson,
-              customFieldsJson: document.customFieldsJson,
-              hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
-            })
-            .from(document)
-            .leftJoin(documentContent, eq(document.id, documentContent.documentId))
-            .orderBy(document.id)
-            .limit(maxDocuments ?? -1)
-            .all();
-        } else {
-          docs = db
-            .select({
-              id: document.id,
-              paperlessId: document.paperlessId,
-              title: document.title,
-              correspondent: document.correspondent,
-              documentType: document.documentType,
-              tagsJson: document.tagsJson,
-              customFieldsJson: document.customFieldsJson,
-              hasContent: sql<number>`COALESCE(length(${documentContent.fullText}), 0) > 0`,
-            })
-            .from(document)
-            .leftJoin(documentContent, eq(document.id, documentContent.documentId))
-            .where(
-              sql`NOT EXISTS (
-                SELECT 1
-                FROM ${aiProcessingResult} AS existing_ai_result
-                WHERE existing_ai_result.document_id = ${document.id}
-              )`,
-            )
-            .orderBy(document.id)
-            .limit(maxDocuments ?? -1)
-            .all();
-        }
+        // Select batch documents via shared projection and branch-specific filter/limit
+        let docs = selectBatchDocuments(db, {
+          syncGenerationId,
+          documentIds,
+          reprocess,
+          maxDocuments,
+        });
 
         const totalDocs = docs.length;
         span.setAttribute('app.ai.total_documents', totalDocs);
@@ -406,24 +370,12 @@ export async function processBatch(
             return;
           }
           try {
-            const extraction = await processDocument({
+            const extraction = await runDocumentExtraction({
               provider,
               documentTitle: doc.title,
               documentContent: row.fullText,
-              existingCorrespondents: correspondentNames,
-              existingDocumentTypes: documentTypeNames,
-              existingTags: tagNames,
-              promptTemplate: config.promptTemplate,
-              maxContentLength: config.maxContentLength,
-              includeCorrespondents: config.includeCorrespondents,
-              includeDocumentTypes: config.includeDocumentTypes,
-              includeTags: config.includeTags,
-              tagAliasesEnabled: config.tagAliasesEnabled,
-              tagAliasMap: config.tagAliasMap,
-              customFields,
-              extractCustomFields: config.extractCustomFields,
-              reasoningEffort: config.reasoningEffort,
-              maxOutputTokens: config.maxOutputTokens,
+              referenceData,
+              config,
               budgetRequestKey: `${doc.id}:${++requestSequence}`,
               requestBudget,
             });
@@ -431,45 +383,23 @@ export async function processBatch(
             const now = new Date().toISOString();
             const docDurationMs = Math.round(performance.now() - docStartMs);
 
-            // Normalize suggestions before storing
-            const normalizedTitle = normalizeSuggestedLabel(extraction.response.title);
-            const normalizedCorrespondent = normalizeSuggestedLabel(
-              extraction.response.correspondent,
-            );
-            const normalizedDocumentType = normalizeSuggestedLabel(
-              extraction.response.documentType,
-            );
-            const normalizedTags = normalizeSuggestedTags(extraction.response.tags);
-            const suggestedCustomFields = config.extractCustomFields
-              ? normalizeCustomFieldRecommendations(
-                  extraction.response.customFields ?? [],
-                  customFields,
-                )
-              : [];
-
-            // Compute cost estimate
-            const pricing = getModelPricing(db, config.model);
-            const estimatedCostUsd = pricing
-              ? estimateResultCost(
-                  pricing,
-                  extraction.usage.promptTokens,
-                  extraction.usage.completionTokens,
-                  {
-                    cachedTokens: extraction.usage.cachedTokens,
-                  },
-                )
-              : null;
+            // Normalize suggestions and compute cost via shared pipeline
+            const normalized = normalizeExtractionSuggestions(extraction.response, {
+              extractCustomFields: config.extractCustomFields,
+              customFields: referenceData.customFields,
+            });
+            const estimatedCostUsd = estimateUsageCost(db, config.model, extraction.usage);
 
             writeAiResultWithHistory(db, {
               documentId: doc.id,
               paperlessId: doc.paperlessId,
               provider: provider.provider,
               model: config.model,
-              suggestedTitle: normalizedTitle,
-              suggestedCorrespondent: normalizedCorrespondent,
-              suggestedDocumentType: normalizedDocumentType,
-              suggestedTagsJson: JSON.stringify(normalizedTags),
-              suggestedCustomFieldsJson: JSON.stringify(suggestedCustomFields),
+              suggestedTitle: normalized.title,
+              suggestedCorrespondent: normalized.correspondent,
+              suggestedDocumentType: normalized.documentType,
+              suggestedTagsJson: JSON.stringify(normalized.tags),
+              suggestedCustomFieldsJson: JSON.stringify(normalized.customFields),
               confidenceJson: JSON.stringify(extraction.response.confidence),
               currentTitle: doc.title,
               currentCorrespondent: doc.correspondent,
@@ -544,9 +474,6 @@ export async function processBatch(
               throw error;
             }
             const isAiError = error instanceof AiExtractionError;
-            const errorMsg = isAiError
-              ? `[${error.failureType}] ${error.message}`
-              : (error as Error).message;
 
             // Transient request errors: queue for retry instead of recording as failure
             const isRateLimit = isAiError && error.failureType === 'rate_limit';
@@ -575,25 +502,18 @@ export async function processBatch(
               return;
             }
 
+            const failure = extractFailureDetails(db, config.model, error);
+
             logger.error(
               {
                 documentId: doc.id,
-                error: errorMsg,
+                error: failure.errorMessage,
                 ...(isAiError && error.requestId ? { requestId: error.requestId } : {}),
               },
               'Failed to process document',
             );
 
             const now = new Date().toISOString();
-            const failureType = isAiError ? error.failureType : null;
-            const usage = isAiError ? error.usage : undefined;
-            const pricing = usage ? getModelPricing(db, config.model) : null;
-            const estimatedCostUsd =
-              usage && pricing
-                ? estimateResultCost(pricing, usage.promptTokens, usage.completionTokens, {
-                    cachedTokens: usage.cachedTokens,
-                  })
-                : null;
             // Store error result
             writeAiResultWithHistory(db, {
               documentId: doc.id,
@@ -615,39 +535,39 @@ export async function processBatch(
               appliedAt: null,
               appliedFieldsJson: null,
               evidence: null,
-              failureType,
+              failureType: failure.failureType,
               rawResponseJson: null,
-              promptTokens: usage?.promptTokens ?? null,
-              completionTokens: usage?.completionTokens ?? null,
-              errorMessage: errorMsg,
+              promptTokens: failure.usage?.promptTokens ?? null,
+              completionTokens: failure.usage?.completionTokens ?? null,
+              errorMessage: failure.errorMessage,
               processingTimeMs: null,
-              estimatedCostUsd,
+              estimatedCostUsd: failure.estimatedCostUsd,
               syncGenerationId,
               createdAt: now,
             });
 
             result.failed++;
-            result.totalPromptTokens += usage?.promptTokens ?? 0;
-            result.totalCompletionTokens += usage?.completionTokens ?? 0;
+            result.totalPromptTokens += failure.usage?.promptTokens ?? 0;
+            result.totalCompletionTokens += failure.usage?.completionTokens ?? 0;
             aiDocumentsTotal().add(1, { outcome: 'failed', 'gen_ai.system': provider.provider });
 
             // Circuit breaker: track consecutive same errors (skip rate limits)
-            if (errorMsg === lastErrorMsg) {
+            if (failure.errorMessage === lastErrorMsg) {
               consecutiveSameError++;
             } else {
               consecutiveSameError = 1;
-              lastErrorMsg = errorMsg;
+              lastErrorMsg = failure.errorMessage;
             }
 
             if (consecutiveSameError >= CIRCUIT_BREAKER_THRESHOLD) {
               circuitBroken = true;
               circuitBreakerError = new Error(
-                `Processing stopped: ${CIRCUIT_BREAKER_THRESHOLD} consecutive documents failed with the same error: ${errorMsg}`,
+                `Processing stopped: ${CIRCUIT_BREAKER_THRESHOLD} consecutive documents failed with the same error: ${failure.errorMessage}`,
                 { cause: error },
               );
 
               logger.error(
-                { consecutiveFailures: CIRCUIT_BREAKER_THRESHOLD, error: errorMsg },
+                { consecutiveFailures: CIRCUIT_BREAKER_THRESHOLD, error: failure.errorMessage },
                 'Circuit breaker triggered — stopping batch',
               );
             }
