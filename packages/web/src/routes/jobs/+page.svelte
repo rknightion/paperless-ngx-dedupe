@@ -3,7 +3,7 @@
   import { goto, invalidateAll } from '$app/navigation';
   import { Button, ConfirmDialog, Select, StatusBadge } from '$lib/components';
   import { runJobControlRequest, type JobControlAction } from '$lib/job-workflows';
-  import { type JobHistoryItem } from '@paperless-dedupe/core';
+  import type { JobHistoryItem } from '@paperless-dedupe/core';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
   import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
   import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
