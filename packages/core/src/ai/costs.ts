@@ -5,11 +5,9 @@ import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { createLogger } from '../logger.js';
 import { OPENAI_MODELS } from './types.js';
 import { getAiConfig } from './config.js';
-import { supportsFlexProcessing, usesOpenAiApi } from './providers/openai-capabilities.js';
+import { usesOpenAiApi } from './providers/openai-capabilities.js';
 
 const logger = createLogger('ai-costs');
-
-export const FLEX_COST_FACTOR = 0.5;
 
 const LITELLM_PRICING_URL =
   'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
@@ -298,14 +296,13 @@ export function estimateResultCost(
   pricing: ModelPricing,
   promptTokens: number,
   completionTokens: number,
-  options?: { cachedTokens?: number; flex?: boolean },
+  options?: { cachedTokens?: number },
 ): number {
   const cached = Math.min(options?.cachedTokens ?? 0, promptTokens);
   const inputCost =
     (promptTokens - cached) * pricing.inputPerToken +
     cached * (pricing.cacheReadPerToken ?? pricing.inputPerToken);
-  const total = inputCost + completionTokens * pricing.outputPerToken;
-  return total * (options?.flex ? FLEX_COST_FACTOR : 1);
+  return inputCost + completionTokens * pricing.outputPerToken;
 }
 
 /**
@@ -316,7 +313,6 @@ export function estimateBatchCost(
   db: AppDatabase,
   model: string,
   documentCount: number,
-  flexProcessing = true,
 ): AiCostEstimate | null {
   const pricing = getModelPricing(db, model);
   if (!pricing) return null;
@@ -342,10 +338,8 @@ export function estimateBatchCost(
   const avgPrompt = avgRow && avgRow.avgPrompt > 0 ? avgRow.avgPrompt : 2000;
   const avgCompletion = avgRow && avgRow.avgCompletion > 0 ? avgRow.avgCompletion : 200;
 
-  // Flex processing uses Batch API rates (~50% of standard pricing)
-  const flexDiscount = flexProcessing && supportsFlexProcessing(model) ? FLEX_COST_FACTOR : 1;
-  const inputCost = avgPrompt * documentCount * pricing.inputPerToken * flexDiscount;
-  const outputCost = avgCompletion * documentCount * pricing.outputPerToken * flexDiscount;
+  const inputCost = avgPrompt * documentCount * pricing.inputPerToken;
+  const outputCost = avgCompletion * documentCount * pricing.outputPerToken;
 
   return {
     estimatedCostUsd: inputCost + outputCost,

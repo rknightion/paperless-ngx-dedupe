@@ -138,7 +138,6 @@ const entries: InternalRegistryEntry[] = [
   databaseEntry('ai.extractDocumentType', 'boolean', DEFAULT_AI_CONFIG.extractDocumentType, 'ai'),
   databaseEntry('ai.extractTags', 'boolean', DEFAULT_AI_CONFIG.extractTags, 'ai'),
   databaseEntry('ai.extractTitle', 'boolean', DEFAULT_AI_CONFIG.extractTitle, 'ai'),
-  databaseEntry('ai.flexProcessing', 'boolean', DEFAULT_AI_CONFIG.flexProcessing, 'ai'),
   databaseEntry(
     'ai.includeCorrespondents',
     'boolean',

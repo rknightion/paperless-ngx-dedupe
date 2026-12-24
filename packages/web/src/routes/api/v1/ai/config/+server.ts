@@ -32,6 +32,8 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
     return apiError(ErrorCode.VALIDATION_FAILED, 'Configuration must be an object');
   }
   const bodyObject: Record<string, unknown> = { ...body };
+  // Accept and ignore the retired flexProcessing key from older clients.
+  delete bodyObject.flexProcessing;
   const result = aiConfigSchema.partial().safeParse(bodyObject);
 
   if (!result.success) {

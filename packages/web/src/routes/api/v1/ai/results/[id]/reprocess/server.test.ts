@@ -20,7 +20,6 @@ vi.mock('@paperless-dedupe/core', () => ({
   getAiConfig: vi.fn(() => ({
     model: 'gpt-5.4-mini',
     maxRetries: 1,
-    flexProcessing: true,
   })),
   markAiResultFailed: mocks.markAiResultFailed,
   PaperlessClient: class {},

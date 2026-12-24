@@ -31,6 +31,29 @@ describe('getAiConfig', () => {
     expect(config.maxRetries).toBe(10);
     expect(config.maxOutputTokens).toBe(1000);
     expect(config.extractCustomFields).toBe(false);
+    expect(config).not.toHaveProperty('flexProcessing');
+  });
+
+  it('starts and loads AI settings when a stored ai.flexProcessing value exists', async () => {
+    const now = new Date().toISOString();
+    for (const storedValue of ['true', 'false']) {
+      db.$client
+        .prepare(
+          'INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        )
+        .run('ai.flexProcessing', storedValue, now);
+      db.$client
+        .prepare(
+          'INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        )
+        .run('ai.model', 'gpt-6.2-sol', now);
+
+      await migrateDatabase(db.$client);
+
+      const config = getAiConfig(db);
+      expect(config.model).toBe('gpt-6.2-sol');
+      expect(config).not.toHaveProperty('flexProcessing');
+    }
   });
 });
 
@@ -159,6 +182,19 @@ describe('setAiConfig', () => {
     const config = getAiConfig(db);
     expect(config.protectedTagsEnabled).toBe(false);
     expect(config.protectedTagNames).toEqual(['email']);
+  });
+
+  it('accepts and ignores retired flexProcessing updates without persisting them', () => {
+    const updated = setAiConfig(db, {
+      model: 'gpt-6.2-sol',
+      flexProcessing: true,
+    } as unknown as Parameters<typeof setAiConfig>[1]);
+
+    expect(updated.model).toBe('gpt-6.2-sol');
+    expect(updated).not.toHaveProperty('flexProcessing');
+    expect(
+      db.$client.prepare("SELECT value FROM app_config WHERE key = 'ai.flexProcessing'").get(),
+    ).toBeUndefined();
   });
 
   it('removes retired auto-apply settings during migration and ignores them in config reads', async () => {

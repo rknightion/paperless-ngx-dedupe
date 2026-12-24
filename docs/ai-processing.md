@@ -20,7 +20,7 @@ AI processing is disabled by default. Configure its environment before starting 
 | `AI_OPENAI_BASE_URL` | No | - | Absolute http or https base URL for an OpenAI-compatible server or Cloudflare AI Gateway |
 | `AI_OPENAI_GATEWAY_TOKEN` | No | - | Cloudflare AI Gateway token; requires an https gateway base URL |
 | `AI_OPENAI_API_STYLE` | No | `responses` | Request API: `responses` or `chat` |
-| `AI_OPENAI_TIMEOUT_MS` | No | `900000` with Flex, otherwise `60000` | Per-attempt request timeout in milliseconds; raise it for a slow or cold local model |
+| `AI_OPENAI_TIMEOUT_MS` | No | `900000` | Per-attempt request timeout in milliseconds |
 
 The API key is required when `AI_ENABLED=true` unless `AI_OPENAI_BASE_URL` is set.
 
@@ -31,7 +31,7 @@ Set `AI_OPENAI_BASE_URL` to the gateway's OpenAI route and `AI_OPENAI_GATEWAY_TO
 for a gateway on a custom domain. Leave `AI_OPENAI_API_KEY` unset to use the provider key stored in
 the gateway, or set it to forward your own.
 
-A gateway route behaves like OpenAI's API, including Flex and model pricing. Requests ask the gateway
+A gateway route behaves like OpenAI's API, including model pricing. Requests ask the gateway
 not to log or cache their payloads, because they contain document text, and redirects are refused so
 the token cannot reach another host.
 
@@ -52,9 +52,8 @@ is sent explicitly instead of omitted, so servers such as Ollama turn thinking o
 reported prompt, completion and cached token usage is retained even for rejected output. Model names are entered manually, and extraction quality depends on the model.
 Failures remain isolated to each document. Scheduled processing uses cached prices or the custom prices described below.
 
-A custom base URL other than a Cloudflare AI Gateway route disables Flex Processing and uses the
-standard 60-second per-attempt timeout. Interactive requests keep their existing retry cap. Leaving both variables unset keeps
-the default OpenAI endpoint, authentication requirement and request behavior.
+Interactive requests keep their existing retry cap and 60-second timeout. Leaving both variables unset keeps
+the default OpenAI endpoint, authentication requirement and request behaviour.
 
 ## Configuration
 
@@ -81,7 +80,6 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `extractDocumentType` | `true` | boolean | Include document-type recommendations in results |
 | `extractTags` | `true` | boolean | Include tag recommendations in results |
 | `extractCustomFields` | `false` | boolean | Recommend values for existing Paperless custom fields |
-| `flexProcessing` | `true` | boolean | Use OpenAI Flex Processing for ~50% lower costs on models that offer it |
 | `reasoningEffort` | `low` | `none`, `low`, `medium`, `high` | Reasoning effort level |
 | `maxRetries` | `10` | 0--20 | Batch runs cap SDK retries at 2 and also re-queue rate-limited and unavailable-provider requests for up to 3 passes. Single-result reprocess caps the configured retry count at 2. |
 | `confidenceThresholdGlobal` | `0` | 0--1 | Minimum confidence for all fields (floor) |
@@ -147,7 +145,7 @@ Processing runs as a background job with real-time progress via SSE:
 
 Documents without text content are skipped automatically. When re-processing, existing results are overwritten.
 
-Single-result reprocess uses the standard tier with a 60-second client timeout and at most two retries, trading the Flex discount for lower interactive latency.
+Single-result reprocess uses a 60-second client timeout and at most two retries for lower interactive latency.
 
 ## Reviewing Results
 
@@ -314,7 +312,7 @@ Key details:
 - Structured output via `zodTextFormat`
 - Handles refusal detection and incomplete response detection
 - Reports cached token counts when available
-- When `flexProcessing` is enabled and calls reach OpenAI directly or through a Cloudflare AI Gateway route, models that offer Flex use that tier for ~50% lower costs (with relaxed latency SLA). OpenAI is retiring Flex, and GPT-6.2 and GPT-6.3 models run on the standard tier
+- Requests to OpenAI directly or through a Cloudflare AI Gateway route send `service_tier: 'default'`
 - For requests to OpenAI directly or through a Cloudflare AI Gateway OpenAI route, a reasoning effort of `none` becomes `low` on models that reject it, such as GPT-6.2 Sol, GPT-6.2 Astra and GPT-6.3 Astra
 
 ## Prompt Customization

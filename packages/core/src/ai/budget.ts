@@ -81,7 +81,6 @@ export function resolveOpenAiTokenizerModel(model: string): 'gpt-5' {
 export async function countAiPromptTokens(
   request: AiExtractionRequest,
   model: string,
-  flexProcessing: boolean,
   options: Pick<OpenAiProviderOptions, 'apiStyle' | 'baseURL' | 'gatewayToken'> = {},
 ): Promise<number> {
   let tokenizerModel: 'gpt-5';
@@ -94,7 +93,7 @@ export async function countAiPromptTokens(
     ) {
       throw error;
     }
-    const params = await buildOpenAiRequestParams(request, model, flexProcessing, options);
+    const params = await buildOpenAiRequestParams(request, model, options);
     // Custom servers do not expose a tokenizer contract. Reserve one token per UTF-8 byte
     // plus framing; reconciliation retains at least the reported charge if usage exceeds it.
     return (
@@ -103,7 +102,7 @@ export async function countAiPromptTokens(
   }
   const { encodingForModel } = await import('js-tiktoken');
   const encoding = encodingForModel(tokenizerModel);
-  const params = await buildOpenAiRequestParams(request, model, flexProcessing, options);
+  const params = await buildOpenAiRequestParams(request, model, options);
   return encoding.encode(JSON.stringify(params)).length + OPENAI_RESPONSES_FRAMING_ALLOWANCE_TOKENS;
 }
 

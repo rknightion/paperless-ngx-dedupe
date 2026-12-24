@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   aiConfig: {
     maxRetries: 10,
     model: 'gpt-5.4-mini',
-    flexProcessing: true,
     customInputPricePerMTok: 0,
     customOutputPricePerMTok: 0,
   },
@@ -179,7 +178,6 @@ describe('AI processing worker', () => {
 
     expect(mocks.createAiProvider).toHaveBeenCalledWith('test-key', 'gpt-5.4-mini', {
       maxRetries: 0,
-      flexProcessing: true,
       baseURL: undefined,
       apiStyle: 'responses',
     });
@@ -262,7 +260,6 @@ it('runs manual AI with a keyless custom endpoint', async () => {
     ).resolves.toEqual(result);
     expect(mocks.createAiProvider).toHaveBeenCalledWith(undefined, 'gpt-5.4-mini', {
       maxRetries: 2,
-      flexProcessing: true,
       baseURL: 'http://localhost:11434/v1',
       apiStyle: 'chat',
     });
