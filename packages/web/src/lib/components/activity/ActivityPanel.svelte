@@ -55,7 +55,7 @@
       <h2 class="text-ink text-lg font-semibold">Activity</h2>
       <span class="text-muted font-mono text-xs">{jobs.length} active or recent</span>
     </div>
-    <ul class="divide-border divide-y">
+    <ul class="divide-border max-h-[min(24rem,calc(100dvh-6rem))] divide-y overflow-y-auto">
       {#each jobs as job (job.id)}
         {@const word = jobStatusWord(job)}
         {@const percent = jobProgressPercent(job.progress)}

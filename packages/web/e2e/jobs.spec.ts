@@ -327,6 +327,9 @@ test.describe('Job history', () => {
 
     await page.goto('/jobs?pageSize=10');
 
+    // The floating Activity overlay stays hidden on /jobs so it cannot occlude row controls.
+    await expect(page.getByRole('region', { name: 'Activity' })).toHaveCount(0);
+
     // Pending: Cancel only
     const pendingRow = page.locator(`[data-job-key="${keys.pending}"]`);
     await expect(pendingRow.getByRole('button', { name: /Cancel/ })).toBeVisible();
