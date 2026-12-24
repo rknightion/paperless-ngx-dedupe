@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { computeSimilarityScore } from '../scoring.js';
+import { extractDiscriminativeTokens } from '../discriminative.js';
 import type { DocumentScoringData, SimilarityWeights } from '../types.js';
 
 const defaultWeights: SimilarityWeights = {
@@ -185,4 +186,72 @@ it('preserves similarity scores when the sampled token strings are precomputed',
       options,
     ),
   ).toEqual(computeSimilarityScore(left, right, 0.8, weights, options));
+});
+
+it('preserves scores with precomputed discriminativeTokens across accepted, rejected, and mixed inputs without running regexes', () => {
+  const options = { fuzzySampleSize: 5000 };
+  const weights: SimilarityWeights = {
+    jaccard: 60,
+    fuzzy: 40,
+    discriminativePenaltyStrength: 70,
+  };
+  const sorted = (text: string) =>
+    text.slice(0, options.fuzzySampleSize).split(/\s+/).filter(Boolean).sort().join(' ');
+
+  const pairs: {
+    leftText: string;
+    rightText: string;
+    jaccard: number;
+    expectAccepted: boolean;
+  }[] = [
+    {
+      leftText: 'invoice inv-2024-001 date 01/15/2024 total $1,200.00 account 123456',
+      rightText: 'invoice inv-2024-001 date 01/15/2024 total $1,200.00 account 123456',
+      jaccard: 0.95,
+      expectAccepted: true,
+    },
+    {
+      leftText: 'monthly bank statement date 01/15/2024 balance $1,000.00 account 111111',
+      rightText: 'monthly bank statement date 02/15/2024 balance $2,500.00 account 222222',
+      jaccard: 0.88,
+      expectAccepted: false,
+    },
+  ];
+
+  for (const pair of pairs) {
+    const rawLeft = makeDoc({ id: 'left', normalizedText: pair.leftText });
+    const rawRight = makeDoc({ id: 'right', normalizedText: pair.rightText });
+    const cachedLeft: DocumentScoringData = {
+      ...rawLeft,
+      sortedTokens: sorted(rawLeft.normalizedText),
+      discriminativeTokens: extractDiscriminativeTokens(rawLeft.normalizedText),
+    };
+    const cachedRight: DocumentScoringData = {
+      ...rawRight,
+      sortedTokens: sorted(rawRight.normalizedText),
+      discriminativeTokens: extractDiscriminativeTokens(rawRight.normalizedText),
+    };
+
+    const baseline = computeSimilarityScore(rawLeft, rawRight, pair.jaccard, weights, options);
+    const leftOnly = computeSimilarityScore(cachedLeft, rawRight, pair.jaccard, weights, options);
+    const rightOnly = computeSimilarityScore(rawLeft, cachedRight, pair.jaccard, weights, options);
+
+    const execSpy = vi.spyOn(RegExp.prototype, 'exec');
+    let bothCached;
+    try {
+      bothCached = computeSimilarityScore(cachedLeft, cachedRight, pair.jaccard, weights, options);
+      expect(execSpy).not.toHaveBeenCalled();
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    for (const variant of [bothCached, leftOnly, rightOnly]) {
+      expect(Object.is(variant.overall, baseline.overall)).toBe(true);
+      expect(Object.is(variant.jaccard, baseline.jaccard)).toBe(true);
+      expect(Object.is(variant.fuzzy, baseline.fuzzy)).toBe(true);
+      expect(Object.is(variant.discriminative, baseline.discriminative)).toBe(true);
+    }
+
+    expect(bothCached.overall >= 0.75).toBe(pair.expectAccepted);
+  }
 });

@@ -279,6 +279,18 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   };
 }
 
+export function emptyDiscriminativeTokens(): DiscriminativeTokens {
+  return {
+    dates: new Set(),
+    times: new Set(),
+    amounts: new Set(),
+    identifiers: new Set(),
+    references: new Set(),
+    routes: new Set(),
+    total: 0,
+  };
+}
+
 // ── Jaccard on sets ─────────────────────────────────────────────────────
 
 function setJaccard(a: Set<string>, b: Set<string>): number {
@@ -297,7 +309,7 @@ function setJaccard(a: Set<string>, b: Set<string>): number {
 // ── Public scoring function ─────────────────────────────────────────────
 
 /**
- * Compute discriminative similarity between two documents.
+ * Compute discriminative similarity from pre-extracted token sets.
  *
  * Returns:
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
@@ -306,10 +318,10 @@ function setJaccard(a: Set<string>, b: Set<string>): number {
  * - Weighted Jaccard of token-set categories otherwise.
  *   Dates 3x, times 2x, amounts 2x, identifiers 2x, references 1x, routes 3x.
  */
-export function computeDiscriminativeScore(text1: string, text2: string): number {
-  const tokens1 = extractDiscriminativeTokens(text1);
-  const tokens2 = extractDiscriminativeTokens(text2);
-
+export function computeDiscriminativeScoreFromTokens(
+  tokens1: DiscriminativeTokens,
+  tokens2: DiscriminativeTokens,
+): number {
   // Neither document has discriminative tokens — neutral score
   if (tokens1.total === 0 && tokens2.total === 0) return 1.0;
 
@@ -346,4 +358,21 @@ export function computeDiscriminativeScore(text1: string, text2: string): number
   }
 
   return totalWeight > 0 ? weightedSum / totalWeight : 1.0;
+}
+
+/**
+ * Compute discriminative similarity between two documents.
+ *
+ * Returns:
+ * - 1.0 when both documents have no discriminative tokens (neutral — does not
+ *   penalize documents without structured data).
+ * - 0.5 when only one document has tokens (ambiguous).
+ * - Weighted Jaccard of token-set categories otherwise.
+ *   Dates 3x, times 2x, amounts 2x, identifiers 2x, references 1x, routes 3x.
+ */
+export function computeDiscriminativeScore(text1: string, text2: string): number {
+  return computeDiscriminativeScoreFromTokens(
+    extractDiscriminativeTokens(text1),
+    extractDiscriminativeTokens(text2),
+  );
 }

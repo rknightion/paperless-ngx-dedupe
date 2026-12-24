@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type DiscriminativeTokens } from './discriminative.js';
 import type { ProgressCallback } from '../jobs/worker-entry.js';
 
 export const ALGORITHM_VERSION = '1.2.0';
@@ -31,6 +32,8 @@ export interface DocumentScoringData {
   normalizedText: string;
   /** Sorted tokens of the text sampled at the scoring options' fuzzySampleSize. */
   sortedTokens?: string;
+  /** Pre-extracted discriminative tokens of the sampled text for per-run reuse. */
+  discriminativeTokens?: DiscriminativeTokens;
 }
 
 export interface DedupConfig {

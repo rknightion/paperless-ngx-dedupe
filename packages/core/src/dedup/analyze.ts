@@ -15,6 +15,7 @@ import { textToShingles } from './shingles.js';
 import { MinHash } from './minhash.js';
 import { LSHIndex } from './lsh.js';
 import { computeSimilarityScore } from './scoring.js';
+import { emptyDiscriminativeTokens, extractDiscriminativeTokens } from './discriminative.js';
 import { sampleText } from './fuzzy.js';
 import { UnionFind } from './union-find.js';
 import { getDedupConfig } from './config.js';
@@ -412,6 +413,7 @@ export async function runAnalysis(
           title: row.title,
           normalizedText: '',
           sortedTokens: '',
+          discriminativeTokens: emptyDiscriminativeTokens(),
         });
       }
     }
@@ -434,6 +436,7 @@ export async function runAnalysis(
           if (data && row.normalizedText) {
             data.normalizedText = sampleText(row.normalizedText, config.fuzzySampleSize);
             data.sortedTokens = data.normalizedText.split(/\s+/).filter(Boolean).sort().join(' ');
+            data.discriminativeTokens = extractDiscriminativeTokens(data.normalizedText);
           }
         }
       }
