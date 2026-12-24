@@ -581,4 +581,81 @@ describe('reviewed duplicate deletion plans', () => {
         .get()?.status,
     ).toBe('pending');
   });
+
+  it('returns readable document metadata in the preview response only without storing it in the plan', () => {
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Primary',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      })
+      .where(eq(document.id, 'doc-primary'))
+      .run();
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Duplicate One',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      })
+      .where(eq(document.id, 'doc-delete-1'))
+      .run();
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Duplicate Two',
+        correspondent: null,
+        createdDate: null,
+      })
+      .where(eq(document.id, 'doc-delete-2'))
+      .run();
+
+    const now = new Date('2026-07-24T11:00:00.000Z');
+    const preview = createDuplicateDeletionPlan(db, ['group-1'], { now });
+
+    expect(preview.groups[0]).toMatchObject({
+      groupId: 'group-1',
+      primaryDocumentId: 'doc-primary',
+      primaryPaperlessId: 101,
+      primaryDocument: {
+        documentId: 'doc-primary',
+        paperlessId: 101,
+        title: 'Synthetic Invoice Primary',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      },
+      nonPrimaryDocuments: [
+        {
+          documentId: 'doc-delete-1',
+          paperlessId: 202,
+          title: 'Synthetic Invoice Duplicate One',
+          correspondent: 'Synthetic Supplier',
+          createdDate: '2026-01-15T00:00:00Z',
+        },
+        {
+          documentId: 'doc-delete-2',
+          paperlessId: 303,
+          title: 'Synthetic Invoice Duplicate Two',
+          correspondent: null,
+          createdDate: null,
+        },
+      ],
+    });
+
+    const persisted = getReviewedMutationPlan(db, preview.token, 'duplicate_delete', now);
+    const stored = JSON.parse(persisted.payloadJson) as {
+      groups: Array<
+        Record<string, unknown> & { nonPrimaryDocuments: Array<Record<string, unknown>> }
+      >;
+    };
+    expect(stored.groups[0]).not.toHaveProperty('primaryDocument');
+    expect(stored.groups[0]).not.toHaveProperty('title');
+    expect(stored.groups[0]).not.toHaveProperty('correspondent');
+    expect(stored.groups[0]).not.toHaveProperty('createdDate');
+    expect(stored.groups[0].nonPrimaryDocuments).toEqual([
+      { documentId: 'doc-delete-1', paperlessId: 202 },
+      { documentId: 'doc-delete-2', paperlessId: 303 },
+    ]);
+    expect(persisted.payloadJson).not.toContain('Synthetic Invoice Primary');
+    expect(persisted.payloadJson).not.toContain('Synthetic Supplier');
+    expect(revalidateFrozenDuplicateGroup(db, preview.groups[0])).toEqual({ ok: true });
+  });
 });
