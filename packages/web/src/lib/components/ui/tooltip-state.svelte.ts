@@ -50,7 +50,6 @@ export function createTooltipState(closeDelayMs = 100): TooltipState {
   }
 
   function onFocusIn(): void {
-    cancelClose();
     focused = true;
     dismissed = false;
   }
@@ -68,7 +67,6 @@ export function createTooltipState(closeDelayMs = 100): TooltipState {
   }
 
   function dismiss(): void {
-    cancelClose();
     dismissed = true;
   }
 

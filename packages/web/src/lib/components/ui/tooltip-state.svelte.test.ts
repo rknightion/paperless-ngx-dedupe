@@ -80,4 +80,58 @@ describe('createTooltipState', () => {
     expect(state.visible).toBe(false);
     state.cleanup();
   });
+
+  it('preserves pending hover-leave reset when focus enters during close delay', () => {
+    const state = createTooltipState(100);
+
+    state.onMouseEnter();
+    expect(state.visible).toBe(true);
+
+    // Pointer leaves, then keyboard focus enters before closeDelayMs elapses
+    state.onMouseLeave();
+    vi.advanceTimersByTime(50);
+    state.onFocusIn();
+    expect(state.visible).toBe(true);
+
+    // After closeDelayMs completes, focus alone keeps the tooltip open
+    vi.advanceTimersByTime(100);
+    expect(state.visible).toBe(true);
+
+    // Tabbing away closes the tooltip because hovered was cleared by the timer
+    state.onFocusOut({
+      currentTarget: { contains: () => false },
+      relatedTarget: null,
+    } as unknown as FocusEvent);
+    expect(state.visible).toBe(false);
+    state.cleanup();
+  });
+
+  it('preserves pending hover-leave reset when dismissed with Escape during close delay', () => {
+    const state = createTooltipState(100);
+
+    state.onMouseEnter();
+    state.onMouseLeave();
+    vi.advanceTimersByTime(50);
+    state.onFocusIn();
+
+    state.onTriggerKeyDown({
+      key: 'Escape',
+      stopPropagation: vi.fn(),
+    } as unknown as KeyboardEvent);
+    expect(state.visible).toBe(false);
+
+    vi.advanceTimersByTime(100);
+    expect(state.visible).toBe(false);
+
+    state.onFocusOut({
+      currentTarget: { contains: () => false },
+      relatedTarget: null,
+    } as unknown as FocusEvent);
+    expect(state.visible).toBe(false);
+
+    // Subsequent hover still opens cleanly
+    state.onMouseEnter();
+    expect(state.visible).toBe(true);
+    state.cleanup();
+  });
 });
