@@ -17,6 +17,8 @@ This guide walks you through your first session with Paperless NGX Dedupe after 
 ### 1. Check the Dashboard
 
 The dashboard at `/` shows the current state of your Paperless NGX Dedupe instance. On first launch, all counters will be zero.
+The Paperless readiness check runs after the dashboard loads. While it runs, the badge shows
+**Checking Paperless**; an unavailable connection shows a failure category and a link to Settings.
 
 ### 2. Verify Connection
 
@@ -69,8 +71,24 @@ excluded by default; use the **Deleted** review queue to see them.
 
 For large numbers of duplicates, use the **Bulk Operations Wizard** (button on the Duplicates page) to dismiss, ignore, or delete non-primary documents in batch.
 
+Before deleting, review the list of primary documents to keep and non-primary documents to remove,
+including their titles, correspondents and dates. Use the page controls to review large lists.
+If the plan expires, select **Refresh preview** and review it again before confirming. The bulk
+delete dialog on the duplicate list uses the same review and expiry flow.
+
 !!! danger "Destructive Action"
     The "Delete Non-Primary Documents" batch operation moves documents to the Paperless-NGX recycle bin. Emptying that bin permanently removes them. Always verify your primary document selections before deleting.
+
+## Manage jobs
+
+Open **Jobs** to see progress and safe failure summaries. You can pause a running job, resume a
+paused job, or cancel a pending, running or paused job after confirmation. Cancellation stops work
+at the next checkpoint and does not undo completed work. The Activity panel also offers these
+controls for active jobs.
+
+Eligible failed jobs can be retried; failed dead-letter jobs can be dismissed without retrying.
+Read-only mode blocks retries that write to Paperless, and disabling AI blocks retries of AI jobs.
+See the [job API](api-reference.md#jobs) for the control contract.
 
 ## Undo a completed deletion
 

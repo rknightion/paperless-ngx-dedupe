@@ -261,7 +261,7 @@ List jobs.
 
 Query params:
 
-- `type`: `sync | analysis | batch_operation | ai_processing | ai_apply | ai_revert | custom_field_discovery`
+- `type`: `sync | analysis | batch_operation | duplicate_restore | ai_processing | ai_apply | ai_revert | custom_field_discovery`
 - `status`: `pending | running | paused | completed | failed | cancelled`
 - `limit`: `1..200` in the legacy list mode, which returns a job array in `data`.
 - `active`: `true` returns only pending, running and paused jobs in the legacy list mode.
@@ -275,6 +275,11 @@ response. This mode validates `type` and `status` against the values above. Its 
 is an array of history items; `meta` contains `nextCursor` (null at the end), `pageSize`,
 `filters: { type, status }` (null for absent filters), and job-history `counts: { clearable: number }`.
 Invalid pagination, cursor or cursor-mode filters return `400 VALIDATION_FAILED`.
+Each history item contains `key`, `type`, `status`, `progress`, `startedAt`, `completedAt`,
+`createdAt`, `failureSummary` and `controls`. `failureSummary` is null unless the job failed;
+otherwise it contains a redacted `category` and `summary`. `controls` contains boolean
+`canCancel`, `canPause`, `canResume`, `canRetry` and `canDismiss` fields. The opaque `key`
+can identify the job in the control endpoints below, but not in the single-job or progress endpoints.
 
 ### DELETE /api/v1/jobs
 
@@ -333,7 +338,9 @@ Missing jobs return `404 NOT_FOUND`; stream events do not use the JSON envelope.
 
 ### POST /api/v1/jobs/:jobId/cancel
 
-Cancels a pending/running job.
+Cancels a pending, running or paused job. A running worker stops at its next checkpoint; work
+already completed is not undone. No body or query parameters are required. Returns `404 NOT_FOUND`
+for a missing job or `409 CONFLICT` when it cannot be cancelled.
 
 ```json
 { "data": { "jobId": "...", "status": "cancelled" } }
@@ -392,9 +399,9 @@ and invalid values are also rejected.
 
 ### POST /api/v1/config/test-connection
 
-Tests Paperless connectivity using the runtime environment configuration. The endpoint does not
-accept a request body, preventing browser-supplied connection credentials from entering server
-state or diagnostics.
+Tests Paperless connectivity using the runtime environment configuration. The endpoint ignores
+request bodies, so browser-supplied connection credentials do not enter server state or diagnostics.
+It queries statistics and the document count with a 5000ms timeout per request and no retries.
 
 Success:
 
@@ -408,7 +415,7 @@ Success:
 }
 ```
 
-Failure (redacted category, no raw error text or credentials):
+Failure (HTTP 200 with a redacted category, no raw error text or credentials):
 
 ```json
 {
@@ -796,7 +803,8 @@ Returns the full updated config.
 
 ### GET /api/v1/ai/models
 
-Returns the available OpenAI models. No query parameters are required or consumed.
+Returns the preset OpenAI models. Custom model IDs are also accepted in configuration. No query
+parameters are required or consumed.
 
 ```json
 {
@@ -815,9 +823,12 @@ on the configured `AI_OPENAI_API_STYLE` (`responses` or `chat`). It never reads 
 document content, and never accepts browser-supplied credentials or endpoint URLs. An optional
 strict JSON body `{ "model": "custom-model" }` overrides only the model ID for the check.
 
+The call has no retries and is capped at 15000ms, or the configured timeout if shorter. A success
+returns `{ connected: true, model, apiStyle, usage: { promptTokens, completionTokens } }`.
 When a positive monthly AI budget is configured under automation settings, the probe reserves and
-reconciles actual usage against `ai_budget_reservation` and refuses with `budget_exceeded` if
-the monthly budget is exhausted. Failed probes return `{ connected: false, category, message, hint }`
+reconciles usage against it and refuses with `budget_exceeded` if the monthly budget is exhausted.
+If scheduled AI is enabled with no positive budget, the probe is also refused. Failed probes return
+`{ connected: false, category, message, hint }`
 with one of the redacted categories: `authentication`, `timeout`, `tls`, `unreachable`,
 `rate_limit`, `quota_exceeded`, `budget_exceeded`, `api_style_mismatch`, `invalid_response`,
 `http_error`, or `configuration`.
@@ -1424,7 +1435,10 @@ Requires JSON `{ "groupIds": ["group-id"] }`, with 1 to 50000 nonempty strings.
 Returns `data: { planToken, expiresAt, groupCount, documentCount, groups }`.
 `planToken` is the opaque token for execution, `expiresAt` is an ISO timestamp, and counts
 are numbers. Each group contains `groupId`, `updatedAt`, `primaryDocumentId`,
-`primaryPaperlessId` and `nonPrimaryDocuments: [{ documentId, paperlessId }]`.
+`primaryPaperlessId`, `primaryDocument` and `nonPrimaryDocuments`. Each document in the last
+two fields has `documentId`, `paperlessId`, `title`, `correspondent` and `createdDate`;
+`correspondent` and `createdDate` can be null. Display metadata is returned in the preview
+but is not stored in the frozen plan.
 For selections above 10000 groups, send sequential preview requests with at most 10000 IDs each.
 Include the previous response's `planToken` in each later request. Each response returns a new
 combined token and the full frozen selection, up to 50000 groups. Earlier plans are unchanged;

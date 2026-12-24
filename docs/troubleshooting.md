@@ -32,7 +32,7 @@ docker compose exec app node -e "fetch('http://paperless:8000/api/').then(r => c
 
 ### Authentication failures (401)
 
-**Symptom:** Test Connection returns "Unauthorized" or sync fails with a 401 error.
+**Symptom:** Test Connection reports `authentication`, or sync fails with a 401 error.
 
 **Causes and fixes:**
 
