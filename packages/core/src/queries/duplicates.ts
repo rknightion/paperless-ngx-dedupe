@@ -867,50 +867,6 @@ export function archiveAndDeleteMembers(db: AppDatabase, groupId: string): boole
   return true;
 }
 
-export function backfillDeletedGroupArchives(db: AppDatabase): number {
-  // One-time backfill: for existing deleted groups that haven't been archived yet
-  const unarchived = db
-    .select({ id: duplicateGroup.id })
-    .from(duplicateGroup)
-    .where(
-      and(eq(duplicateGroup.status, 'deleted'), sql`${duplicateGroup.archivedMemberCount} IS NULL`),
-    )
-    .all();
-
-  for (const group of unarchived) {
-    const [{ memberCount }] = db
-      .select({ memberCount: count() })
-      .from(duplicateMember)
-      .where(eq(duplicateMember.groupId, group.id))
-      .all();
-
-    const primaryDoc = db
-      .select({ title: document.title })
-      .from(duplicateMember)
-      .innerJoin(document, eq(duplicateMember.documentId, document.id))
-      .where(and(eq(duplicateMember.groupId, group.id), eq(duplicateMember.isPrimary, true)))
-      .get();
-
-    const now = new Date().toISOString();
-
-    db.transaction((tx) => {
-      tx.update(duplicateGroup)
-        .set({
-          archivedMemberCount: memberCount,
-          archivedPrimaryTitle: primaryDoc?.title ?? null,
-          deletedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(duplicateGroup.id, group.id))
-        .run();
-
-      tx.delete(duplicateMember).where(eq(duplicateMember.groupId, group.id)).run();
-    });
-  }
-
-  return unarchived.length;
-}
-
 // ── Mutations ───────────────────────────────────────────────────────────
 
 export function setPrimaryDocument(db: AppDatabase, groupId: string, documentId: string): boolean {

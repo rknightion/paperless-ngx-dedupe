@@ -38,24 +38,8 @@ export function trackSyncStarted(opts: { force: boolean; purge: boolean }) {
   pushEvent('sync_started', { force: str(opts.force), purge: str(opts.purge) });
 }
 
-export function trackSyncCompleted() {
-  pushEvent('sync_completed');
-}
-
 export function trackSyncFailed(error: string) {
   pushEvent('sync_failed', { error });
-}
-
-export function trackSyncPaused() {
-  pushEvent('sync_paused');
-}
-
-export function trackSyncResumed() {
-  pushEvent('sync_resumed');
-}
-
-export function trackSyncCancelled() {
-  pushEvent('sync_cancelled');
 }
 
 // ── Analysis ─────────────────────────────────────────────────────────
@@ -65,43 +49,11 @@ export function trackAnalysisStarted(opts: { force: boolean }) {
   pushEvent('analysis_started', { force: str(opts.force) });
 }
 
-export function trackAnalysisCompleted() {
-  pushEvent('analysis_completed');
-}
-
 export function trackAnalysisFailed(error: string) {
   pushEvent('analysis_failed', { error });
 }
 
-export function trackAnalysisPaused() {
-  pushEvent('analysis_paused');
-}
-
-export function trackAnalysisResumed() {
-  pushEvent('analysis_resumed');
-}
-
-export function trackAnalysisCancelled() {
-  pushEvent('analysis_cancelled');
-}
-
 // ── Duplicates ───────────────────────────────────────────────────────
-
-export function trackDuplicatesFilterApplied(filters: {
-  status?: string;
-  minConfidence?: string;
-  maxConfidence?: string;
-  sortBy?: string;
-  sortOrder?: string;
-}) {
-  pushEvent('duplicates_filter_applied', {
-    status: filters.status ?? 'all',
-    min_confidence: filters.minConfidence ?? '',
-    max_confidence: filters.maxConfidence ?? '',
-    sort_by: filters.sortBy ?? '',
-    sort_order: filters.sortOrder ?? '',
-  });
-}
 
 export function trackDuplicatesBulkAction(action: string, groupCount: number) {
   pushEvent('duplicates_bulk_action', { action, group_count: str(groupCount) });
@@ -130,10 +82,6 @@ export function trackGroupViewed(opts: {
     confidence_score: str(opts.confidenceScore),
     status: opts.status,
   });
-}
-
-export function trackGroupStatusChanged(groupId: string, action: string) {
-  pushEvent('group_status_changed', { group_id: groupId, action });
 }
 
 export function trackMemberAction(
