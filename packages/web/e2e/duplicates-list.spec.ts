@@ -266,17 +266,18 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByText('1 selected')).toBeVisible();
     await firstCheckbox.uncheck();
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
 
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.get('limit')).toBe('2');
-      expect(url.searchParams.has('queue')).toBe(false);
-      expect(url.searchParams.has('correspondent')).toBe(false);
-      expect(url.searchParams.has('cursor')).toBe(false);
-      expect(url.searchParams.has('offset')).toBe(false);
-      return true;
-    });
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.get('limit')).toBe('2');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
+    expect(legacyUrl.searchParams.has('correspondent')).toBe(false);
+    expect(legacyUrl.searchParams.has('cursor')).toBe(false);
+    expect(legacyUrl.searchParams.has('offset')).toBe(false);
     await expect(rows).toHaveCount(2);
     expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(firstPageTitles);
     await expect(rows.locator('td:nth-child(5)')).toHaveText(['pending', 'pending']);
@@ -775,12 +776,13 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByLabel('Review queue')).toHaveValue('pending');
     await expect(page.locator('#status-filter')).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.has('queue')).toBe(false);
-      return true;
-    });
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
     await expect(page.locator('#status-filter')).toHaveValue('pending');
     await expect(page.getByLabel('Review queue')).toHaveCount(0);
   });
