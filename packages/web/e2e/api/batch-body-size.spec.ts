@@ -325,54 +325,59 @@ for (const failSecondChunk of [false, true]) {
       await page.getByRole('button', { name: 'Next', exact: true }).last().click();
       await page.getByRole('button', { name: /Delete Non-Primary Documents/ }).click();
       await page.getByRole('button', { name: 'Next', exact: true }).click();
-      await page.getByLabel(/I understand this action affects/).check();
-      await page.getByLabel(/I understand deleted documents/).check();
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expect(page.locator('html')).toHaveClass(
-          colorScheme === 'dark' ? /dark/ : /^(?!.*dark).*$/,
-        );
-        await page
-          .getByRole('button', { name: 'Execute', exact: true })
-          .evaluate(async (element) => {
-            // Theme changes animate both colors; measure the settled foreground and background.
-            await Promise.all(element.getAnimations().map((animation) => animation.finished));
-          });
-        await page.screenshot({
-          path: test.info().outputPath(`deletion-confirmation-${colorScheme}.png`),
+      if (failSecondChunk) {
+        await expect(page.getByRole('alert')).toContainText('Preview expired', {
+          timeout: 25_000,
         });
-        const ratio = await page
-          .getByRole('button', { name: 'Execute', exact: true })
-          .evaluate((element) => {
-            const style = getComputedStyle(element);
-            const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = 1;
-            const context = canvas.getContext('2d')!;
-            const luminance = (color: string) => {
-              context.fillStyle = color;
-              context.fillRect(0, 0, 1, 1);
-              const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data)
-                .slice(0, 3)
-                .map((byte) => {
-                  const value = byte / 255;
-                  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-                });
-              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            };
-            const values = [luminance(style.color), luminance(style.backgroundColor)].sort(
-              (a, b) => a - b,
-            );
-            return (values[1] + 0.05) / (values[0] + 0.05);
+        await expect(page.getByRole('button', { name: 'Execute', exact: true })).toBeDisabled();
+      } else {
+        await page.getByLabel(/I understand this action affects/).check({ timeout: 25_000 });
+        await page.getByLabel(/I understand deleted documents/).check();
+        for (const colorScheme of ['light', 'dark'] as const) {
+          await page.emulateMedia({ colorScheme });
+          await expect(page.locator('html')).toHaveClass(
+            colorScheme === 'dark' ? /dark/ : /^(?!.*dark).*$/,
+          );
+          await page
+            .getByRole('button', { name: 'Execute', exact: true })
+            .evaluate(async (element) => {
+              // Theme changes animate both colors; measure the settled foreground and background.
+              await Promise.all(element.getAnimations().map((animation) => animation.finished));
+            });
+          await page.screenshot({
+            path: test.info().outputPath(`deletion-confirmation-${colorScheme}.png`),
           });
-        console.log(`Wizard deletion action contrast, ${colorScheme}: ${ratio}`);
-        expect(ratio).toBeGreaterThanOrEqual(4.5);
+          const ratio = await page
+            .getByRole('button', { name: 'Execute', exact: true })
+            .evaluate((element) => {
+              const style = getComputedStyle(element);
+              const canvas = document.createElement('canvas');
+              canvas.width = canvas.height = 1;
+              const context = canvas.getContext('2d')!;
+              const luminance = (color: string) => {
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+                const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data)
+                  .slice(0, 3)
+                  .map((byte) => {
+                    const value = byte / 255;
+                    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                  });
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+              };
+              const values = [luminance(style.color), luminance(style.backgroundColor)].sort(
+                (a, b) => a - b,
+              );
+              return (values[1] + 0.05) / (values[0] + 0.05);
+            });
+          console.log(`Wizard deletion action contrast, ${colorScheme}: ${ratio}`);
+          expect(ratio).toBeGreaterThanOrEqual(4.5);
+        }
+        await page.getByRole('button', { name: 'Execute', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Operation Complete' })).toBeVisible({
+          timeout: 25_000,
+        });
       }
-      await page.getByRole('button', { name: 'Execute', exact: true }).click();
-      await expect(
-        page.getByRole('heading', {
-          name: failSecondChunk ? 'Operation Failed' : 'Operation Complete',
-        }),
-      ).toBeVisible({ timeout: 25_000 });
       expect(previews.map((part) => part.groupIds.length)).toEqual(
         failSecondChunk ? [10_000, 10_000] : [10_000, 10_000, 5_001],
       );

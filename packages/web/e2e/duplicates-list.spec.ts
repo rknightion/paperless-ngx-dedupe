@@ -889,4 +889,160 @@ test.describe('Duplicates List Page', () => {
     await maxNavigation;
     await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeVisible();
   });
+
+  test('bulk delete review displays human-readable document details from the server plan and submits that exact frozen token', async ({
+    page,
+  }) => {
+    const submittedPayloads: Array<{ planToken: string; confirm: boolean }> = [];
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      submittedPayloads.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: {} }),
+      });
+    });
+
+    await page.goto('/duplicates');
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+
+    const previewResponsePromise = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/batch/delete-non-primary/preview' &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+    const previewResponse = await previewResponsePromise;
+    expect(previewResponse.status()).toBe(200);
+    const previewBody = await previewResponse.json();
+    const expectedToken: string = previewBody.data.planToken;
+
+    const dialog = page.getByRole('dialog', { name: 'Review documents to delete' });
+    await expect(dialog).toContainText('Primary kept: Test Document 1');
+    await expect(dialog).toContainText('Alice Corp');
+    await expect(dialog).toContainText('2024-01-01');
+    await expect(dialog).toContainText('Test Document 2');
+    await expect(dialog).toContainText('Bob Industries');
+    await expect(dialog).toContainText('2024-02-01');
+    expect(submittedPayloads).toEqual([]);
+
+    // Confirm the stored plan row in SQLite remains compact (no display metadata persisted).
+    const db = new Database(DB_PATH);
+    try {
+      const rows = db.prepare('SELECT payload_json FROM reviewed_mutation_plan').all() as Array<{
+        payload_json: string;
+      }>;
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      for (const row of rows) {
+        expect(row.payload_json).not.toContain('Test Document 1');
+        expect(row.payload_json).not.toContain('Alice Corp');
+      }
+    } finally {
+      db.close();
+    }
+
+    await dialog.getByLabel('I reviewed this exact deletion list').check();
+    await dialog.getByRole('button', { name: 'Delete 1 document' }).click();
+    await page
+      .getByRole('dialog', { name: 'Confirm deletion of reviewed documents' })
+      .getByRole('button', { name: 'Move documents to recycle bin' })
+      .click();
+
+    await expect
+      .poll(() => submittedPayloads)
+      .toEqual([{ planToken: expectedToken, confirm: true }]);
+  });
+
+  test('bulk delete review paginates large plans and refreshes expired plans before deleting', async ({
+    page,
+  }) => {
+    let previewCalls = 0;
+    const submittedPayloads: Array<{ planToken: string; confirm: boolean }> = [];
+    const buildGroups = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        groupId: `paged-group-${index + 1}`,
+        updatedAt: '2026-07-24T10:00:00.000Z',
+        primaryDocumentId: `paged-primary-${index + 1}`,
+        primaryPaperlessId: 1000 + index + 1,
+        primaryDocument: {
+          documentId: `paged-primary-${index + 1}`,
+          paperlessId: 1000 + index + 1,
+          title: `Synthetic Kept Document ${index + 1}`,
+          correspondent: 'Synthetic Vendor',
+          createdDate: '2026-05-01T00:00:00Z',
+        },
+        nonPrimaryDocuments: [
+          {
+            documentId: `paged-dup-${index + 1}`,
+            paperlessId: 2000 + index + 1,
+            title: `Synthetic Duplicate Document ${index + 1}`,
+            correspondent: 'Synthetic Vendor',
+            createdDate: '2026-05-02T00:00:00Z',
+          },
+        ],
+      }));
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      previewCalls += 1;
+      const isExpiredFirstCall = previewCalls === 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            planToken: isExpiredFirstCall
+              ? 'expired-paged-preview-token-000000000001'
+              : 'refreshed-paged-preview-token-0000000002',
+            expiresAt: isExpiredFirstCall
+              ? new Date(Date.now() - 1_000).toISOString()
+              : '2099-07-24T12:15:00.000Z',
+            groupCount: 25,
+            documentCount: 25,
+            groups: buildGroups(25),
+          },
+        }),
+      });
+    });
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      submittedPayloads.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: {} }),
+      });
+    });
+
+    await page.goto('/duplicates');
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Review documents to delete' });
+    await expect(dialog).toContainText('Showing 1-20 of 25 groups');
+    await expect(dialog).toContainText('Synthetic Kept Document 1');
+    await expect(dialog).not.toContainText('Synthetic Kept Document 25');
+
+    const pager = dialog.getByRole('navigation', { name: 'Deletion preview pages' });
+    await pager.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog).toContainText('Showing 21-25 of 25 groups');
+    await expect(dialog).toContainText('Synthetic Kept Document 25');
+    await pager.getByRole('button', { name: 'Previous' }).click();
+    await expect(dialog).toContainText('Synthetic Kept Document 1');
+
+    // First plan is expired: alert is shown, Delete stays disabled, Refresh preview loads a fresh token.
+    await expect(dialog.getByRole('alert')).toContainText('expired');
+    await expect(dialog.getByRole('button', { name: 'Delete 25 documents' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Refresh preview' }).click();
+    await expect.poll(() => previewCalls).toBe(2);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+    await dialog.getByLabel('I reviewed this exact deletion list').check();
+    await dialog.getByRole('button', { name: 'Delete 25 documents' }).click();
+    await page
+      .getByRole('dialog', { name: 'Confirm deletion of reviewed documents' })
+      .getByRole('button', { name: 'Move documents to recycle bin' })
+      .click();
+    await expect
+      .poll(() => submittedPayloads)
+      .toEqual([{ planToken: 'refreshed-paged-preview-token-0000000002', confirm: true }]);
+  });
 });
