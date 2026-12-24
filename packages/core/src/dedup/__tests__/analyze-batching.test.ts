@@ -421,4 +421,95 @@ describe('runAnalysis batching and cancellation', () => {
     expect(db.select().from(duplicateMember).all()).toHaveLength(0);
     expect(spy.counts.groupWrites).toBeLessThanOrEqual(4);
   });
+
+  it('commits replacement groups atomically with their stale predecessors across Stage 8 batch boundaries', async () => {
+    setDedupConfig(db, {
+      numPermutations: 64,
+      numBands: 64,
+      similarityThreshold: 0.95,
+      confidenceWeightJaccard: 100,
+      confidenceWeightFuzzy: 0,
+      discriminativePenaltyStrength: 0,
+    });
+
+    // Seed 60 identical pairs plus a 3rd near-duplicate doc for pair 0 that only matches after lowering threshold.
+    const pair0BaseWords = Array.from({ length: 40 }, (_, idx) => `topic1term${idx}`);
+    const pair0DocA = seedDocument(db, 1, 'Pair 0 A', pair0BaseWords.join(' '));
+    const pair0DocB = seedDocument(db, 2, 'Pair 0 B', pair0BaseWords.join(' '));
+    const pair0ExpandedText = pair0BaseWords
+      .map((word, idx) => (idx < 3 ? `variant${idx}` : word))
+      .join(' ');
+    const pair0DocC = seedDocument(db, 3, 'Pair 0 C', pair0ExpandedText);
+
+    for (let g = 1; g < 60; g++) {
+      const text = uniqueWords(g + 100, 40);
+      seedDocument(db, g * 2 + 10, `Pair ${g} A`, text);
+      seedDocument(db, g * 2 + 11, `Pair ${g} B`, text);
+    }
+
+    const initial = await runAnalysis(db);
+    expect(initial.groupsCreated).toBe(60);
+
+    const oldPair0Member = db
+      .select()
+      .from(duplicateMember)
+      .where(eq(duplicateMember.documentId, pair0DocA))
+      .get()!;
+    const oldPair0GroupId = oldPair0Member.groupId;
+
+    // Lower similarity threshold so forced rebuild expands {pair0DocA, pair0DocB} into {pair0DocA, pair0DocB, pair0DocC}.
+    setDedupConfig(db, { similarityThreshold: 0.7 });
+
+    let cancelledAfterReplacement = false;
+    await expect(
+      runAnalysis(db, {
+        force: true,
+        onProgress: async (_progress, message) => {
+          if (message?.startsWith('Writing group batches:')) {
+            const cMembership = db
+              .select()
+              .from(duplicateMember)
+              .where(eq(duplicateMember.documentId, pair0DocC))
+              .all();
+            if (cMembership.length > 0) {
+              cancelledAfterReplacement = true;
+              throw new TestCancelledError('Cancelled right after replacement group batch');
+            }
+          }
+        },
+      }),
+    ).rejects.toThrow(TestCancelledError);
+
+    expect(cancelledAfterReplacement).toBe(true);
+
+    // Replacement group is committed and its stale predecessor is already deleted in the same transaction.
+    const oldPredecessor = db
+      .select()
+      .from(duplicateGroup)
+      .where(eq(duplicateGroup.id, oldPair0GroupId))
+      .get();
+    expect(oldPredecessor).toBeUndefined();
+
+    const aMemberships = db
+      .select()
+      .from(duplicateMember)
+      .where(eq(duplicateMember.documentId, pair0DocA))
+      .all();
+    const bMemberships = db
+      .select()
+      .from(duplicateMember)
+      .where(eq(duplicateMember.documentId, pair0DocB))
+      .all();
+    const cMemberships = db
+      .select()
+      .from(duplicateMember)
+      .where(eq(duplicateMember.documentId, pair0DocC))
+      .all();
+
+    expect(aMemberships).toHaveLength(1);
+    expect(bMemberships).toHaveLength(1);
+    expect(cMemberships).toHaveLength(1);
+    expect(aMemberships[0].groupId).toBe(cMemberships[0].groupId);
+    expect(bMemberships[0].groupId).toBe(cMemberships[0].groupId);
+  });
 });

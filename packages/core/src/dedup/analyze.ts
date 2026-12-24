@@ -672,19 +672,78 @@ export async function runAnalysis(
       staleGroupIds.push(group.id);
     }
 
-    const totalGroupBatches =
-      Math.ceil(groupWritePlans.length / GROUP_WRITE_BATCH_SIZE) +
-      Math.ceil(staleGroupIds.length / GROUP_WRITE_BATCH_SIZE);
+    // Group overlapping replacement plans and stale predecessors into atomic clusters so a
+    // replacement group and its stale predecessor(s) are never split across transaction boundaries.
+    const stage8Uf = new UnionFind<string>();
+    const docToPlanKey = new Map<string, string>();
+    for (let planIdx = 0; planIdx < groupWritePlans.length; planIdx++) {
+      const planKey = `plan:${planIdx}`;
+      stage8Uf.find(planKey);
+      for (const docId of groupWritePlans[planIdx].memberArray) {
+        docToPlanKey.set(docId, planKey);
+      }
+    }
+    for (let staleIdx = 0; staleIdx < staleGroupIds.length; staleIdx++) {
+      const staleKey = `stale:${staleIdx}`;
+      stage8Uf.find(staleKey);
+      const memberIds = existingGroupMemberIds.get(staleGroupIds[staleIdx]);
+      if (!memberIds) continue;
+      for (const docId of memberIds) {
+        const overlappingPlanKey = docToPlanKey.get(docId);
+        if (overlappingPlanKey) {
+          stage8Uf.union(staleKey, overlappingPlanKey);
+        }
+      }
+    }
+
+    interface GroupWriteBatch {
+      plans: GroupWritePlan[];
+      staleIds: string[];
+    }
+
+    const clustersByRoot = new Map<string, GroupWriteBatch>();
+    const getOrCreateCluster = (root: string): GroupWriteBatch => {
+      let cluster = clustersByRoot.get(root);
+      if (!cluster) {
+        cluster = { plans: [], staleIds: [] };
+        clustersByRoot.set(root, cluster);
+      }
+      return cluster;
+    };
+
+    for (let planIdx = 0; planIdx < groupWritePlans.length; planIdx++) {
+      getOrCreateCluster(stage8Uf.find(`plan:${planIdx}`)).plans.push(groupWritePlans[planIdx]);
+    }
+    for (let staleIdx = 0; staleIdx < staleGroupIds.length; staleIdx++) {
+      getOrCreateCluster(stage8Uf.find(`stale:${staleIdx}`)).staleIds.push(staleGroupIds[staleIdx]);
+    }
+
+    const groupWriteBatches: GroupWriteBatch[] = [];
+    let currentBatch: GroupWriteBatch = { plans: [], staleIds: [] };
+    for (const cluster of clustersByRoot.values()) {
+      const currentSize = currentBatch.plans.length + currentBatch.staleIds.length;
+      const clusterSize = cluster.plans.length + cluster.staleIds.length;
+      if (currentSize > 0 && currentSize + clusterSize > GROUP_WRITE_BATCH_SIZE) {
+        groupWriteBatches.push(currentBatch);
+        currentBatch = { plans: [], staleIds: [] };
+      }
+      currentBatch.plans.push(...cluster.plans);
+      currentBatch.staleIds.push(...cluster.staleIds);
+    }
+    if (currentBatch.plans.length + currentBatch.staleIds.length > 0) {
+      groupWriteBatches.push(currentBatch);
+    }
+
+    const totalGroupBatches = groupWriteBatches.length;
     let completedGroupBatches = 0;
 
-    for (let offset = 0; offset < groupWritePlans.length; offset += GROUP_WRITE_BATCH_SIZE) {
-      const batch = groupWritePlans.slice(offset, offset + GROUP_WRITE_BATCH_SIZE);
+    for (const batch of groupWriteBatches) {
       const now = new Date().toISOString();
 
       const primaryFactMap = new Map<string, PrimaryMember>();
       if (config.primaryStrategy !== 'lowest_id') {
         const newMemberIdSet = new Set<string>();
-        for (const plan of batch) {
+        for (const plan of batch.plans) {
           if (!plan.existingGroupId) {
             for (const id of plan.memberArray) {
               newMemberIdSet.add(id);
@@ -737,7 +796,7 @@ export async function runAnalysis(
       }> = [];
       const updatesInBatch: GroupWritePlan[] = [];
 
-      for (const plan of batch) {
+      for (const plan of batch.plans) {
         if (plan.existingGroupId) {
           updatesInBatch.push(plan);
         } else {
@@ -777,6 +836,12 @@ export async function runAnalysis(
       }
 
       db.transaction((tx) => {
+        for (let i = 0; i < batch.staleIds.length; i += SQL_VARIABLE_LIMIT) {
+          const idChunk = batch.staleIds.slice(i, i + SQL_VARIABLE_LIMIT);
+          tx.delete(duplicateMember).where(inArray(duplicateMember.groupId, idChunk)).run();
+          tx.delete(duplicateGroup).where(inArray(duplicateGroup.id, idChunk)).run();
+        }
+
         for (const plan of updatesInBatch) {
           tx.update(duplicateGroup)
             .set({
@@ -791,8 +856,10 @@ export async function runAnalysis(
             .run();
         }
 
-        if (newGroupsToInsert.length > 0) {
-          tx.insert(duplicateGroup).values(newGroupsToInsert).run();
+        for (let i = 0; i < newGroupsToInsert.length; i += GROUP_WRITE_BATCH_SIZE) {
+          tx.insert(duplicateGroup)
+            .values(newGroupsToInsert.slice(i, i + GROUP_WRITE_BATCH_SIZE))
+            .run();
         }
 
         for (let i = 0; i < newMembersToInsert.length; i += MEMBER_INSERT_BATCH_SIZE) {
@@ -802,25 +869,9 @@ export async function runAnalysis(
         }
       });
 
+      result.groupsRemoved += batch.staleIds.length;
       result.groupsUpdated += updatesInBatch.length;
       result.groupsCreated += newGroupsToInsert.length;
-
-      completedGroupBatches++;
-      const stage8Phase = completedGroupBatches / totalGroupBatches;
-      await onProgress?.(
-        0.85 + 0.1 * stage8Phase,
-        `Writing group batches: ${completedGroupBatches}/${totalGroupBatches}`,
-        stage8Phase,
-      );
-    }
-
-    for (let offset = 0; offset < staleGroupIds.length; offset += GROUP_WRITE_BATCH_SIZE) {
-      const batch = staleGroupIds.slice(offset, offset + GROUP_WRITE_BATCH_SIZE);
-      db.transaction((tx) => {
-        tx.delete(duplicateMember).where(inArray(duplicateMember.groupId, batch)).run();
-        tx.delete(duplicateGroup).where(inArray(duplicateGroup.id, batch)).run();
-      });
-      result.groupsRemoved += batch.length;
 
       completedGroupBatches++;
       const stage8Phase = completedGroupBatches / totalGroupBatches;
