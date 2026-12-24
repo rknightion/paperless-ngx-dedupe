@@ -266,17 +266,18 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByText('1 selected')).toBeVisible();
     await firstCheckbox.uncheck();
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
 
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.get('limit')).toBe('2');
-      expect(url.searchParams.has('queue')).toBe(false);
-      expect(url.searchParams.has('correspondent')).toBe(false);
-      expect(url.searchParams.has('cursor')).toBe(false);
-      expect(url.searchParams.has('offset')).toBe(false);
-      return true;
-    });
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.get('limit')).toBe('2');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
+    expect(legacyUrl.searchParams.has('correspondent')).toBe(false);
+    expect(legacyUrl.searchParams.has('cursor')).toBe(false);
+    expect(legacyUrl.searchParams.has('offset')).toBe(false);
     await expect(rows).toHaveCount(2);
     expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(firstPageTitles);
     await expect(rows.locator('td:nth-child(5)')).toHaveText(['pending', 'pending']);
@@ -775,12 +776,13 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByLabel('Review queue')).toHaveValue('pending');
     await expect(page.locator('#status-filter')).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.has('queue')).toBe(false);
-      return true;
-    });
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
     await expect(page.locator('#status-filter')).toHaveValue('pending');
     await expect(page.getByLabel('Review queue')).toHaveCount(0);
   });
@@ -1044,5 +1046,87 @@ test.describe('Duplicates List Page', () => {
     await expect
       .poll(() => submittedPayloads)
       .toEqual([{ planToken: 'refreshed-paged-preview-token-0000000002', confirm: true }]);
+  });
+
+  test('filter changes navigate client-side, preserve status=all bookmarks, and reset selection', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    await page.goto('/duplicates');
+    await page.evaluate(() => {
+      (window as Window & { __clientNavMarker?: string }).__clientNavMarker = 'alive';
+    });
+
+    // Select a row before changing inbox filters
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('queue') === 'high-confidence'),
+      page.locator('#review-queue').selectOption('high-confidence'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Re-select and filter by correspondent via client-side navigation
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await page.locator('#correspondent-filter').fill('Alice Corp');
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('queue') === 'high-confidence' &&
+          url.searchParams.get('correspondent') === 'Alice Corp',
+      ),
+      page.locator('#correspondent-filter').press('Enter'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Switch to legacy mode client-side and verify status=all bookmark + confidence/sort filters
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'all'),
+      page.locator('#status-filter').selectOption('all'),
+    ]);
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          url.searchParams.get('sortBy') === 'created_at',
+      ),
+      page.locator('#sort-by').selectOption('created_at'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Reloading the bookmarked status=all URL preserves status=all and sortBy=created_at
+    await page.reload();
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.locator('#sort-by')).toHaveValue('created_at');
   });
 });

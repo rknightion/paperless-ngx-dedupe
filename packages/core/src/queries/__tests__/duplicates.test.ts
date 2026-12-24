@@ -60,21 +60,37 @@ describe('duplicate inbox contract', () => {
       .listDuplicateInbox(db, { queue: 'pending', limit: 20 })
       .items.map((group) => group.id);
     expect(ids).toEqual(['grp-recent', 'grp-3', 'grp-1', 'grp-2']);
-    for (const [index, id] of ids.entries())
+    for (const [index, id] of ids.entries()) {
       expect(
         duplicateQueries.getNextDuplicateGroupId(db, { queue: 'pending', afterGroupId: id }),
       ).toBe(ids[index + 1] ?? null);
+      expect(
+        duplicateQueries.getPreviousDuplicateGroupId(db, { queue: 'pending', beforeGroupId: id }),
+      ).toBe(ids[index - 1] ?? null);
+    }
     expect(
       duplicateQueries.getNextDuplicateGroupId(db, { queue: 'pending', afterGroupId: 'missing' }),
     ).toBeNull();
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        beforeGroupId: 'missing',
+      }),
+    ).toBeNull();
   });
 
-  it('getNextDuplicateGroupId remains positional after status changes and respects queue and correspondent', () => {
+  it('getNextDuplicateGroupId and getPreviousDuplicateGroupId remain positional after status changes and respect queue and correspondent', () => {
     insertTestData(db);
     setGroupStatus(db, 'grp-1', 'false_positive');
     expect(
       duplicateQueries.getNextDuplicateGroupId(db, { queue: 'pending', afterGroupId: 'grp-1' }),
     ).toBe('grp-2');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBeNull();
     expect(
       duplicateQueries.getNextDuplicateGroupId(db, {
         queue: 'ambiguous',
@@ -82,6 +98,13 @@ describe('duplicate inbox contract', () => {
         correspondent: 'Bob',
       }),
     ).toBe('grp-2');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'high-confidence',
+        beforeGroupId: 'grp-2',
+        correspondent: 'Alice',
+      }),
+    ).toBeNull();
     expect(
       duplicateQueries.getNextDuplicateGroupId(db, {
         queue: 'pending',
@@ -102,6 +125,28 @@ describe('duplicate inbox contract', () => {
     expect(
       duplicateQueries.getNextDuplicateGroupId(db, { queue: 'ignored', afterGroupId: 'grp-1' }),
     ).toBe('grp-2');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'ignored',
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBeNull();
+    setGroupStatus(db, 'grp-1', 'pending');
+    setGroupStatus(db, 'grp-2', 'false_positive');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        beforeGroupId: 'grp-2',
+        correspondent: 'Alice',
+      }),
+    ).toBe('grp-1');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        beforeGroupId: 'grp-2',
+        correspondent: 'Bob',
+      }),
+    ).toBeNull();
     db.update(duplicateGroup)
       .set({ status: 'deleted' })
       .where(eq(duplicateGroup.id, 'grp-2'))
@@ -111,12 +156,79 @@ describe('duplicate inbox contract', () => {
     ).toBe('grp-2');
   });
 
+  it('getPreviousDuplicateGroupId and getNextDuplicateGroupId respect minConfidence and maxConfidence bounds', () => {
+    insertTestData(db);
+    db.update(duplicateGroup)
+      .set({ confidenceScore: 0.95 })
+      .where(eq(duplicateGroup.id, 'grp-1'))
+      .run();
+    db.update(duplicateGroup)
+      .set({ confidenceScore: 0.85 })
+      .where(eq(duplicateGroup.id, 'grp-2'))
+      .run();
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-3',
+        confidenceScore: 0.75,
+        algorithmVersion: 'v1',
+        status: 'pending',
+        createdAt: '2024-01-01T00:00:00Z',
+        updatedAt: '2024-01-01T00:00:00Z',
+      })
+      .run();
+
+    // With maxConfidence=0.9, 0.85 is the first item so Previous must be null and Next is 0.75.
+    expect(
+      duplicateQueries
+        .listDuplicateInbox(db, { queue: 'pending', maxConfidence: 0.9, limit: 10 })
+        .items.map((item) => item.id),
+    ).toEqual(['grp-2', 'grp-3']);
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBeNull();
+    expect(
+      duplicateQueries.getNextDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        afterGroupId: 'grp-2',
+      }),
+    ).toBe('grp-3');
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        maxConfidence: 0.9,
+        beforeGroupId: 'grp-3',
+      }),
+    ).toBe('grp-2');
+
+    // With minConfidence=0.8, 0.85 is the last item so Next must be null and Previous is 0.95.
+    expect(
+      duplicateQueries.getNextDuplicateGroupId(db, {
+        queue: 'pending',
+        minConfidence: 0.8,
+        afterGroupId: 'grp-2',
+      }),
+    ).toBeNull();
+    expect(
+      duplicateQueries.getPreviousDuplicateGroupId(db, {
+        queue: 'pending',
+        minConfidence: 0.8,
+        beforeGroupId: 'grp-2',
+      }),
+    ).toBe('grp-1');
+  });
+
   it('exports the duplicate inbox schema and query', () => {
     expect(queryTypes).toHaveProperty('duplicateInboxQuerySchema');
     expect(duplicateQueries).toHaveProperty('listDuplicateInbox');
     expect(core).toHaveProperty('duplicateInboxQuerySchema');
     expect(core).toHaveProperty('listDuplicateInbox');
     expect(core).toHaveProperty('getNextDuplicateGroupId');
+    expect(core).toHaveProperty('getPreviousDuplicateGroupId');
   });
 
   it('strictly validates and normalizes URL-backed query state', () => {

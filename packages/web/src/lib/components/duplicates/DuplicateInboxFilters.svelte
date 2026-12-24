@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
     buildConfidenceFilterUpdates,
@@ -11,9 +12,10 @@
   interface Props {
     paginationMode: 'inbox' | 'legacy';
     queue?: string;
+    onfilterchange?: () => void;
   }
 
-  let { paginationMode, queue = 'pending' }: Props = $props();
+  let { paginationMode, queue = 'pending', onfilterchange }: Props = $props();
   let correspondent = $derived(page.url.searchParams.get('correspondent') ?? '');
   let sortOrder = $derived(page.url.searchParams.get('sortOrder') ?? 'desc');
 
@@ -35,7 +37,9 @@
     }
     params.delete('cursor');
     params.delete('offset');
-    window.location.assign(`?${params.toString()}`);
+    onfilterchange?.();
+    const query = params.toString();
+    void goto(query ? `${page.url.pathname}?${query}` : page.url.pathname);
   }
 
   function confidenceValue(key: ConfidenceParamKey): string {
@@ -84,7 +88,7 @@
       </div>
       <a
         href={modeSwitchHref('legacy')}
-        data-sveltekit-reload
+        onclick={() => onfilterchange?.()}
         class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
       >
         Use legacy list
@@ -136,7 +140,7 @@
       </div>
       <a
         href={modeSwitchHref('inbox')}
-        data-sveltekit-reload
+        onclick={() => onfilterchange?.()}
         class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
       >
         Use review inbox

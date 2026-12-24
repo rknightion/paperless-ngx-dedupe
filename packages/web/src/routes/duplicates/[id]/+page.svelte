@@ -95,6 +95,13 @@
     }
   }
 
+  async function goToPreviousGroup() {
+    if (data.previousGroupId)
+      await goto(
+        `/duplicates/${data.previousGroupId}?returnParams=${encodeURIComponent(returnParams)}`,
+      );
+  }
+
   async function goToNextGroup() {
     if (data.nextGroupId)
       await goto(
@@ -254,6 +261,15 @@
       <ArrowLeftIcon class="h-4 w-4" />
       {documentReturnUrl ? 'Back to Documents' : 'Back to Duplicates'}
     </a>
+    <Button
+      variant="secondary"
+      size="sm"
+      class="max-md:h-8"
+      disabled={!data.previousGroupId}
+      onclick={() => void goToPreviousGroup()}
+    >
+      Previous
+    </Button>
     {#if data.nextGroupId}<Button
         variant="secondary"
         size="sm"

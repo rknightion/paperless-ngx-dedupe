@@ -645,7 +645,7 @@ export {
 } from './review/restore.js';
 export type { CompletedDeletionRun } from './review/restore.js';
 
-export { getNextDuplicateGroupId } from './queries/duplicates.js';
+export { getNextDuplicateGroupId, getPreviousDuplicateGroupId } from './queries/duplicates.js';
 
 export { duplicatePairDecision } from './schema/sqlite/duplicates.js';
 export {

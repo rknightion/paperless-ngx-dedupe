@@ -32,6 +32,7 @@
     ['1', 'Toggle correspondent'],
     ['2', 'Toggle document type'],
     ['3', 'Toggle tags'],
+    ['4', 'Toggle title'],
     ['/', 'Focus search'],
     ['?', 'Show shortcut help'],
     ['Esc', 'Close details'],
@@ -95,6 +96,9 @@
         break;
       case 'toggle-tags':
         if (id) toggleField(id, 'tags');
+        break;
+      case 'toggle-title':
+        if (id) toggleField(id, 'title');
         break;
       case 'search':
         searchInputRef?.focus();

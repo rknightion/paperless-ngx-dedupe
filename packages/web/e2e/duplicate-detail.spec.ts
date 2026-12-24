@@ -276,7 +276,7 @@ test.describe('Next duplicate in the review queue', () => {
 
   for (const action of ['Not a Duplicate', 'Keep All'])
     test(`${action} advances and preserves return filters`, async ({ page, request }) => {
-      const returnParams = 'queue=pending&correspondent=Alice+Corp&minConfidence=0.9';
+      const returnParams = 'queue=pending&correspondent=Alice+Corp&minConfidence=0.8';
       await page.goto(
         `/duplicates/${seed.groupIds[0]}?returnParams=${encodeURIComponent(returnParams)}`,
       );
@@ -334,6 +334,63 @@ test.describe('Next duplicate in the review queue', () => {
     await expect(page).toHaveURL(
       `/duplicates/${seed.groupIds[1]}?returnParams=${encodeURIComponent('queue=invalid&correspondent=')}`,
     );
+  });
+
+  test('Previous button navigates backward through queue with filters preserved and is disabled on first group', async ({
+    page,
+  }) => {
+    const returnParams = 'queue=pending';
+    const encoded = encodeURIComponent(returnParams);
+    await page.goto(`/duplicates/${seed.groupIds[0]}?returnParams=${encoded}`);
+
+    const previousButton = page.getByRole('button', { name: 'Previous', exact: true });
+    await expect(previousButton).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=${encoded}`);
+    await expect(previousButton).toBeEnabled();
+
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=${encoded}`);
+    await expect(previousButton).toBeEnabled();
+
+    await previousButton.click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=${encoded}`);
+
+    await previousButton.click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[0]}?returnParams=${encoded}`);
+    await expect(previousButton).toBeDisabled();
+
+    // Correspondent filter keeps Previous/Skip scoped to matching groups (0 and 1, excluding 2)
+    const filteredParams = encodeURIComponent('queue=pending&correspondent=Alice+Corp');
+    await page.goto(`/duplicates/${seed.groupIds[0]}?returnParams=${filteredParams}`);
+    await expect(previousButton).toBeDisabled();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=${filteredParams}`);
+    await expect(page.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+    await expect(previousButton).toBeEnabled();
+    await previousButton.click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[0]}?returnParams=${filteredParams}`);
+    await expect(previousButton).toBeDisabled();
+  });
+
+  test('Previous stays disabled at the start of a maxConfidence-filtered queue', async ({
+    page,
+  }) => {
+    const returnParams = 'queue=pending&maxConfidence=0.9';
+    const encoded = encodeURIComponent(returnParams);
+    await page.goto(`/duplicates/${seed.groupIds[1]}?returnParams=${encoded}`);
+
+    const previousButton = page.getByRole('button', { name: 'Previous', exact: true });
+    await expect(previousButton).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=${encoded}`);
+    await expect(previousButton).toBeEnabled();
+
+    await previousButton.click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=${encoded}`);
+    await expect(previousButton).toBeDisabled();
   });
 });
 
