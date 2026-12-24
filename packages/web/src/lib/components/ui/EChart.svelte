@@ -1,3 +1,11 @@
+<script module lang="ts">
+  export interface EChartTableData {
+    caption: string;
+    columns: string[];
+    rows: (string | number)[][];
+  }
+</script>
+
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { EChartsOption, ECharts } from 'echarts';
@@ -9,10 +17,19 @@
     option: EChartsOption;
     height?: string;
     class?: string;
+    ariaLabel?: string;
+    tableData?: EChartTableData;
     onChartReady?: (chart: ECharts) => void;
   }
 
-  let { option, height = '300px', class: className = '', onChartReady }: Props = $props();
+  let {
+    option,
+    height = '300px',
+    class: className = '',
+    ariaLabel,
+    tableData,
+    onChartReady,
+  }: Props = $props();
 
   let container: HTMLDivElement;
   let chart: ECharts | undefined;
@@ -21,6 +38,31 @@
   let resizeObserver: ResizeObserver | undefined;
 
   const THEME_NAME = 'm7kni';
+
+  function withAriaOption(baseOption: EChartsOption, label?: string): EChartsOption {
+    const callerAria =
+      baseOption.aria && typeof baseOption.aria === 'object' ? baseOption.aria : undefined;
+    const callerLabel =
+      callerAria &&
+      'label' in callerAria &&
+      callerAria.label &&
+      typeof callerAria.label === 'object'
+        ? callerAria.label
+        : undefined;
+
+    return {
+      ...baseOption,
+      aria: {
+        enabled: true,
+        ...callerAria,
+        label: {
+          enabled: true,
+          ...(label ? { description: label } : {}),
+          ...callerLabel,
+        },
+      },
+    };
+  }
 
   function build(echarts: typeof EChartsNS) {
     if (!container?.isConnected) return;
@@ -33,7 +75,7 @@
 
     // SVG renderer, so chart text renders in the real UI fonts.
     chart = echarts.init(container, THEME_NAME, { renderer: 'svg' });
-    chart.setOption(option);
+    chart.setOption(withAriaOption(option, ariaLabel));
     loading = false;
     onChartReady?.(chart);
 
@@ -76,19 +118,63 @@
   });
 
   $effect(() => {
-    const currentOption = option;
+    const currentOption = withAriaOption(option, ariaLabel);
     chart?.setOption(currentOption);
   });
 </script>
 
-<div class="relative w-full {className}" style="height: {height}">
-  {#if loading}
+<div class={className}>
+  <div class="relative w-full" style="height: {height}">
+    {#if loading}
+      <div
+        class="bg-canvas-deep absolute inset-0 flex items-center justify-center"
+        style="animation: pulse-soft 2s ease-in-out infinite;"
+      >
+        <span class="text-muted text-sm">Loading chart...</span>
+      </div>
+    {/if}
     <div
-      class="bg-canvas-deep absolute inset-0 flex items-center justify-center"
-      style="animation: pulse-soft 2s ease-in-out infinite;"
-    >
-      <span class="text-muted text-sm">Loading chart...</span>
-    </div>
+      bind:this={container}
+      class="h-full w-full"
+      role={ariaLabel ? 'img' : undefined}
+      aria-label={ariaLabel}
+    ></div>
+  </div>
+
+  {#if tableData && tableData.rows.length > 0}
+    <details class="mt-2">
+      <summary
+        class="text-muted hover:text-ink inline-flex cursor-pointer items-center py-1 text-xs font-medium select-none"
+      >
+        View data
+      </summary>
+      <div class="border-border bg-canvas mt-2 max-h-72 overflow-auto rounded-md border">
+        <table class="w-full text-left text-xs">
+          <caption class="sr-only">{tableData.caption}</caption>
+          <thead>
+            <tr class="border-border-hover border-b">
+              {#each tableData.columns as col, colIdx (`${colIdx}-${col}`)}
+                <th scope="col" class="label-micro px-3 py-2">{col}</th>
+              {/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each tableData.rows as row, rowIdx (rowIdx)}
+              <tr class="border-soft border-b last:border-0">
+                {#each row as cell, cellIdx (`${rowIdx}-${cellIdx}`)}
+                  <td
+                    class="text-ink px-3 py-1.5 {typeof cell === 'number'
+                      ? 'font-mono tabular-nums'
+                      : ''}"
+                  >
+                    {cell}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </details>
   {/if}
-  <div bind:this={container} class="h-full w-full"></div>
 </div>

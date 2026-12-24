@@ -16,6 +16,10 @@ const STATUS_LABELS: Record<string, string> = {
   deleted: 'Deleted',
 };
 
+export function formatGraphStatus(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
+
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
 }
@@ -41,7 +45,7 @@ export function formatGraphTooltip(
     return [
       `<strong>${(meta.confidenceScore * 100).toFixed(0)}% confidence</strong>`,
       `${source} &harr; ${target}`,
-      `Status: ${escapeHtml(STATUS_LABELS[meta.status] ?? meta.status)}`,
+      `Status: ${escapeHtml(formatGraphStatus(meta.status))}`,
     ].join('<br/>');
   }
   return '';
