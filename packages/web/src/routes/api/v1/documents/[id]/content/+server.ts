@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ params, locals }) => {
   const content = getDocumentContent(locals.db, params.id);
   if (!content) {
-    return apiError(ErrorCode.NOT_FOUND, 'Document content not found');
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'get_document_content', retryable: false });
   }
   return apiSuccess(content);
 };

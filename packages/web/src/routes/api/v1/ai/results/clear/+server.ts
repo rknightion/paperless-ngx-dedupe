@@ -4,7 +4,7 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'clear_ai_results', retryable: false });
   }
 
   const deleted = clearAllAiResults(locals.db);

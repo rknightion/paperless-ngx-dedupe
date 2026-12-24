@@ -40,12 +40,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     try {
       body = await request.json();
     } catch {
-      return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+      return apiError(ErrorCode.VALIDATION_FAILED, { operation, retryable: false });
     }
 
     const result = bodySchema.safeParse(body);
     if (!result.success) {
-      return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid request body', result.error.issues);
+      return apiError(ErrorCode.VALIDATION_FAILED, {
+        operation,
+        retryable: false,
+        validationIssues: result.error.issues,
+      });
     }
 
     const intent = runtime.acceptingGate.run(() => {
@@ -72,7 +76,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       return apiError(ErrorCode.CONFLICT, { operation, retryable: false });
     }
     if (error instanceof DuplicateDeletionPreviewError) {
-      return apiError(ErrorCode.VALIDATION_FAILED);
+      return apiError(ErrorCode.VALIDATION_FAILED, { operation, retryable: false });
     }
     throw error;
   }

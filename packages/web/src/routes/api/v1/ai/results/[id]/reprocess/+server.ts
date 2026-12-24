@@ -12,11 +12,11 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals, url }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_reprocess', retryable: false });
   }
 
   if (!locals.config.AI_OPENAI_API_KEY && !locals.config.AI_OPENAI_BASE_URL) {
-    return apiError(ErrorCode.BAD_REQUEST, 'OpenAI API key is not configured');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_reprocess', retryable: false });
   }
 
   await refreshPricingIfStale(locals.db);
@@ -65,19 +65,20 @@ export const POST: RequestHandler = async ({ params, locals, url }) => {
       );
     }
     const errMsg = (error as Error).message;
+    const isNotFound = errMsg.includes('not found');
     if (url.searchParams.get('mode') === 'inbox') {
       return apiError(
-        errMsg.includes('not found') ? ErrorCode.NOT_FOUND : ErrorCode.INTERNAL_ERROR,
+        isNotFound ? ErrorCode.NOT_FOUND : ErrorCode.INTERNAL_ERROR,
         {
           operation: 'ai_reprocess',
-          retryable: !errMsg.includes('not found'),
+          retryable: !isNotFound,
         },
-        errMsg.includes('not found') ? 404 : 500,
+        isNotFound ? 404 : 500,
       );
     }
-    if (errMsg.includes('not found')) {
-      return apiError(ErrorCode.NOT_FOUND, errMsg);
+    if (isNotFound) {
+      return apiError(ErrorCode.NOT_FOUND, { operation: 'ai_reprocess', retryable: false });
     }
-    return apiError(ErrorCode.INTERNAL_ERROR, errMsg);
+    return apiError(ErrorCode.INTERNAL_ERROR, { operation: 'ai_reprocess', retryable: true });
   }
 };

@@ -21,14 +21,14 @@ const applyScopeSchema = z.discriminatedUnion('type', [
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_preflight', retryable: false });
   }
 
   const body = await request.json();
 
   const parsedScope = applyScopeSchema.safeParse(body?.scope);
   if (!parsedScope.success) {
-    return apiError(ErrorCode.BAD_REQUEST, 'scope is required');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_preflight', retryable: false });
   }
   const scope = parsedScope.data as ApplyScope;
   // A plan token is all batch-apply needs, so the bulk switch has to hold here.
@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const selection = aiFieldSelectionSchema.safeParse(body.selection);
   if (!selection.success) {
-    return apiError(ErrorCode.BAD_REQUEST, 'A non-empty field selection is required');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_preflight', retryable: false });
   }
 
   const allowClearing = body.allowClearing === true;

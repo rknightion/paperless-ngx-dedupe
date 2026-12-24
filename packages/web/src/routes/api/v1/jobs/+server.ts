@@ -104,7 +104,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const limit = limitParam ? parseInt(limitParam, 10) : undefined;
 
   if (limit !== undefined && (isNaN(limit) || limit < 1 || limit > 200)) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'limit must be between 1 and 200');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'list_jobs',
+      retryable: false,
+    });
   }
 
   const jobs = listJobs(locals.db, {

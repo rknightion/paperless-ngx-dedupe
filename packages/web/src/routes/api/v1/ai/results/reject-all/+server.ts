@@ -4,13 +4,10 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_reject_all', retryable: false });
   }
   if (!locals.config.AI_BULK_ALL_ENABLED) {
-    return apiError(
-      ErrorCode.UNAUTHORIZED,
-      'Bulk reject-all is disabled. Set AI_BULK_ALL_ENABLED=true to enable it.',
-    );
+    return apiError(ErrorCode.UNAUTHORIZED, { operation: 'ai_reject_all', retryable: false });
   }
 
   const resultIds = getPendingAiResultIds(locals.db);

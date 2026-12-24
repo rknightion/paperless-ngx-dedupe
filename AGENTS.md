@@ -87,12 +87,10 @@ in `packages/core/src/coverage-thresholds.ts`; run `just coverage` to check them
 
 Every `/api/v1/*` route returns JSON through `apiSuccess(data, meta?, status)` and
 `apiError(code, { operation, retryable, correlationId, validationIssues }, status?)` in
-`packages/web/src/lib/server/api.ts`. The legacy `apiError(code, message, details?)` form is
-also accepted. Success is `{ data, meta? }`; failure is
+`packages/web/src/lib/server/api.ts`. Success is `{ data, meta? }`; failure is
 `{ error: { code, message, operation, retryable, occurredAt, correlationId?, validationIssues? } }`.
-Error codes come from the `ErrorCode` map in that file. The message is fixed per code: the
-legacy message string is discarded, so new code uses the context form. Legacy details are
-sanitized into validation issues, not returned as a details field.
+Error codes come from the `ErrorCode` map in that file, and `message` is fixed per code.
+`validationIssues` are sanitized before returning, never emitted as an unsanitized `details` field.
 
 ## Database schema changes take two steps
 

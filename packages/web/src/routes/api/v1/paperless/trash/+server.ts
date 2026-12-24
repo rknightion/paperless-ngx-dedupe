@@ -27,13 +27,13 @@ export const GET: RequestHandler = async ({ locals }) => {
     });
 
     if (!upstream.ok) {
-      return apiError(ErrorCode.BAD_GATEWAY, `Paperless returned ${upstream.status}`);
+      return apiError(ErrorCode.BAD_GATEWAY, { operation: 'get_trash', retryable: true });
     }
 
     const json = await upstream.json();
     return apiSuccess({ count: json.count ?? 0 });
   } catch {
-    return apiError(ErrorCode.BAD_GATEWAY, 'Failed to connect to Paperless-NGX');
+    return apiError(ErrorCode.BAD_GATEWAY, { operation: 'get_trash', retryable: true });
   }
 };
 
@@ -49,7 +49,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const body = await request.json().catch(() => null);
   const result = bodySchema.safeParse(body);
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid request body');
+    return apiError(ErrorCode.VALIDATION_FAILED, { operation: 'update_trash', retryable: false });
   }
 
   const config = locals.config;
@@ -68,11 +68,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     });
 
     if (!upstream.ok) {
-      return apiError(ErrorCode.BAD_GATEWAY, `Paperless returned ${upstream.status}`);
+      return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
     }
 
     return apiSuccess({ emptied: true });
   } catch {
-    return apiError(ErrorCode.BAD_GATEWAY, 'Failed to connect to Paperless-NGX');
+    return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
   }
 };

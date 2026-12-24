@@ -139,7 +139,7 @@ test.describe('Batch API', () => {
     const body = await response.json();
     expect(body.error).toBeDefined();
     expect(body.error.code).toBe('VALIDATION_FAILED');
-    expect(body.error.operation).toBe('api_request');
+    expect(body.error.operation).toBe('batch_delete_non_primary');
     expect(body.error.message).toBe('Validation failed');
   });
 

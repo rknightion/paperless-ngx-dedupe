@@ -71,7 +71,7 @@ describe('interactive reprocess HTTP contract', () => {
         error: {
           code: 'NOT_FOUND',
           message: 'The requested resource was not found',
-          operation: query ? 'ai_reprocess' : 'api_request',
+          operation: 'ai_reprocess',
           retryable: false,
           occurredAt: expect.any(String),
         },

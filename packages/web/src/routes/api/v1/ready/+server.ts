@@ -37,5 +37,9 @@ export const GET: RequestHandler = async ({ locals }) => {
     return apiSuccess({ status: 'ready', checks });
   }
 
-  return apiError(ErrorCode.NOT_READY, 'One or more checks failed', [checks], 503);
+  return apiError(
+    ErrorCode.NOT_READY,
+    { operation: 'check_readiness', retryable: true, validationIssues: [checks] },
+    503,
+  );
 };

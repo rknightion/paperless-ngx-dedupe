@@ -32,7 +32,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     : getDuplicateGroup(locals.db, params.id);
 
   if (!group) {
-    return apiError(ErrorCode.NOT_FOUND, `Duplicate group not found: ${params.id}`);
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'get_duplicate_group', retryable: false });
   }
 
   return apiSuccess(
@@ -67,7 +67,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
   }
 
   if (!deleted) {
-    return apiError(ErrorCode.NOT_FOUND, `Duplicate group not found: ${params.id}`);
+    return apiError(ErrorCode.NOT_FOUND, {
+      operation: 'delete_duplicate_group',
+      retryable: false,
+    });
   }
 
   return apiSuccess({ deleted: true });
