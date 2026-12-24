@@ -85,6 +85,60 @@ describe('setAiConfig', () => {
     expect(config.batchSize).toBe(100);
   });
 
+  it('resets promptTemplate to default when null is passed while leaving other fields intact', () => {
+    setAiConfig(db, {
+      model: 'gpt-5.4',
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    const updated = setAiConfig(db, { promptTemplate: null });
+    expect(updated.promptTemplate).toBe(DEFAULT_AI_CONFIG.promptTemplate);
+    expect(updated.model).toBe('gpt-5.4');
+    expect(updated.tagAliasMap).toBe('utilities: [energy-bill]');
+
+    const persisted = getAiConfig(db);
+    expect(persisted.promptTemplate).toBe(DEFAULT_AI_CONFIG.promptTemplate);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.tagAliasMap).toBe('utilities: [energy-bill]');
+  });
+
+  it('resets tagAliasMap to default when null is passed while leaving other fields intact', () => {
+    setAiConfig(db, {
+      model: 'gpt-5.4',
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    const updated = setAiConfig(db, { tagAliasMap: null });
+    expect(updated.tagAliasMap).toBe(DEFAULT_AI_CONFIG.tagAliasMap);
+    expect(updated.model).toBe('gpt-5.4');
+    expect(updated.promptTemplate).toBe('Custom extraction prompt');
+
+    const persisted = getAiConfig(db);
+    expect(persisted.tagAliasMap).toBe(DEFAULT_AI_CONFIG.tagAliasMap);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.promptTemplate).toBe('Custom extraction prompt');
+  });
+
+  it('leaves promptTemplate and tagAliasMap unchanged when omitted or undefined', () => {
+    setAiConfig(db, {
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    setAiConfig(db, { model: 'gpt-5.4', promptTemplate: undefined });
+
+    const persisted = getAiConfig(db);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.promptTemplate).toBe('Custom extraction prompt');
+    expect(persisted.tagAliasMap).toBe('utilities: [energy-bill]');
+  });
+
+  it('rejects null for non-resettable AI config keys', () => {
+    expect(() => setAiConfig(db, { model: null as unknown as string })).toThrow();
+  });
+
   it('parses boolean values correctly', () => {
     replaceCustomFieldPolicy(
       db,

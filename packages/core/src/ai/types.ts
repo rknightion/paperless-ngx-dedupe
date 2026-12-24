@@ -173,6 +173,16 @@ export const aiConfigSchema = z
 
 export type AiConfig = z.infer<typeof aiConfigSchema>;
 
+export const aiConfigUpdateSchema = aiConfigSchema
+  .partial()
+  .extend({
+    promptTemplate: z.string().nullable().optional(),
+    tagAliasMap: z.string().nullable().optional(),
+  })
+  .strict();
+
+export type AiConfigUpdate = z.infer<typeof aiConfigUpdateSchema>;
+
 export const DEFAULT_AI_CONFIG: AiConfig = aiConfigSchema.parse({});
 
 export const aiFieldSelectionSchema = z

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PrimaryStrategySelect from '$lib/components/duplicates/PrimaryStrategySelect.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import {
     Button,
@@ -128,6 +128,7 @@
   let showAiAdvanced = $state(false);
   let resetConfirmCount = $state<number | null>(null);
   let isResetting = $state(false);
+  let isRevertingPrompt = $state(false);
   let showRevertResetPrompt = $state(false);
 
   // Tag alias mapping
@@ -136,6 +137,7 @@
   let isDefaultTagAliasMap = $state(untrack(() => data.isDefaultTagAliasMap) ?? true);
   let showTagAliases = $state(false);
   let tagAliasValidationError = $state<string | null>(null);
+  let isRevertingTagAliases = $state(false);
   let showRevertResetTagAliases = $state(false);
 
   let isSavingAi = $state(false);
@@ -160,6 +162,85 @@
 
   let weightSum = $derived(weightJaccard + weightFuzzy);
   let weightsValid = $derived(weightSum === 100);
+
+  function syncDedupForm(dedup: typeof data.dedupConfig) {
+    primaryStrategy = dedup.primaryStrategy;
+    threshold = Math.round(dedup.similarityThreshold * 100);
+    weightJaccard = dedup.confidenceWeightJaccard;
+    weightFuzzy = dedup.confidenceWeightFuzzy;
+    penaltyStrength = dedup.discriminativePenaltyStrength;
+    numPermutations = dedup.numPermutations;
+    numBands = dedup.numBands;
+    ngramSize = dedup.ngramSize;
+    minWords = dedup.minWords;
+    fuzzySampleSize = dedup.fuzzySampleSize;
+    excludedTagNamesInput = dedup.excludedTagNames.join('\n');
+    autoAnalyze = dedup.autoAnalyze;
+  }
+
+  function syncAiForm(
+    aiConfig: typeof data.aiConfig,
+    defaultPrompt: boolean,
+    defaultTagAliasMap: boolean,
+  ) {
+    aiModel = aiConfig?.model ?? 'gpt-6-luna';
+    aiAddProcessedTag = aiConfig?.addProcessedTag ?? false;
+    aiProcessedTagName = aiConfig?.processedTagName ?? 'ai-processed';
+    aiProtectedTagsEnabled = aiConfig?.protectedTagsEnabled ?? false;
+    aiProtectedTagsInput = (aiConfig?.protectedTagNames ?? ['email']).join(', ');
+    aiPromptTemplate = aiConfig?.promptTemplate ?? '';
+    aiMaxContentLength = aiConfig?.maxContentLength ?? 8000;
+    aiBatchSize = aiConfig?.batchSize ?? 10;
+    aiRateDelayMs = aiConfig?.rateDelayMs ?? 500;
+    aiIncludeCorrespondents = aiConfig?.includeCorrespondents ?? false;
+    aiIncludeDocumentTypes = aiConfig?.includeDocumentTypes ?? false;
+    aiIncludeTags = aiConfig?.includeTags ?? false;
+    aiReasoningEffort = aiConfig?.reasoningEffort ?? 'low';
+    aiMaxRetries = aiConfig?.maxRetries ?? 3;
+    aiExtractTitle = aiConfig?.extractTitle ?? true;
+    aiExtractCorrespondent = aiConfig?.extractCorrespondent ?? true;
+    aiExtractDocumentType = aiConfig?.extractDocumentType ?? true;
+    aiExtractTags = aiConfig?.extractTags ?? true;
+    aiExtractCustomFields = aiConfig?.extractCustomFields ?? false;
+    isDefaultPrompt = defaultPrompt;
+    aiTagAliasesEnabled = aiConfig?.tagAliasesEnabled ?? false;
+    aiTagAliasMap = aiConfig?.tagAliasMap ?? '';
+    isDefaultTagAliasMap = defaultTagAliasMap;
+    aiConfidenceGlobal = Math.round((aiConfig?.confidenceThresholdGlobal ?? 0) * 100);
+    aiConfidenceTitle = Math.round((aiConfig?.confidenceThresholdTitle ?? 0) * 100);
+    aiConfidenceCorrespondent = Math.round((aiConfig?.confidenceThresholdCorrespondent ?? 0) * 100);
+    aiConfidenceDocType = Math.round((aiConfig?.confidenceThresholdDocumentType ?? 0) * 100);
+    aiConfidenceTags = Math.round((aiConfig?.confidenceThresholdTags ?? 0) * 100);
+    tagAliasValidationError = null;
+  }
+
+  let syncedDedupConfig = initialDedup;
+  $effect(() => {
+    const next = data.dedupConfig;
+    if (next !== syncedDedupConfig) {
+      syncedDedupConfig = next;
+      syncDedupForm(next);
+    }
+  });
+
+  let syncedAiConfig = initialAiConfig;
+  let syncedIsDefaultPrompt = untrack(() => data.isDefaultPrompt) ?? true;
+  let syncedIsDefaultTagAliasMap = untrack(() => data.isDefaultTagAliasMap) ?? true;
+  $effect(() => {
+    const nextAi = data.aiConfig;
+    const nextDefaultPrompt = data.isDefaultPrompt ?? true;
+    const nextDefaultTagAliases = data.isDefaultTagAliasMap ?? true;
+    if (
+      nextAi !== syncedAiConfig ||
+      nextDefaultPrompt !== syncedIsDefaultPrompt ||
+      nextDefaultTagAliases !== syncedIsDefaultTagAliasMap
+    ) {
+      syncedAiConfig = nextAi;
+      syncedIsDefaultPrompt = nextDefaultPrompt;
+      syncedIsDefaultTagAliasMap = nextDefaultTagAliases;
+      syncAiForm(nextAi, nextDefaultPrompt, nextDefaultTagAliases);
+    }
+  });
 
   const settingsTabs = $derived([
     { value: 'connection', label: 'Connection' },
@@ -211,6 +292,19 @@
       });
       const result = await res.json();
       if (res.ok) {
+        await invalidateAll();
+        await tick();
+        syncedDedupConfig = data.dedupConfig;
+        syncDedupForm(data.dedupConfig);
+        syncedAiConfig = data.aiConfig;
+        syncedIsDefaultPrompt = data.isDefaultPrompt ?? true;
+        syncedIsDefaultTagAliasMap = data.isDefaultTagAliasMap ?? true;
+        syncAiForm(data.aiConfig, syncedIsDefaultPrompt, syncedIsDefaultTagAliasMap);
+        dedupSaveStatus = null;
+        aiSaveStatus = null;
+        analysisStale = false;
+        showRevertResetPrompt = false;
+        showRevertResetTagAliases = false;
         trackConfigImported(true);
         const d = result.data;
         importStatus = {
@@ -218,7 +312,6 @@
           message: `Imported ${d.appConfigKeys} config keys${d.dedupConfigUpdated ? ' and dedup settings' : ''}`,
         };
         importFile = null;
-        await invalidateAll();
       } else {
         trackConfigImported(false);
         importStatus = { type: 'error', message: result.error?.message ?? 'Import failed' };
@@ -356,49 +449,61 @@
   }
 
   async function revertPrompt() {
+    if (isRevertingPrompt) return;
+    isRevertingPrompt = true;
+    aiSaveStatus = null;
+    showRevertResetPrompt = false;
     try {
-      // Reset to empty so the server default is used
-      aiPromptTemplate = '';
-      // Save immediately with empty prompt to revert
       const saveRes = await fetch('/api/v1/ai/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ promptTemplate: undefined }),
+        body: JSON.stringify({ promptTemplate: null }),
       });
-      if (saveRes.ok) {
-        // Re-fetch to get the default
-        const freshRes = await fetch('/api/v1/ai/config');
-        const freshJson = await freshRes.json();
-        if (freshRes.ok) {
-          aiPromptTemplate = freshJson.data?.promptTemplate ?? '';
-        }
+      const saveJson = await saveRes.json().catch(() => null);
+      if (saveRes.ok && typeof saveJson?.data?.promptTemplate === 'string') {
+        aiPromptTemplate = saveJson.data.promptTemplate;
         isDefaultPrompt = true;
         showRevertResetPrompt = true;
+      } else {
+        aiSaveStatus = {
+          type: 'error',
+          message: saveJson?.error?.message ?? 'Failed to revert prompt',
+        };
       }
     } catch {
       aiSaveStatus = { type: 'error', message: 'Failed to revert prompt' };
+    } finally {
+      isRevertingPrompt = false;
     }
   }
 
   async function revertTagAliases() {
+    if (isRevertingTagAliases) return;
+    isRevertingTagAliases = true;
+    aiSaveStatus = null;
+    showRevertResetTagAliases = false;
     try {
-      aiTagAliasMap = '';
       const saveRes = await fetch('/api/v1/ai/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tagAliasMap: undefined }),
+        body: JSON.stringify({ tagAliasMap: null }),
       });
-      if (saveRes.ok) {
-        const freshRes = await fetch('/api/v1/ai/config');
-        const freshJson = await freshRes.json();
-        if (freshRes.ok) {
-          aiTagAliasMap = freshJson.data?.tagAliasMap ?? '';
-        }
+      const saveJson = await saveRes.json().catch(() => null);
+      if (saveRes.ok && typeof saveJson?.data?.tagAliasMap === 'string') {
+        aiTagAliasMap = saveJson.data.tagAliasMap;
+        tagAliasValidationError = null;
         isDefaultTagAliasMap = true;
         showRevertResetTagAliases = true;
+      } else {
+        aiSaveStatus = {
+          type: 'error',
+          message: saveJson?.error?.message ?? 'Failed to revert tag alias map',
+        };
       }
     } catch {
       aiSaveStatus = { type: 'error', message: 'Failed to revert tag alias map' };
+    } finally {
+      isRevertingTagAliases = false;
     }
   }
 
@@ -979,9 +1084,10 @@
                   <!-- Native button: text-link action; Button has no link variant. -->
                   <button
                     onclick={revertPrompt}
-                    class="text-accent hover:text-accent-hover mt-2 text-xs font-medium"
+                    disabled={isRevertingPrompt}
+                    class="text-accent hover:text-accent-hover mt-2 text-xs font-medium disabled:opacity-50"
                   >
-                    Revert to Default
+                    {isRevertingPrompt ? 'Reverting...' : 'Revert to Default'}
                   </button>
                 </div>
               </div>
@@ -1072,9 +1178,10 @@
                       <!-- Native button: text-link action; Button has no link variant. -->
                       <button
                         onclick={revertTagAliases}
-                        class="text-accent hover:text-accent-hover mt-2 text-xs font-medium"
+                        disabled={isRevertingTagAliases}
+                        class="text-accent hover:text-accent-hover mt-2 text-xs font-medium disabled:opacity-50"
                       >
-                        Revert to Default
+                        {isRevertingTagAliases ? 'Reverting...' : 'Revert to Default'}
                       </button>
                     </div>
                   </div>
@@ -1385,7 +1492,11 @@
         </Button>
       </div>
       {#if aiSaveStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[aiSaveStatus.type]}">
+        <div
+          role={aiSaveStatus.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[aiSaveStatus.type]}"
+        >
           {aiSaveStatus.message}
         </div>
       {/if}

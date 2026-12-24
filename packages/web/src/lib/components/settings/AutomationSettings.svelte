@@ -55,10 +55,12 @@
     analysis: 'Analysis',
     ai_processing: 'AI',
   };
-  let schedules = $state(
-    Object.fromEntries(
+  function buildEditableSchedules(
+    source: AutomationSettings,
+  ): Record<ScheduleTask, EditableSchedule> {
+    return Object.fromEntries(
       tasks.map((task) => {
-        const schedule = initialSettings.schedules[task];
+        const schedule = source.schedules[task];
         return [
           task,
           {
@@ -78,8 +80,10 @@
           },
         ];
       }),
-    ) as Record<ScheduleTask, EditableSchedule>,
-  );
+    ) as Record<ScheduleTask, EditableSchedule>;
+  }
+
+  let schedules = $state(buildEditableSchedules(initialSettings));
   let monthlyBudgetUsd = $state(initialSettings.ai.monthlyBudgetUsd);
   let maxDocumentsPerRun = $state(initialSettings.ai.maxDocumentsPerRun);
   let busy = $state<ScheduleTask | null>(null);
@@ -93,6 +97,20 @@
   let notificationLoadError = $state(false);
   let notificationBusy = $state<'save' | 'test' | null>(null);
   let notificationStatus = $state<{ ok: boolean; message: string } | null>(null);
+
+  let syncedSettings = initialSettings;
+  $effect(() => {
+    const next = settings;
+    if (next !== syncedSettings) {
+      syncedSettings = next;
+      schedules = buildEditableSchedules(next);
+      monthlyBudgetUsd = next.ai.monthlyBudgetUsd;
+      maxDocumentsPerRun = next.ai.maxDocumentsPerRun;
+      statuses = {};
+      notificationStatus = null;
+      void loadNotifications();
+    }
+  });
 
   async function loadNotifications() {
     notificationLoadError = false;
