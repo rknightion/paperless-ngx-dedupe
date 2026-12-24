@@ -20,6 +20,10 @@
   let { results, onapply, onreject, searchInputRef }: Props = $props();
 
   function handleKeydown(e: KeyboardEvent) {
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
+      return;
+    }
+
     // Skip if focus is in an input, textarea, select, or contenteditable
     const target = e.target as HTMLElement;
     if (shouldIgnoreAiShortcutTarget(target)) {

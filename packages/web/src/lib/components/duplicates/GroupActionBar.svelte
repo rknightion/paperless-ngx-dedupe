@@ -10,6 +10,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { Button, Checkbox, ConfirmDialog, RecycleBinPrompt, Spinner } from '$lib/components';
+  import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import { connectJobSSE } from '$lib/sse';
   import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon';
   import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircleIcon';
@@ -286,14 +287,20 @@
 </ConfirmDialog>
 
 {#if showRecycleBinPrompt}
-  <dialog
+  <ModalDialog
     open
-    onclick={(e) => {
-      if (e.target === e.currentTarget) goto(returnHref);
+    title="Delete Complete"
+    onclose={() => {
+      showRecycleBinPrompt = false;
+      void goto(returnHref);
     }}
-    class="border-border-hover bg-surface-raised rounded-overlay backdrop:bg-inverse/55 fixed inset-0 z-50 m-auto max-w-md border p-6 shadow-lg"
   >
-    <h2 class="text-ink text-lg font-semibold">Delete Complete</h2>
-    <RecycleBinPrompt {deletionRun} onclose={() => goto(returnHref)} />
-  </dialog>
+    <RecycleBinPrompt
+      {deletionRun}
+      onclose={() => {
+        showRecycleBinPrompt = false;
+        void goto(returnHref);
+      }}
+    />
+  </ModalDialog>
 {/if}

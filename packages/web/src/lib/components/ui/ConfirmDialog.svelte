@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { type Snippet } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
+  import { trapFocusInContainer } from './modal-focus';
 
   interface Props {
     open: boolean;
@@ -43,6 +44,8 @@
   let dialog: HTMLDialogElement | undefined = $state();
   let cancelButton: HTMLButtonElement | undefined = $state();
   let typed = $state('');
+  let wasOpen = false;
+  let restoreFocus: HTMLElement | null = null;
 
   const typedMismatch = $derived(requireTyped !== undefined && typed.trim() !== requireTyped);
   const disabled = $derived(confirmDisabled || typedMismatch);
@@ -51,14 +54,41 @@
       (typedMismatch ? `Type ${requireTyped} above to enable this button.` : undefined),
   );
 
+  function restoreFocusTarget() {
+    const target = restoreFocus;
+    restoreFocus = null;
+    if (target && target.isConnected && target !== document.body) {
+      target.focus();
+    }
+  }
+
+  function closeAndRestore() {
+    wasOpen = false;
+    if (dialog?.open) {
+      dialog.close();
+    }
+    restoreFocusTarget();
+  }
+
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
+    if (open && !wasOpen) {
+      wasOpen = true;
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      restoreFocus = active && !dialog.contains(active) ? active : null;
+      if (!dialog.open) {
+        dialog.showModal();
+      }
       // Focus opens on Cancel, never on the destructive button.
       cancelButton?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!open && wasOpen) {
+      closeAndRestore();
+    }
+  });
+
+  onDestroy(() => {
+    if (wasOpen) {
+      closeAndRestore();
     }
   });
 
@@ -67,10 +97,29 @@
   });
 
   function handleKeydown(e: KeyboardEvent) {
+    if (!dialog) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       oncancel();
+      return;
     }
+    if (e.key === 'Tab') {
+      trapFocusInContainer(e, dialog);
+    }
+  }
+
+  function handleCancel(e: Event) {
+    if (e.target !== dialog) return;
+    e.preventDefault();
+    oncancel();
+  }
+
+  function handleNativeClose() {
+    if (!wasOpen) return;
+    wasOpen = false;
+    restoreFocusTarget();
+    oncancel();
   }
 
   const confirmClasses = {
@@ -81,9 +130,15 @@
 
 <dialog
   bind:this={dialog}
+  tabindex="-1"
   onkeydown={handleKeydown}
+  oncancel={handleCancel}
+  onclose={handleNativeClose}
   onclick={(e) => {
-    if (e.target === dialog) oncancel();
+    if (e.target === dialog) {
+      e.stopPropagation();
+      oncancel();
+    }
   }}
   class="border-border-hover bg-surface-raised text-ink rounded-overlay backdrop:bg-inverse/55 m-auto w-[calc(100%-2rem)] max-w-[560px] border p-0 shadow-lg open:animate-[scale-in_var(--duration-base)_var(--ease-standard)]"
   aria-labelledby={`${dialogId}-title`}
