@@ -102,13 +102,18 @@ export interface DuplicateInboxPage {
 
 // ── Duplicate Group Filters ─────────────────────────────────────────────
 
+const groupStatusFilterSchema = z
+  .string()
+  .transform((v) => {
+    if (v.trim() === 'all') return undefined;
+    return v.split(',').filter((s) => GROUP_STATUS_VALUES.includes(s as GroupStatus));
+  })
+  .optional();
+
 export const duplicateGroupFiltersSchema = z.object({
   minConfidence: z.coerce.number().min(0).max(1).optional(),
   maxConfidence: z.coerce.number().min(0).max(1).optional(),
-  status: z
-    .string()
-    .transform((v) => v.split(',').filter((s) => GROUP_STATUS_VALUES.includes(s as GroupStatus)))
-    .optional(),
+  status: groupStatusFilterSchema,
   includeDeleted: z.coerce.boolean().optional(),
   sortBy: z
     .enum(['confidence', 'created_at', 'member_count', 'updated_at', 'status'])
@@ -514,10 +519,7 @@ export interface DocumentStats {
 export const similarityGraphFiltersSchema = z.object({
   minConfidence: z.coerce.number().min(0).max(1).optional(),
   maxConfidence: z.coerce.number().min(0).max(1).optional(),
-  status: z
-    .string()
-    .transform((v) => v.split(',').filter((s) => GROUP_STATUS_VALUES.includes(s as GroupStatus)))
-    .optional(),
+  status: groupStatusFilterSchema,
   maxGroups: z.coerce.number().int().min(1).max(500).default(100),
 });
 
