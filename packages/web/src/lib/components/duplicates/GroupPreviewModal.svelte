@@ -13,6 +13,7 @@
 
   let { open, groupId, groupTitle, confidenceScore, paperlessUrl, onclose }: Props = $props();
 
+  const memberSelectId = $props.id();
   let dialog: HTMLDialogElement | undefined = $state();
   let loadState: 'idle' | 'loading' | 'loaded' | 'error' = $state('idle');
   let members: DuplicateGroupMember[] = $state([]);
@@ -89,8 +90,13 @@
         >
           Open Full Detail &rarr;
         </a>
-        <button onclick={onclose} class="text-muted hover:text-ink text-xl leading-none">
-          &times;
+        <button
+          type="button"
+          onclick={onclose}
+          aria-label="Close"
+          class="text-muted hover:text-ink text-xl leading-none"
+        >
+          <span aria-hidden="true">&times;</span>
         </button>
       </div>
     </div>
@@ -109,12 +115,19 @@
       {#if secondaryMembers.length > 1}
         <div class="mb-4">
           {#if secondaryMembers.length <= 4}
-            <div class="border-border flex w-fit max-w-full flex-wrap border">
+            <div
+              role="group"
+              aria-label="Comparison document"
+              class="border-border flex w-fit max-w-full flex-wrap border"
+            >
               {#each secondaryMembers as sec, i (sec.documentId)}
                 <button
+                  type="button"
                   onclick={() => {
                     selectedSecondaryIndex = i;
                   }}
+                  aria-pressed={selectedSecondaryIndex === i}
+                  title={sec.title ?? 'Untitled'}
                   class="border-border h-[26px] border-r px-3 text-sm last:border-r-0 {selectedSecondaryIndex ===
                   i
                     ? 'bg-selected text-ink font-medium'
@@ -127,7 +140,11 @@
               {/each}
             </div>
           {:else}
+            <label for={memberSelectId} class="text-muted mb-1 block text-xs font-medium">
+              Comparison document
+            </label>
             <select
+              id={memberSelectId}
               value={selectedSecondaryIndex}
               onchange={(e) => {
                 selectedSecondaryIndex = Number((e.target as HTMLSelectElement).value);

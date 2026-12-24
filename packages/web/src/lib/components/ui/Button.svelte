@@ -27,8 +27,12 @@
     fullWidth?: boolean;
     title?: string;
     ariaLabel?: string;
+    ariaExpanded?: boolean;
+    ariaControls?: string;
     /** id of an element explaining the control, e.g. why it is disabled. */
     describedBy?: string;
+    /** The button element, for callers that restore focus to a trigger. */
+    ref?: HTMLButtonElement | null;
     class?: string;
     onclick?: (e: MouseEvent) => void;
     children?: Snippet;
@@ -47,7 +51,10 @@
     fullWidth = false,
     title,
     ariaLabel,
+    ariaExpanded,
+    ariaControls,
     describedBy,
+    ref = $bindable(null),
     class: className = '',
     onclick,
     children,
@@ -115,11 +122,14 @@
   </a>
 {:else}
   <button
+    bind:this={ref}
     {type}
     class={classes}
     disabled={inactive}
     {title}
     aria-label={ariaLabel}
+    aria-expanded={ariaExpanded}
+    aria-controls={ariaControls}
     aria-describedby={describedBy}
     aria-busy={loading ? 'true' : undefined}
     {onclick}

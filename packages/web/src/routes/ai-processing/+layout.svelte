@@ -40,8 +40,56 @@
 
   // ── Process Scope Dropdown ──
   let showProcessMenu = $state(false);
+  let scopeMenuContainerRef: HTMLDivElement | undefined = $state();
+  let scopeButtonRef = $state<HTMLButtonElement | null>(null);
+  let pointerDownInScopeMenu = false;
   let showDocPicker = $state(false);
   let confirmReprocessAll = $state(false);
+
+  $effect(() => {
+    if (!showProcessMenu) return;
+
+    function handleDocumentKeydown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      showProcessMenu = false;
+      scopeButtonRef?.focus();
+    }
+
+    function handleDocumentPointerdown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && scopeMenuContainerRef?.contains(target)) {
+        pointerDownInScopeMenu = true;
+        return;
+      }
+      showProcessMenu = false;
+    }
+
+    function handleDocumentPointerup() {
+      pointerDownInScopeMenu = false;
+    }
+
+    document.addEventListener('keydown', handleDocumentKeydown);
+    document.addEventListener('pointerdown', handleDocumentPointerdown);
+    document.addEventListener('pointerup', handleDocumentPointerup);
+    document.addEventListener('pointercancel', handleDocumentPointerup);
+    return () => {
+      pointerDownInScopeMenu = false;
+      document.removeEventListener('keydown', handleDocumentKeydown);
+      document.removeEventListener('pointerdown', handleDocumentPointerdown);
+      document.removeEventListener('pointerup', handleDocumentPointerup);
+      document.removeEventListener('pointercancel', handleDocumentPointerup);
+    };
+  });
+
+  function handleScopeMenuFocusout(event: FocusEvent) {
+    if (!showProcessMenu) return;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && scopeMenuContainerRef?.contains(nextTarget)) return;
+    if (nextTarget || !pointerDownInScopeMenu) {
+      showProcessMenu = false;
+    }
+  }
 
   // ── Derived ──
   const stats = $derived(data.stats);
@@ -322,57 +370,63 @@
       <Button onclick={handleProcessNew} loading={isProcessing} icon={PlayIcon}>
         {isProcessing ? 'Processing...' : isResumable ? 'Resume' : 'Process new'}
       </Button>
-      <div class="relative">
+      <div bind:this={scopeMenuContainerRef} class="relative" onfocusout={handleScopeMenuFocusout}>
         <Button
+          bind:ref={scopeButtonRef}
           variant="outline"
           icon={CaretDownIcon}
           ariaLabel="Choose AI processing scope"
+          ariaExpanded={showProcessMenu}
+          ariaControls="ai-processing-scope-menu"
           onclick={() => (showProcessMenu = !showProcessMenu)}
           disabled={isProcessing}
         />
-        {#if showProcessMenu}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="border-border-hover bg-surface-raised absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border shadow-lg"
-            onmouseleave={() => (showProcessMenu = false)}
+        <div
+          id="ai-processing-scope-menu"
+          class="border-border-hover bg-surface-raised absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border shadow-lg {showProcessMenu
+            ? ''
+            : 'hidden'}"
+        >
+          <!-- Menu items below stay inline: Button is a centred control and cannot
+               express a full-bleed, left-aligned row inside a popover menu. -->
+          <button
+            type="button"
+            onclick={handleProcessNew}
+            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
           >
-            <!-- Menu items below stay inline: Button is a centred control and cannot
-                 express a full-bleed, left-aligned row inside a popover menu. -->
+            <PlayIcon class="h-3.5 w-3.5" aria-hidden="true" /> Process new
+          </button>
+          {#if stats.failed > 0}
             <button
-              onclick={handleProcessNew}
+              type="button"
+              onclick={handleRetryFailed}
               class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
             >
-              <PlayIcon class="h-3.5 w-3.5" /> Process new
+              <ArrowsClockwiseIcon class="h-3.5 w-3.5" aria-hidden="true" /> Retry failed
             </button>
-            {#if stats.failed > 0}
-              <button
-                onclick={handleRetryFailed}
-                class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
-              >
-                <ArrowsClockwiseIcon class="h-3.5 w-3.5" /> Retry failed
-              </button>
-            {/if}
-            <button
-              onclick={() => {
-                showProcessMenu = false;
-                showDocPicker = true;
-              }}
-              class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
-            >
-              <FileTextIcon class="h-3.5 w-3.5" /> Process selected...
-            </button>
-            <div class="border-border border-t"></div>
-            <button
-              onclick={() => {
-                showProcessMenu = false;
-                confirmReprocessAll = true;
-              }}
-              class="text-ember hover:bg-ember-light flex w-full items-center gap-2 px-4 py-2 text-sm"
-            >
-              <WarningCircleIcon class="h-3.5 w-3.5" /> Re-run entire library
-            </button>
-          </div>
-        {/if}
+          {/if}
+          <button
+            type="button"
+            onclick={() => {
+              showProcessMenu = false;
+              showDocPicker = true;
+            }}
+            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
+          >
+            <FileTextIcon class="h-3.5 w-3.5" aria-hidden="true" /> Process selected...
+          </button>
+          <div class="border-border border-t"></div>
+          <button
+            type="button"
+            onclick={() => {
+              showProcessMenu = false;
+              confirmReprocessAll = true;
+            }}
+            class="text-ember hover:bg-ember-light flex w-full items-center gap-2 px-4 py-2 text-sm"
+          >
+            <WarningCircleIcon class="h-3.5 w-3.5" aria-hidden="true" /> Re-run entire library
+          </button>
+        </div>
       </div>
     </div>
   </header>
