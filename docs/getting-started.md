@@ -62,6 +62,8 @@ confidence percentage and clamps it to the same range.
 In direct links to the list or graph, `minConfidence` and `maxConfidence` use values from `0` to
 `1`. An out-of-range or non-numeric confidence value returns HTTP 400. Check the link's query
 parameters and use values in that range; in the review inbox, the minimum must not exceed the maximum.
+In the legacy list, choosing **All** under **Status** keeps you in that list. Deleted groups are
+excluded by default; use the **Deleted** review queue to see them.
 
 ### 6. Batch Operations
 

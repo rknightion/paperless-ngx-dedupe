@@ -7,6 +7,12 @@ reader: operator
 
 # Troubleshooting
 
+## Job progress disconnects
+
+If live progress disconnects, the app checks the job status and attempts to reconnect. If it cannot
+recover the connection, the job may still be running. Check **Jobs** for its status before retrying
+an operation, especially a deletion, restore or AI apply.
+
 ## Paperless-NGX Connection Issues
 
 ### "Connection refused" or timeout errors

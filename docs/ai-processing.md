@@ -20,7 +20,7 @@ AI processing is disabled by default. Configure its environment before starting 
 | `AI_OPENAI_BASE_URL` | No | - | Absolute http or https base URL for an OpenAI-compatible server or Cloudflare AI Gateway |
 | `AI_OPENAI_GATEWAY_TOKEN` | No | - | Cloudflare AI Gateway token; requires an https gateway base URL |
 | `AI_OPENAI_API_STYLE` | No | `responses` | Request API: `responses` or `chat` |
-| `AI_OPENAI_TIMEOUT_MS` | No | `900000` | Per-attempt request timeout in milliseconds |
+| `AI_OPENAI_TIMEOUT_MS` | No | `900000` for batch; `60000` for single-result reprocess | Per-attempt request timeout in milliseconds; overrides both defaults |
 
 The API key is required when `AI_ENABLED=true` unless `AI_OPENAI_BASE_URL` is set.
 
@@ -52,8 +52,7 @@ is sent explicitly instead of omitted, so servers such as Ollama turn thinking o
 reported prompt, completion and cached token usage is retained even for rejected output. Model names are entered manually, and extraction quality depends on the model.
 Failures remain isolated to each document. Scheduled processing uses cached prices or the custom prices described below.
 
-Interactive requests keep their existing retry cap and 60-second timeout. Leaving both variables unset keeps
-the default OpenAI endpoint, authentication requirement and request behaviour.
+Leaving both variables unset keeps the default OpenAI endpoint, authentication requirement and request behaviour.
 
 ## Configuration
 
@@ -145,7 +144,7 @@ Processing runs as a background job with real-time progress via SSE:
 
 Documents without text content are skipped automatically. When re-processing, existing results are overwritten.
 
-Single-result reprocess uses a 60-second client timeout and at most two retries for lower interactive latency.
+Single-result reprocess uses a 60000ms client timeout by default and at most two retries. `AI_OPENAI_TIMEOUT_MS` overrides the timeout for both batch and single-result requests.
 
 ## Reviewing Results
 
@@ -255,6 +254,10 @@ Before applying results in bulk, you can run a preflight check (`POST /api/v1/ai
 
 ## Confidence Thresholds
 
+Confidence filters, grouping and the preflight distribution use the average of the title,
+correspondent, document type and tags scores. Missing scores count as zero. High confidence is
+at least 0.8, medium is at least 0.5 and below 0.8, and low is below 0.5.
+
 Confidence thresholds highlight uncertain suggestions during review and preflight. Each
 suggestion's per-field confidence score is checked against configurable thresholds:
 
@@ -275,6 +278,9 @@ An exact cached model price takes precedence. With `AI_OPENAI_BASE_URL` set,
 zero prices are valid for a local model; without it, both prices at zero retain
 the unknown-price guard. Scheduled AI still requires a positive monthly budget
 and a document cap, even for free requests.
+
+Estimates use standard rates. Per-result estimates use the cache-read rate for reported cached
+input tokens when available. Detailed estimates show a range based on whether the system prompt is cached.
 
 For custom servers with an unknown tokenizer, scheduled requests reserve one
 token per UTF-8 byte of the complete serialized request plus the framing allowance.

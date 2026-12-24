@@ -838,7 +838,10 @@ Query params:
 - `minConfidence`, `maxConfidence`: filter by confidence range (`0..1`)
 - `provider`: filter by AI provider name
 - `model`: filter by AI model name
+- `changedOnly`: `true` includes results with a changed title, correspondent, document type or tags, or at least one suggested custom field
 - `limit`, `offset`
+
+Confidence filters use the four-field average described in [AI processing](ai-processing.md#confidence-thresholds).
 
 ```json
 {
@@ -849,7 +852,7 @@ Query params:
       "suggestedCorrespondent": "Amazon",
       "suggestedDocumentType": "Invoice",
       "suggestedTags": ["shopping", "2024"],
-      "confidence": { "correspondent": 0.95, "documentType": 0.90, "tags": 0.80 },
+      "confidence": { "title": 0.90, "correspondent": 0.95, "documentType": 0.90, "tags": 0.80 },
       "currentCorrespondent": null,
       "appliedStatus": "pending_review"
     }
@@ -1088,6 +1091,7 @@ Optional filter query params:
 - `status`, `search`, `failed` (`true`), `minConfidence`, `maxConfidence`, `provider`, `model`, `changedOnly` (`true`)
 
 Returns grouped result counts and summaries.
+Confidence bands and filters use the same average as the [AI review](ai-processing.md#confidence-thresholds).
 
 ### POST /api/v1/ai/results/:id/revert/preview
 
