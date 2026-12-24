@@ -17,6 +17,7 @@
   let isEmptying = $state(false);
   let showEmptyConfirm = $state(false);
   let emptyResult = $state<{ success: boolean; error?: string } | null>(null);
+  let closeButtonRef = $state<HTMLButtonElement | null>(null);
 
   async function fetchTrashCount() {
     isLoading = true;
@@ -59,6 +60,15 @@
 
   $effect(() => {
     fetchTrashCount();
+  });
+
+  $effect(() => {
+    if (
+      emptyResult?.success &&
+      (!document.activeElement || document.activeElement === document.body)
+    ) {
+      closeButtonRef?.focus();
+    }
   });
 </script>
 
@@ -112,7 +122,7 @@
 
   {#if onclose}
     <div class="mt-4 flex justify-end">
-      <Button variant="secondary" onclick={onclose}>Close</Button>
+      <Button bind:ref={closeButtonRef} variant="secondary" onclick={onclose}>Close</Button>
     </div>
   {/if}
 </div>

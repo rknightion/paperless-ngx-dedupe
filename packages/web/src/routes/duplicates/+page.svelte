@@ -10,6 +10,7 @@
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
+  import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import BulkDeletePreview from '$lib/components/duplicates/BulkDeletePreview.svelte';
   import DuplicateInboxFilters from '$lib/components/duplicates/DuplicateInboxFilters.svelte';
   import DuplicateInboxList from '$lib/components/duplicates/DuplicateInboxList.svelte';
@@ -27,6 +28,7 @@
   let showDeletePreview = $state(false);
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
+  let pageHeading = $state<HTMLHeadingElement | null>(null);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let previewGroup = $state<{
@@ -156,7 +158,9 @@
 <div class="space-y-4">
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
     <div class="flex items-baseline gap-3">
-      <h1 class="text-ink text-2xl font-bold tracking-tight">Duplicate Groups</h1>
+      <h1 bind:this={pageHeading} tabindex="-1" class="text-ink text-2xl font-bold tracking-tight">
+        Duplicate Groups
+      </h1>
       <span class="text-muted font-mono text-sm tabular-nums">{data.total}</span>
     </div>
     <div class="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap">
@@ -313,14 +317,14 @@
 />
 
 {#if showRecycleBinPrompt}
-  <dialog
+  <ModalDialog
     open
-    aria-labelledby="delete-complete-title"
-    class="border-border-hover bg-surface-raised rounded-overlay backdrop:bg-inverse/55 fixed inset-0 z-50 m-auto max-w-md border p-6 shadow-lg"
+    title="Delete complete"
+    fallbackFocus={pageHeading}
+    onclose={() => (showRecycleBinPrompt = false)}
   >
-    <h2 id="delete-complete-title" class="text-ink text-lg font-semibold">Delete complete</h2>
     <RecycleBinPrompt {deletionRun} onclose={() => (showRecycleBinPrompt = false)} />
-  </dialog>
+  </ModalDialog>
 {/if}
 
 {#if previewGroup}

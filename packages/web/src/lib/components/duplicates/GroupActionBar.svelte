@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
@@ -10,6 +10,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { Button, Checkbox, ConfirmDialog, RecycleBinPrompt, Spinner } from '$lib/components';
+  import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import { connectJobSSE } from '$lib/sse';
   import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon';
   import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircleIcon';
@@ -56,9 +57,16 @@
   let mergeGeneration = 0;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
+  let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
 
   onDestroy(() => deleteStream?.close());
+
+  async function closeRecycleBinPrompt() {
+    showRecycleBinPrompt = false;
+    await tick();
+    await goto(returnHref);
+  }
 
   async function previewMerge(enabled: boolean) {
     mergeMetadata = enabled;
@@ -204,6 +212,7 @@
     </Button>
 
     <Button
+      bind:ref={deleteButtonRef}
       variant="destructive"
       ariaLabel="Delete Duplicates"
       describedBy={deleteCountId}
@@ -286,14 +295,12 @@
 </ConfirmDialog>
 
 {#if showRecycleBinPrompt}
-  <dialog
+  <ModalDialog
     open
-    onclick={(e) => {
-      if (e.target === e.currentTarget) goto(returnHref);
-    }}
-    class="border-border-hover bg-surface-raised rounded-overlay backdrop:bg-inverse/55 fixed inset-0 z-50 m-auto max-w-md border p-6 shadow-lg"
+    title="Delete Complete"
+    fallbackFocus={deleteButtonRef}
+    onclose={() => void closeRecycleBinPrompt()}
   >
-    <h2 class="text-ink text-lg font-semibold">Delete Complete</h2>
-    <RecycleBinPrompt {deletionRun} onclose={() => goto(returnHref)} />
-  </dialog>
+    <RecycleBinPrompt {deletionRun} onclose={() => void closeRecycleBinPrompt()} />
+  </ModalDialog>
 {/if}
