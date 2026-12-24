@@ -262,6 +262,21 @@ describe('duplicate inbox API', () => {
     });
   });
 
+  it('preserves the legacy offset API contract for status=all', async () => {
+    const response = await GET({
+      url: new URL('http://localhost/api/v1/duplicates?status=all'),
+      locals: { db: {} },
+    } as never);
+
+    expect(response.status).toBe(200);
+    expect(mocks.listDuplicateInbox).not.toHaveBeenCalled();
+    expect(mocks.getDuplicateGroups).toHaveBeenCalledWith(
+      {},
+      { sortBy: 'confidence', sortOrder: 'desc' },
+      { limit: 50, offset: 0 },
+    );
+  });
+
   it('adds a signed primary thumbnail only when media is requested', async () => {
     mocks.getDuplicateGroups.mockReturnValue({
       items: [

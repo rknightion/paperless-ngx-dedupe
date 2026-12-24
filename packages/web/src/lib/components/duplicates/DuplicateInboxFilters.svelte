@@ -31,6 +31,7 @@
     } else {
       params.delete('queue');
       params.delete('correspondent');
+      params.set('status', params.get('status') ?? 'all');
     }
     params.delete('cursor');
     params.delete('offset');
@@ -149,7 +150,7 @@
           value={page.url.searchParams.get('status') ?? 'all'}
           onchange={(event) => {
             const value = (event.target as HTMLSelectElement).value;
-            navigate({ status: value === 'all' ? '' : value }, 'legacy');
+            navigate({ status: value }, 'legacy');
           }}
           class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
         >

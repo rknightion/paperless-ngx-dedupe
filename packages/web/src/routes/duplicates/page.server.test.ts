@@ -122,6 +122,42 @@ describe('duplicate inbox page load', () => {
     });
   });
 
+  it('keeps status=all on the legacy page query and empty URL on the review inbox', async () => {
+    const legacyAll = await load({
+      url: new URL('http://localhost/duplicates?status=all'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_URL: 'http://paperless.internal' },
+      },
+    } as never);
+
+    expect(mocks.listDuplicateInbox).not.toHaveBeenCalled();
+    expect(mocks.getDuplicateGroups).toHaveBeenCalledWith(
+      {},
+      { sortBy: 'confidence', sortOrder: 'desc' },
+      { limit: 50, offset: 0 },
+    );
+    expect(legacyAll).toMatchObject({
+      paginationMode: 'legacy',
+    });
+
+    vi.clearAllMocks();
+
+    const inboxDefault = await load({
+      url: new URL('http://localhost/duplicates'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_URL: 'http://paperless.internal' },
+      },
+    } as never);
+
+    expect(mocks.getDuplicateGroups).not.toHaveBeenCalled();
+    expect(mocks.listDuplicateInbox).toHaveBeenCalledWith({}, { queue: 'pending', limit: 50 });
+    expect(inboxDefault).toMatchObject({
+      paginationMode: 'inbox',
+    });
+  });
+
   it.each([
     'queue=pending&minConfidence=99',
     'queue=pending&maxConfidence=-0.5',
