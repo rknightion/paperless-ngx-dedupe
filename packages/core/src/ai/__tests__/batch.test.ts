@@ -1644,3 +1644,254 @@ describe('rate limit retry queue', () => {
     expect(result.failed).toBe(0);
   });
 });
+
+describe('processBatch consolidated selection semantics', () => {
+  let db: AppDatabase;
+  let sqlite: ReturnType<typeof createDatabaseWithHandle>['sqlite'];
+
+  beforeEach(async () => {
+    const handle = createDatabaseWithHandle(':memory:');
+    db = handle.db;
+    sqlite = handle.sqlite;
+    await migrateDatabase(handle.sqlite);
+  });
+
+  function seedSelectionFixture() {
+    db.insert(document)
+      .values([
+        {
+          id: 'doc-c',
+          paperlessId: 3,
+          title: 'Doc C',
+          correspondent: 'Vendor C',
+          documentType: 'Invoice',
+          tagsJson: '["c"]',
+          customFieldsJson: '[{"field":1,"value":"c"}]',
+          processingStatus: 'completed',
+          lastChangedBySyncGenerationId: 'gen-1',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-a',
+          paperlessId: 1,
+          title: 'Doc A',
+          correspondent: 'Vendor A',
+          documentType: 'Receipt',
+          tagsJson: '["a"]',
+          customFieldsJson: '[{"field":1,"value":"a"}]',
+          processingStatus: 'completed',
+          lastChangedBySyncGenerationId: 'gen-1',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-b',
+          paperlessId: 2,
+          title: 'Doc B (already gen-1)',
+          correspondent: 'Vendor B',
+          documentType: 'Letter',
+          tagsJson: '["b"]',
+          customFieldsJson: '[]',
+          processingStatus: 'completed',
+          lastChangedBySyncGenerationId: 'gen-1',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'doc-d',
+          paperlessId: 4,
+          title: 'Doc D (empty content)',
+          correspondent: 'Vendor D',
+          documentType: 'Memo',
+          tagsJson: '["d"]',
+          customFieldsJson: '[]',
+          processingStatus: 'completed',
+          lastChangedBySyncGenerationId: 'gen-2',
+          syncedAt: '2026-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+
+    db.insert(documentContent)
+      .values([
+        { documentId: 'doc-c', fullText: 'Content C', contentHash: 'hc' },
+        { documentId: 'doc-a', fullText: 'Content A', contentHash: 'ha' },
+        { documentId: 'doc-b', fullText: 'Content B', contentHash: 'hb' },
+        { documentId: 'doc-d', fullText: '', contentHash: 'hd' },
+      ])
+      .run();
+
+    db.insert(aiProcessingResult)
+      .values([
+        {
+          id: 'res-a',
+          documentId: 'doc-a',
+          paperlessId: 1,
+          provider: 'openai',
+          model: 'old-model',
+          appliedStatus: 'pending_review',
+          syncGenerationId: 'gen-0',
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'res-b',
+          documentId: 'doc-b',
+          paperlessId: 2,
+          provider: 'openai',
+          model: 'old-model',
+          appliedStatus: 'pending_review',
+          syncGenerationId: 'gen-1',
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ])
+      .run();
+  }
+
+  it.each([
+    {
+      branch: 'syncGenerationId',
+      batchOptions: { syncGenerationId: 'gen-1' },
+      expectedOrderedDocIds: ['doc-a', 'doc-c'],
+      expectedTitles: ['Doc A', 'Doc C'],
+    },
+    {
+      branch: 'documentIds',
+      batchOptions: { documentIds: ['doc-c', 'doc-a', 'doc-d'] as string[] },
+      expectedOrderedDocIds: ['doc-a', 'doc-c'],
+      expectedTitles: ['Doc A', 'Doc C'],
+    },
+    {
+      branch: 'reprocess',
+      batchOptions: { reprocess: true },
+      expectedOrderedDocIds: ['doc-a', 'doc-b', 'doc-c'],
+      expectedTitles: ['Doc A', 'Doc B (already gen-1)', 'Doc C'],
+    },
+    {
+      branch: 'unprocessed',
+      batchOptions: {},
+      expectedOrderedDocIds: ['doc-c'],
+      expectedTitles: ['Doc C'],
+    },
+  ] as const)(
+    'preserves selection, document.id ordering, and projected metadata for $branch branch',
+    async ({ batchOptions, expectedOrderedDocIds, expectedTitles }) => {
+      seedSelectionFixture();
+      const extractedTitles: string[] = [];
+      const provider = createMockProvider({
+        extractFn: vi.fn(async (req) => {
+          const match = req.userPrompt.match(/^Document Title\n(.+)\n\nDocument Text/);
+          if (match) extractedTitles.push(match[1]);
+          return {
+            response: {
+              title: 'Suggested',
+              correspondent: 'Vendor',
+              documentType: 'Invoice',
+              tags: [],
+              confidence: { title: 0.9, correspondent: 0.9, documentType: 0.9, tags: 0.9 },
+              evidence: 'ok',
+            },
+            usage: { promptTokens: 10, completionTokens: 5 },
+          };
+        }),
+      });
+
+      const result = await processBatch(db, {
+        provider,
+        client: createMockClient(),
+        config: { ...config, batchSize: 1 },
+        ...batchOptions,
+      });
+
+      expect(extractedTitles).toEqual(expectedTitles);
+      expect(result.succeeded).toBe(expectedOrderedDocIds.length);
+
+      for (const docId of expectedOrderedDocIds) {
+        const doc = db.select().from(document).where(eq(document.id, docId)).get()!;
+        const stored = db
+          .select()
+          .from(aiProcessingResult)
+          .where(eq(aiProcessingResult.documentId, docId))
+          .get()!;
+        expect({
+          currentTitle: stored.currentTitle,
+          currentCorrespondent: stored.currentCorrespondent,
+          currentDocumentType: stored.currentDocumentType,
+          currentTagsJson: stored.currentTagsJson,
+          currentCustomFieldsJson: stored.currentCustomFieldsJson,
+        }).toEqual({
+          currentTitle: doc.title,
+          currentCorrespondent: doc.correspondent,
+          currentDocumentType: doc.documentType,
+          currentTagsJson: doc.tagsJson,
+          currentCustomFieldsJson: doc.customFieldsJson,
+        });
+      }
+
+      if (batchOptions && 'documentIds' in batchOptions) {
+        expect(result.skipped).toBe(1);
+        const skippedRow = db
+          .select()
+          .from(aiProcessingResult)
+          .where(eq(aiProcessingResult.documentId, 'doc-d'))
+          .get()!;
+        expect(skippedRow.appliedStatus).toBe('skipped');
+        expect(skippedRow.failureType).toBe('no_content');
+        expect(skippedRow.currentTitle).toBe('Doc D (empty content)');
+      }
+    },
+  );
+
+  it('keeps the 25-document default limit when syncGenerationId is set without maxDocuments', async () => {
+    const docs = Array.from({ length: 26 }, (_, index) => ({
+      id: `gen-doc-${String(index + 1).padStart(2, '0')}`,
+      paperlessId: index + 1,
+      title: `Gen Doc ${index + 1}`,
+      processingStatus: 'completed',
+      lastChangedBySyncGenerationId: 'gen-cap',
+      syncedAt: '2026-01-01T00:00:00Z',
+    }));
+    db.insert(document).values(docs).run();
+    db.insert(documentContent)
+      .values(
+        docs.map((d) => ({
+          documentId: d.id,
+          fullText: `Text for ${d.id}`,
+          contentHash: `hash-${d.id}`,
+        })),
+      )
+      .run();
+
+    const provider = createMockProvider();
+    const result = await processBatch(db, {
+      provider,
+      client: createMockClient(),
+      config,
+      syncGenerationId: 'gen-cap',
+    });
+
+    expect(result.totalDocuments).toBe(25);
+    expect(result.succeeded).toBe(25);
+    expect(provider.extract).toHaveBeenCalledTimes(25);
+  });
+
+  it('short-circuits empty documentIds without querying document rows from SQLite', async () => {
+    seedSelectionFixture();
+    const prepareSpy = vi.spyOn(sqlite, 'prepare');
+    const provider = createMockProvider();
+
+    const result = await processBatch(db, {
+      provider,
+      client: createMockClient(),
+      config,
+      documentIds: [],
+    });
+
+    expect(result.totalDocuments).toBe(0);
+    expect(provider.extract).not.toHaveBeenCalled();
+    expect(
+      prepareSpy.mock.calls.some(
+        ([statement]) =>
+          typeof statement === 'string' && statement.toLowerCase().includes('from "document"'),
+      ),
+    ).toBe(false);
+    prepareSpy.mockRestore();
+  });
+});

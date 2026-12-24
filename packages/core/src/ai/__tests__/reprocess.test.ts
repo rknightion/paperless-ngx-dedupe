@@ -172,6 +172,9 @@ describe('single AI result reprocessing revisions', () => {
   });
 
   it('snapshots the prior result transactionally before recording reprocess failure', async () => {
+    db.update(aiProcessingResult)
+      .set({ promptTokens: 42, completionTokens: 8, estimatedCostUsd: 0.0012 })
+      .run();
     const provider: AiProviderInterface = {
       provider: 'openai',
       extract: vi.fn().mockRejectedValue(new AiExtractionError('timeout', 'Request timed out')),
@@ -200,6 +203,9 @@ describe('single AI result reprocessing revisions', () => {
       appliedStatus: 'failed',
       errorMessage: '[timeout] Request timed out',
       failureType: 'timeout',
+      promptTokens: 42,
+      completionTokens: 8,
+      estimatedCostUsd: 0.0012,
     });
   });
 });
