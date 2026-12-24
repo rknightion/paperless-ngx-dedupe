@@ -624,6 +624,21 @@ export {
 } from './ai/budget.js';
 export type { AiBudgetReservationView } from './ai/budget.js';
 export { clearAiResultHistory, replaceAiResultWithRevision } from './ai/history.js';
+export {
+  previewAiPrompt,
+  promptPreviewInputSchema,
+  PromptPreviewDocumentNotFoundError,
+  PromptPreviewNoContentError,
+  PromptPreviewValidationError,
+} from './ai/prompt-preview.js';
+export type {
+  AiPromptPreviewCustomField,
+  AiPromptPreviewFailure,
+  AiPromptPreviewResult,
+  AiPromptPreviewSuccess,
+  PreviewAiPromptOptions,
+  PromptPreviewInput,
+} from './ai/prompt-preview.js';
 export { sendNotification } from './notifications/send.js';
 export type { NotificationConfig, NotificationDelivery } from './notifications/send.js';
 export type { NotificationEvent } from './notifications/format.js';

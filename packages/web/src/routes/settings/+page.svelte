@@ -29,6 +29,7 @@
   import DatabaseBackupSettings from '$lib/components/settings/DatabaseBackupSettings.svelte';
   import DiagnosticsSettings from '$lib/components/settings/DiagnosticsSettings.svelte';
   import CustomFieldPolicySettings from '$lib/components/settings/CustomFieldPolicySettings.svelte';
+  import PromptPreviewPanel from '$lib/components/settings/PromptPreviewPanel.svelte';
 
   const reasoningEffortOptions = [
     { value: 'none', label: 'None' },
@@ -1342,6 +1343,25 @@
               rows="12"
               class="border-border-hover bg-surface-raised text-ink w-full rounded-sm border px-3 py-2 font-mono text-xs leading-relaxed"
             ></textarea>
+            <PromptPreviewPanel
+              draft={{
+                promptTemplate: aiPromptTemplate,
+                model: aiModel,
+                reasoningEffort: aiReasoningEffort,
+                maxContentLength: aiMaxContentLength,
+                includeCorrespondents: aiIncludeCorrespondents,
+                includeDocumentTypes: aiIncludeDocumentTypes,
+                includeTags: aiIncludeTags,
+                tagAliasesEnabled: aiTagAliasesEnabled,
+                tagAliasMap: aiTagAliasMap,
+                extractCustomFields: aiExtractCustomFields,
+                confidenceThresholdGlobal: aiConfidenceGlobal / 100,
+                confidenceThresholdTitle: aiConfidenceTitle / 100,
+                confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
+                confidenceThresholdDocumentType: aiConfidenceDocType / 100,
+                confidenceThresholdTags: aiConfidenceTags / 100,
+              }}
+            />
           </div>
         {/if}
       </div>

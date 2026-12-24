@@ -607,4 +607,136 @@ test.describe('Settings Page', () => {
       await request.put('/api/v1/ai/config', { data: originalAi });
     }
   });
+
+  test('live prompt preview shows paid-call notice, tests unsaved prompt without saving, and surfaces budget errors', async ({
+    page,
+    request,
+  }) => {
+    const invalidRes = await request.post('/api/v1/ai/prompt-preview', {
+      data: {
+        documentId: 'doc-1',
+        promptTemplate: 'Test',
+        apiKey: 'sk-client-supplied',
+      },
+    });
+    expect(invalidRes.status()).toBe(400);
+
+    const missingDocRes = await request.post('/api/v1/ai/prompt-preview', {
+      data: {
+        documentId: 'non-existent-doc-id',
+        promptTemplate: 'Test prompt',
+      },
+    });
+    expect(missingDocRes.status()).toBe(404);
+
+    const originalAi = (await (await request.get('/api/v1/ai/config')).json()).data;
+    const originalResults = (await (await request.get('/api/v1/ai/results')).json()).data;
+
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'AI Processing' }).click();
+    await page.getByRole('button', { name: 'Show Prompt Template' }).click();
+
+    const previewPanel = page.getByTestId('prompt-preview-panel');
+    await expect(previewPanel).toBeVisible();
+    await expect(page.getByTestId('prompt-preview-paid-notice')).toContainText('paid AI API call');
+    await expect(page.getByTestId('prompt-preview-paid-notice')).toContainText('monthly budget');
+
+    // Search for a specific seeded document in the picker
+    await page.locator('#prompt-preview-search').fill('Test Document 3');
+    await previewPanel.getByRole('button', { name: 'Search' }).click();
+    const docSelect = page.locator('#prompt-preview-document');
+    await expect(docSelect).toContainText('#3 Test Document 3');
+
+    // Edit prompt template without saving
+    const unsavedPrompt = 'UNSAVED_E2E_PROMPT_DRAFT\n{{existing_tags}}';
+    await page.getByLabel('Prompt Template').fill(unsavedPrompt);
+
+    let capturedBody: Record<string, unknown> | null = null;
+    await page.route('**/api/v1/ai/prompt-preview', async (route) => {
+      capturedBody = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            ok: true,
+            document: {
+              id: capturedBody.documentId,
+              paperlessId: 3,
+              title: 'Test Document 3',
+              correspondent: 'Charlie LLC',
+              documentType: 'Contract',
+              tags: ['important'],
+            },
+            model: 'gpt-6-luna',
+            apiStyle: 'responses',
+            suggestions: {
+              title: 'Charlie Contract 2024',
+              correspondent: 'Charlie LLC',
+              documentType: 'Contract',
+              tags: ['legal', '2024'],
+              customFields: [],
+            },
+            confidence: {
+              title: 0.94,
+              correspondent: 0.96,
+              documentType: 0.91,
+              tags: 0.84,
+            },
+            gates: {
+              passes: true,
+              fieldsPassing: ['title', 'correspondent', 'documentType', 'tags'],
+              fieldsFailing: [],
+              reasons: [],
+            },
+            usage: { promptTokens: 180, completionTokens: 36 },
+            estimatedCostUsd: 0.0004,
+            durationMs: 145,
+          },
+        }),
+      });
+    });
+
+    await previewPanel.getByRole('button', { name: 'Test Prompt' }).click();
+
+    expect(capturedBody).not.toBeNull();
+    expect(capturedBody?.promptTemplate).toBe(unsavedPrompt);
+    expect(typeof capturedBody?.documentId).toBe('string');
+
+    const resultBox = page.getByTestId('prompt-preview-result');
+    await expect(resultBox).toHaveAttribute('role', 'status');
+    await expect(resultBox).toContainText('Charlie Contract 2024');
+    await expect(resultBox).toContainText('legal, 2024');
+    await expect(resultBox).toContainText('180 prompt + 36 completion tokens');
+    await expect(resultBox).toContainText('$0.0004');
+
+    // Budget exhausted failure renders redacted alert
+    await page.unroute('**/api/v1/ai/prompt-preview');
+    await page.route('**/api/v1/ai/prompt-preview', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            ok: false,
+            category: 'budget_exceeded',
+            message: 'Monthly AI budget exhausted (budget_exceeded)',
+            hint: 'Increase the AI monthly budget under Settings > Automation to run further AI requests.',
+          },
+        }),
+      });
+    });
+
+    await previewPanel.getByRole('button', { name: 'Test Prompt' }).click();
+    const errorBox = page.getByTestId('prompt-preview-error');
+    await expect(errorBox).toHaveAttribute('role', 'alert');
+    await expect(errorBox).toContainText('budget_exceeded');
+    await expect(errorBox).toContainText('Settings > Automation');
+
+    // Verify neither saved AI config nor AI results were modified
+    const afterAi = (await (await request.get('/api/v1/ai/config')).json()).data;
+    const afterResults = (await (await request.get('/api/v1/ai/results')).json()).data;
+    expect(afterAi).toEqual(originalAi);
+    expect(afterResults).toEqual(originalResults);
+  });
 });

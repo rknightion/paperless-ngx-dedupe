@@ -833,6 +833,25 @@ with one of the redacted categories: `authentication`, `timeout`, `tls`, `unreac
 `rate_limit`, `quota_exceeded`, `budget_exceeded`, `api_style_mismatch`, `invalid_response`,
 `http_error`, or `configuration`.
 
+### POST /api/v1/ai/prompt-preview
+
+Runs one synchronous extraction preview against one explicitly selected local document using an
+unsaved `promptTemplate` (and optional unsaved prompt, model, reference, or confidence overrides)
+without changing saved settings, stored AI results, or Paperless-NGX documents.
+
+Requires strict JSON with `documentId` (1 to 128 characters) and `promptTemplate` (1 to 50000
+characters). Disabled AI or missing document OCR content returns `400`; invalid JSON, schema
+errors, or invalid `tagAliasMap` YAML return `400 VALIDATION_FAILED`; a missing document returns
+`404 NOT_FOUND`; invalid custom-field policy returns `409 CONFLICT`; upstream Paperless errors
+return `502 BAD_GATEWAY`.
+
+On success, returns `{ ok: true, document, model, apiStyle, suggestions, confidence, gates, usage, estimatedCostUsd, durationMs }`.
+The response never includes raw OCR text, the assembled prompt, evidence quotes, or raw provider
+error details. When a positive monthly AI budget is configured or scheduled AI is enabled, the
+preview reserves and reconciles token usage against the monthly budget and returns
+`{ ok: false, category, message, hint }` with `budget_exceeded` when the budget is exhausted.
+Provider failures use the same redacted failure shape and categories as `POST /api/v1/ai/test-connection`.
+
 ### POST /api/v1/ai/process
 
 Starts an AI processing batch job.
