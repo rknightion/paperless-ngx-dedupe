@@ -5,7 +5,7 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { eq, inArray, count } from 'drizzle-orm';
+import { eq, inArray, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
@@ -38,6 +38,9 @@ import type {
 } from './types.js';
 
 const PROGRESS_BATCH_SIZE = 50;
+const SIGNATURE_BATCH_SIZE = 50;
+const GROUP_WRITE_BATCH_SIZE = 50;
+const MEMBER_INSERT_BATCH_SIZE = 100;
 const SQL_VARIABLE_LIMIT = 500;
 
 export async function runAnalysis(
@@ -141,92 +144,117 @@ export async function runAnalysis(
     let skipTooShort = 0;
     let skipShinglesFailed = 0;
 
-    for (let i = 0; i < docsToProcess.length; i++) {
-      const doc = docsToProcess[i];
+    for (let offset = 0; offset < docsToProcess.length; offset += SIGNATURE_BATCH_SIZE) {
+      const batch = docsToProcess.slice(offset, offset + SIGNATURE_BATCH_SIZE);
+      const docsNeedingContent: typeof batch = [];
+      const batchSucceededIds = new Set<string>();
 
-      // Check if signature already exists with matching numPermutations
-      if (!force) {
-        const existingNumPerm = existingSignatures.get(doc.id);
-        if (existingNumPerm === config.numPermutations) {
+      for (const doc of batch) {
+        // Check if signature already exists with matching numPermutations
+        if (!force && existingSignatures.get(doc.id) === config.numPermutations) {
           sigReused++;
-          processedDocIds.push(doc.id);
-          if (i % PROGRESS_BATCH_SIZE === 0) {
-            const sigPhase = i / docsToProcess.length;
-            await onProgress?.(
-              0.05 + 0.35 * sigPhase,
-              `Processing signatures: ${i}/${docsToProcess.length}`,
-              sigPhase,
-            );
-          }
-          continue;
+          batchSucceededIds.add(doc.id);
+        } else {
+          docsNeedingContent.push(doc);
         }
       }
 
-      // Load content
-      const content = db
-        .select({
-          normalizedText: documentContent.normalizedText,
-          wordCount: documentContent.wordCount,
-        })
-        .from(documentContent)
-        .where(eq(documentContent.documentId, doc.id))
-        .get();
+      if (docsNeedingContent.length > 0) {
+        const contentRows = db
+          .select({
+            documentId: documentContent.documentId,
+            normalizedText: documentContent.normalizedText,
+            wordCount: documentContent.wordCount,
+          })
+          .from(documentContent)
+          .where(
+            inArray(
+              documentContent.documentId,
+              docsNeedingContent.map((d) => d.id),
+            ),
+          )
+          .all();
 
-      if (!content || !content.normalizedText) {
-        skippedDocIds.push(doc.id);
-        skipNoContent++;
-        continue;
-      }
+        const contentByDocId = new Map(contentRows.map((row) => [row.documentId, row]));
+        const pendingSignatures: Array<{
+          documentId: string;
+          minhashSignature: Buffer;
+          algorithmVersion: string;
+          numPermutations: number;
+          createdAt: string;
+        }> = [];
+        const now = new Date().toISOString();
 
-      if ((content.wordCount ?? 0) < config.minWords) {
-        skippedDocIds.push(doc.id);
-        skipTooShort++;
-        continue;
-      }
+        for (const doc of docsNeedingContent) {
+          const content = contentByDocId.get(doc.id);
 
-      const shingles = textToShingles(content.normalizedText, config.ngramSize, config.minWords);
-      if (!shingles) {
-        skippedDocIds.push(doc.id);
-        skipShinglesFailed++;
-        continue;
-      }
+          if (!content || !content.normalizedText) {
+            skippedDocIds.push(doc.id);
+            skipNoContent++;
+            continue;
+          }
 
-      const mh = new MinHash(config.numPermutations);
-      mh.update(shingles);
-      const serialized = mh.serialize();
-      const now = new Date().toISOString();
+          if ((content.wordCount ?? 0) < config.minWords) {
+            skippedDocIds.push(doc.id);
+            skipTooShort++;
+            continue;
+          }
 
-      // Upsert signature
-      db.insert(documentSignature)
-        .values({
-          documentId: doc.id,
-          minhashSignature: serialized,
-          algorithmVersion: ALGORITHM_VERSION,
-          numPermutations: config.numPermutations,
-          createdAt: now,
-        })
-        .onConflictDoUpdate({
-          target: documentSignature.documentId,
-          set: {
-            minhashSignature: serialized,
+          const shingles = textToShingles(
+            content.normalizedText,
+            config.ngramSize,
+            config.minWords,
+          );
+          if (!shingles) {
+            skippedDocIds.push(doc.id);
+            skipShinglesFailed++;
+            continue;
+          }
+
+          const mh = new MinHash(config.numPermutations);
+          mh.update(shingles);
+          pendingSignatures.push({
+            documentId: doc.id,
+            minhashSignature: mh.serialize(),
             algorithmVersion: ALGORITHM_VERSION,
             numPermutations: config.numPermutations,
             createdAt: now,
-          },
-        })
-        .run();
+          });
+          batchSucceededIds.add(doc.id);
+        }
 
-      sigGenerated++;
-      processedDocIds.push(doc.id);
-
-      if (i % PROGRESS_BATCH_SIZE === 0) {
-        const sigPhase = i / docsToProcess.length;
-        await onProgress?.(
-          0.05 + 0.35 * sigPhase,
-          `Processing signatures: ${i}/${docsToProcess.length}`,
-          sigPhase,
-        );
+        if (pendingSignatures.length > 0) {
+          db.transaction((tx) => {
+            tx.insert(documentSignature)
+              .values(pendingSignatures)
+              .onConflictDoUpdate({
+                target: documentSignature.documentId,
+                set: {
+                  minhashSignature: sql`excluded.minhash_signature`,
+                  algorithmVersion: sql`excluded.algorithm_version`,
+                  numPermutations: sql`excluded.num_permutations`,
+                  createdAt: sql`excluded.created_at`,
+                },
+              })
+              .run();
+          });
+          sigGenerated += pendingSignatures.length;
+        }
       }
+
+      for (const doc of batch) {
+        if (batchSucceededIds.has(doc.id)) {
+          processedDocIds.push(doc.id);
+        }
+      }
+
+      const processedSoFar = Math.min(offset + batch.length, docsToProcess.length);
+      const sigPhase = processedSoFar / docsToProcess.length;
+      await onProgress?.(
+        0.05 + 0.35 * sigPhase,
+        `Processing signatures: ${processedSoFar}/${docsToProcess.length}`,
+        sigPhase,
+      );
     }
 
     result.signaturesGenerated = sigGenerated;
@@ -285,20 +313,35 @@ export async function runAnalysis(
     logger.info({ indexedSignatures: signatureMap.size }, 'LSH index built');
     await onProgress?.(0.5, `LSH index built with ${signatureMap.size} signatures`);
 
-    // Load existing groups to match by member set
+    // Load existing groups and their members in bulk to match by member set
     const existingGroups = db.select().from(duplicateGroup).all();
+
+    const membersByGroupId = new Map<string, Set<string>>();
+    if (existingGroups.length > 0) {
+      const allMembers = db
+        .select({
+          groupId: duplicateMember.groupId,
+          documentId: duplicateMember.documentId,
+        })
+        .from(duplicateMember)
+        .all();
+
+      for (const member of allMembers) {
+        let groupSet = membersByGroupId.get(member.groupId);
+        if (!groupSet) {
+          groupSet = new Set<string>();
+          membersByGroupId.set(member.groupId, groupSet);
+        }
+        groupSet.add(member.documentId);
+      }
+    }
 
     const existingGroupMembers = new Map<
       string,
       { groupId: string; memberIds: Set<string>; status: string }
     >();
     for (const group of existingGroups) {
-      const members = db
-        .select({ documentId: duplicateMember.documentId })
-        .from(duplicateMember)
-        .where(eq(duplicateMember.groupId, group.id))
-        .all();
-      const memberIds = new Set(members.map((m) => m.documentId));
+      const memberIds = membersByGroupId.get(group.id) ?? new Set<string>();
       const memberKey = [...memberIds].sort().join('|');
       existingGroupMembers.set(memberKey, {
         groupId: group.id,
@@ -416,6 +459,10 @@ export async function runAnalysis(
           discriminativeTokens: emptyDiscriminativeTokens(),
         });
       }
+
+      if (i + SQL_VARIABLE_LIMIT < scoringDocIdArray.length) {
+        await onProgress?.(0.55, 'Scoring candidate pairs...');
+      }
     }
 
     // Load sampled text for fuzzy and discriminative scoring
@@ -438,6 +485,10 @@ export async function runAnalysis(
             data.sortedTokens = data.normalizedText.split(/\s+/).filter(Boolean).sort().join(' ');
             data.discriminativeTokens = extractDiscriminativeTokens(data.normalizedText);
           }
+        }
+
+        if (i + SQL_VARIABLE_LIMIT < scoringDocIdArray.length) {
+          await onProgress?.(0.55, 'Scoring candidate pairs...');
         }
       }
     }
@@ -524,7 +575,7 @@ export async function runAnalysis(
     logger.info({ groups: groupMembers.size }, 'Groups formed');
     await onProgress?.(0.85, `Formed ${groupMembers.size} duplicate groups`);
 
-    // Stage 8: Write results in transaction
+    // Stage 8: Write results in bounded batches
     await onProgress?.(0.85, 'Writing results...');
 
     // Build groupId -> memberIds lookup for deletion scope check
@@ -541,146 +592,295 @@ export async function runAnalysis(
       }
     }
 
+    interface GroupWritePlan {
+      existingGroupId?: string;
+      memberArray: string[];
+      avgOverall: number;
+      avgJaccard: number;
+      avgFuzzy: number;
+      avgDiscriminative: number;
+    }
+
     // Track which existing groups are still active
     const activeExistingGroupIds = new Set<string>();
+    const groupWritePlans: GroupWritePlan[] = [];
 
-    db.transaction((tx) => {
+    for (const [root, members] of groupMembers) {
+      const pairs = groupedPairs.get(root) ?? [];
+      const memberArray = [...members];
+
+      // Average component scores across pairs
+      let avgJaccard = 0;
+      let avgFuzzy = 0;
+      let avgDiscriminative = 0;
+      let avgOverall = 0;
+
+      if (pairs.length > 0) {
+        for (const pair of pairs) {
+          avgJaccard += pair.similarity.jaccard;
+          avgFuzzy += pair.similarity.fuzzy;
+          avgDiscriminative += pair.similarity.discriminative;
+          avgOverall += pair.similarity.overall;
+        }
+        avgJaccard /= pairs.length;
+        avgFuzzy /= pairs.length;
+        avgDiscriminative /= pairs.length;
+        avgOverall /= pairs.length;
+      }
+
+      // Check if matches existing group by member set
+      const memberKey = [...memberArray].sort().join('|');
+      const existing = existingGroupMembers.get(memberKey);
+
+      if (existing) {
+        activeExistingGroupIds.add(existing.groupId);
+      }
+
+      groupWritePlans.push({
+        existingGroupId: existing?.groupId,
+        memberArray,
+        avgOverall,
+        avgJaccard,
+        avgFuzzy,
+        avgDiscriminative,
+      });
+    }
+
+    // Identify stale pending groups (preserve user-actioned groups):
+    // 1. Subsumed: all members appear in a newly-formed expanded group
+    // 2. Stale: at least one member was in the search scope but group wasn't re-detected
+    const searchDocIdSet = new Set(searchDocIds);
+    const staleGroupIds: string[] = [];
+    for (const group of existingGroups) {
+      if (activeExistingGroupIds.has(group.id)) continue;
+      if (group.status !== 'pending') continue;
+
+      const memberIds = existingGroupMemberIds.get(group.id);
+      if (!memberIds || memberIds.size === 0) continue;
+
+      const firstMember = [...memberIds][0];
+      const newGroupMembers = docToNewGroupMembers.get(firstMember);
+      const isSubsumed = newGroupMembers && [...memberIds].every((id) => newGroupMembers.has(id));
+
+      if (!isSubsumed) {
+        const wasEvaluated = [...memberIds].some(
+          (id) => searchDocIdSet.has(id) || excludedDocIds.has(id),
+        );
+        if (!wasEvaluated) continue;
+      }
+
+      staleGroupIds.push(group.id);
+    }
+
+    // Group overlapping replacement plans and stale predecessors into atomic clusters so a
+    // replacement group and its stale predecessor(s) are never split across transaction boundaries.
+    const stage8Uf = new UnionFind<string>();
+    const docToPlanKey = new Map<string, string>();
+    for (let planIdx = 0; planIdx < groupWritePlans.length; planIdx++) {
+      const planKey = `plan:${planIdx}`;
+      stage8Uf.find(planKey);
+      for (const docId of groupWritePlans[planIdx].memberArray) {
+        docToPlanKey.set(docId, planKey);
+      }
+    }
+    for (let staleIdx = 0; staleIdx < staleGroupIds.length; staleIdx++) {
+      const staleKey = `stale:${staleIdx}`;
+      stage8Uf.find(staleKey);
+      const memberIds = existingGroupMemberIds.get(staleGroupIds[staleIdx]);
+      if (!memberIds) continue;
+      for (const docId of memberIds) {
+        const overlappingPlanKey = docToPlanKey.get(docId);
+        if (overlappingPlanKey) {
+          stage8Uf.union(staleKey, overlappingPlanKey);
+        }
+      }
+    }
+
+    interface GroupWriteBatch {
+      plans: GroupWritePlan[];
+      staleIds: string[];
+    }
+
+    const clustersByRoot = new Map<string, GroupWriteBatch>();
+    const getOrCreateCluster = (root: string): GroupWriteBatch => {
+      let cluster = clustersByRoot.get(root);
+      if (!cluster) {
+        cluster = { plans: [], staleIds: [] };
+        clustersByRoot.set(root, cluster);
+      }
+      return cluster;
+    };
+
+    for (let planIdx = 0; planIdx < groupWritePlans.length; planIdx++) {
+      getOrCreateCluster(stage8Uf.find(`plan:${planIdx}`)).plans.push(groupWritePlans[planIdx]);
+    }
+    for (let staleIdx = 0; staleIdx < staleGroupIds.length; staleIdx++) {
+      getOrCreateCluster(stage8Uf.find(`stale:${staleIdx}`)).staleIds.push(staleGroupIds[staleIdx]);
+    }
+
+    const groupWriteBatches: GroupWriteBatch[] = [];
+    let currentBatch: GroupWriteBatch = { plans: [], staleIds: [] };
+    for (const cluster of clustersByRoot.values()) {
+      const currentSize = currentBatch.plans.length + currentBatch.staleIds.length;
+      const clusterSize = cluster.plans.length + cluster.staleIds.length;
+      if (currentSize > 0 && currentSize + clusterSize > GROUP_WRITE_BATCH_SIZE) {
+        groupWriteBatches.push(currentBatch);
+        currentBatch = { plans: [], staleIds: [] };
+      }
+      currentBatch.plans.push(...cluster.plans);
+      currentBatch.staleIds.push(...cluster.staleIds);
+    }
+    if (currentBatch.plans.length + currentBatch.staleIds.length > 0) {
+      groupWriteBatches.push(currentBatch);
+    }
+
+    const totalGroupBatches = groupWriteBatches.length;
+    let completedGroupBatches = 0;
+
+    for (const batch of groupWriteBatches) {
       const now = new Date().toISOString();
 
-      for (const [root, members] of groupMembers) {
-        const pairs = groupedPairs.get(root) ?? [];
-        const memberArray = [...members];
-
-        // Average component scores across pairs
-        let avgJaccard = 0;
-        let avgFuzzy = 0;
-        let avgDiscriminative = 0;
-        let avgOverall = 0;
-
-        if (pairs.length > 0) {
-          for (const pair of pairs) {
-            avgJaccard += pair.similarity.jaccard;
-            avgFuzzy += pair.similarity.fuzzy;
-            avgDiscriminative += pair.similarity.discriminative;
-            avgOverall += pair.similarity.overall;
+      const primaryFactMap = new Map<string, PrimaryMember>();
+      if (config.primaryStrategy !== 'lowest_id') {
+        const newMemberIdSet = new Set<string>();
+        for (const plan of batch.plans) {
+          if (!plan.existingGroupId) {
+            for (const id of plan.memberArray) {
+              newMemberIdSet.add(id);
+            }
           }
-          avgJaccard /= pairs.length;
-          avgFuzzy /= pairs.length;
-          avgDiscriminative /= pairs.length;
-          avgOverall /= pairs.length;
         }
-
-        // Check if matches existing group by member set
-        const memberKey = memberArray.sort().join('|');
-        const existing = existingGroupMembers.get(memberKey);
-
-        if (existing) {
-          // Update existing group scores (preserve user-set status)
-          activeExistingGroupIds.add(existing.groupId);
-
-          tx.update(duplicateGroup)
-            .set({
-              confidenceScore: avgOverall,
-              jaccardSimilarity: avgJaccard,
-              fuzzyTextRatio: avgFuzzy,
-              discriminativeScore: avgDiscriminative,
-              algorithmVersion: ALGORITHM_VERSION,
-              updatedAt: now,
+        const newMemberIds = [...newMemberIdSet];
+        for (let i = 0; i < newMemberIds.length; i += SQL_VARIABLE_LIMIT) {
+          const idChunk = newMemberIds.slice(i, i + SQL_VARIABLE_LIMIT);
+          const rows = db
+            .select({
+              id: document.id,
+              paperlessId: document.paperlessId,
+              addedDate: document.addedDate,
+              correspondent: document.correspondent,
+              documentType: document.documentType,
+              tagsJson: document.tagsJson,
+              customFieldsJson: document.customFieldsJson,
+              wordCount: documentContent.wordCount,
             })
-            .where(eq(duplicateGroup.id, existing.groupId))
-            .run();
+            .from(document)
+            .leftJoin(documentContent, eq(documentContent.documentId, document.id))
+            .where(inArray(document.id, idChunk))
+            .all();
+          for (const row of rows) {
+            primaryFactMap.set(row.id, row);
+          }
+          if (i + SQL_VARIABLE_LIMIT < newMemberIds.length) {
+            const stage8Phase =
+              totalGroupBatches > 0 ? completedGroupBatches / totalGroupBatches : 0;
+            await onProgress?.(0.85 + 0.1 * stage8Phase, 'Writing results...', stage8Phase);
+          }
+        }
+      }
 
-          result.groupsUpdated++;
+      const newGroupsToInsert: Array<{
+        id: string;
+        confidenceScore: number;
+        jaccardSimilarity: number;
+        fuzzyTextRatio: number;
+        discriminativeScore: number;
+        algorithmVersion: string;
+        createdAt: string;
+        updatedAt: string;
+      }> = [];
+      const newMembersToInsert: Array<{
+        groupId: string;
+        documentId: string;
+        isPrimary: boolean;
+      }> = [];
+      const updatesInBatch: GroupWritePlan[] = [];
+
+      for (const plan of batch.plans) {
+        if (plan.existingGroupId) {
+          updatesInBatch.push(plan);
         } else {
-          // Create new group
           const groupId = nanoid();
-
-          tx.insert(duplicateGroup)
-            .values({
-              id: groupId,
-              confidenceScore: avgOverall,
-              jaccardSimilarity: avgJaccard,
-              fuzzyTextRatio: avgFuzzy,
-              discriminativeScore: avgDiscriminative,
-              algorithmVersion: ALGORITHM_VERSION,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run();
+          newGroupsToInsert.push({
+            id: groupId,
+            confidenceScore: plan.avgOverall,
+            jaccardSimilarity: plan.avgJaccard,
+            fuzzyTextRatio: plan.avgFuzzy,
+            discriminativeScore: plan.avgDiscriminative,
+            algorithmVersion: ALGORITHM_VERSION,
+            createdAt: now,
+            updatedAt: now,
+          });
 
           const primaryMembers: PrimaryMember[] = [];
           if (config.primaryStrategy === 'lowest_id') {
-            for (const id of memberArray)
+            for (const id of plan.memberArray) {
               primaryMembers.push({ id, paperlessId: paperlessIdMap.get(id)! });
+            }
           } else {
-            // Load only keeper facts for new groups, with bounded SQLite parameter counts.
-            for (let offset = 0; offset < memberArray.length; offset += 500) {
-              primaryMembers.push(
-                ...tx
-                  .select({
-                    id: document.id,
-                    paperlessId: document.paperlessId,
-                    addedDate: document.addedDate,
-                    correspondent: document.correspondent,
-                    documentType: document.documentType,
-                    tagsJson: document.tagsJson,
-                    customFieldsJson: document.customFieldsJson,
-                    wordCount: documentContent.wordCount,
-                  })
-                  .from(document)
-                  .leftJoin(documentContent, eq(documentContent.documentId, document.id))
-                  .where(inArray(document.id, memberArray.slice(offset, offset + 500)))
-                  .all(),
-              );
+            for (const id of plan.memberArray) {
+              const fact = primaryFactMap.get(id);
+              if (fact) primaryMembers.push(fact);
             }
           }
           const { documentId: primaryId } = selectPrimary(primaryMembers, config.primaryStrategy);
 
-          for (const documentId of memberArray) {
-            tx.insert(duplicateMember)
-              .values({
-                groupId,
-                documentId,
-                isPrimary: documentId === primaryId,
-              })
-              .run();
+          for (const documentId of plan.memberArray) {
+            newMembersToInsert.push({
+              groupId,
+              documentId,
+              isPrimary: documentId === primaryId,
+            });
           }
-
-          result.groupsCreated++;
         }
       }
 
-      // Delete stale groups that are still pending (preserve user-actioned groups).
-      // Two deletion criteria:
-      // 1. Subsumed: all members appear in a newly-formed expanded group
-      // 2. Stale: at least one member was in the search scope but group wasn't re-detected
-      const searchDocIdSet = new Set(searchDocIds);
-      for (const group of existingGroups) {
-        if (activeExistingGroupIds.has(group.id)) continue;
-        if (group.status !== 'pending') continue;
-
-        const memberIds = existingGroupMemberIds.get(group.id);
-        if (!memberIds || memberIds.size === 0) continue;
-
-        // Check if subsumed by a newly-formed group (all members in same new group)
-        const firstMember = [...memberIds][0];
-        const newGroupMembers = docToNewGroupMembers.get(firstMember);
-        const isSubsumed = newGroupMembers && [...memberIds].every((id) => newGroupMembers.has(id));
-
-        if (!isSubsumed) {
-          // Not subsumed — only delete if at least one member was in search scope
-          const wasEvaluated = [...memberIds].some(
-            (id) => searchDocIdSet.has(id) || excludedDocIds.has(id),
-          );
-          if (!wasEvaluated) continue;
+      db.transaction((tx) => {
+        for (let i = 0; i < batch.staleIds.length; i += SQL_VARIABLE_LIMIT) {
+          const idChunk = batch.staleIds.slice(i, i + SQL_VARIABLE_LIMIT);
+          tx.delete(duplicateMember).where(inArray(duplicateMember.groupId, idChunk)).run();
+          tx.delete(duplicateGroup).where(inArray(duplicateGroup.id, idChunk)).run();
         }
 
-        tx.delete(duplicateMember).where(eq(duplicateMember.groupId, group.id)).run();
-        tx.delete(duplicateGroup).where(eq(duplicateGroup.id, group.id)).run();
+        for (const plan of updatesInBatch) {
+          tx.update(duplicateGroup)
+            .set({
+              confidenceScore: plan.avgOverall,
+              jaccardSimilarity: plan.avgJaccard,
+              fuzzyTextRatio: plan.avgFuzzy,
+              discriminativeScore: plan.avgDiscriminative,
+              algorithmVersion: ALGORITHM_VERSION,
+              updatedAt: now,
+            })
+            .where(eq(duplicateGroup.id, plan.existingGroupId!))
+            .run();
+        }
 
-        result.groupsRemoved++;
-      }
-    });
+        for (let i = 0; i < newGroupsToInsert.length; i += GROUP_WRITE_BATCH_SIZE) {
+          tx.insert(duplicateGroup)
+            .values(newGroupsToInsert.slice(i, i + GROUP_WRITE_BATCH_SIZE))
+            .run();
+        }
+
+        for (let i = 0; i < newMembersToInsert.length; i += MEMBER_INSERT_BATCH_SIZE) {
+          tx.insert(duplicateMember)
+            .values(newMembersToInsert.slice(i, i + MEMBER_INSERT_BATCH_SIZE))
+            .run();
+        }
+      });
+
+      result.groupsRemoved += batch.staleIds.length;
+      result.groupsUpdated += updatesInBatch.length;
+      result.groupsCreated += newGroupsToInsert.length;
+
+      completedGroupBatches++;
+      const stage8Phase = completedGroupBatches / totalGroupBatches;
+      await onProgress?.(
+        0.85 + 0.1 * stage8Phase,
+        `Writing group batches: ${completedGroupBatches}/${totalGroupBatches}`,
+        stage8Phase,
+      );
+    }
 
     logger.info(
       {
@@ -698,6 +898,9 @@ export async function runAnalysis(
     // Stage 9: Update processing status and sync state
     await onProgress?.(0.95, 'Updating processing status...');
 
+    const totalStatusUpdates = processedDocIds.length + skippedDocIds.length;
+    let statusUpdated = 0;
+
     // Update processingStatus in batches
     for (let i = 0; i < processedDocIds.length; i += SQL_VARIABLE_LIMIT) {
       const batch = processedDocIds.slice(i, i + SQL_VARIABLE_LIMIT);
@@ -705,6 +908,15 @@ export async function runAnalysis(
         .set({ processingStatus: 'completed' })
         .where(inArray(document.id, batch))
         .run();
+      statusUpdated += batch.length;
+      if (statusUpdated < totalStatusUpdates) {
+        const phase = statusUpdated / totalStatusUpdates;
+        await onProgress?.(
+          0.95 + 0.04 * phase,
+          `Updating processing status: ${statusUpdated}/${totalStatusUpdates}`,
+          phase,
+        );
+      }
     }
 
     // Mark evaluated documents complete, including tag exclusions and insufficient content.
@@ -714,6 +926,15 @@ export async function runAnalysis(
         .set({ processingStatus: 'completed' })
         .where(inArray(document.id, batch))
         .run();
+      statusUpdated += batch.length;
+      if (statusUpdated < totalStatusUpdates) {
+        const phase = statusUpdated / totalStatusUpdates;
+        await onProgress?.(
+          0.95 + 0.04 * phase,
+          `Updating processing status: ${statusUpdated}/${totalStatusUpdates}`,
+          phase,
+        );
+      }
     }
 
     // Count total duplicate groups
