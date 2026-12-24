@@ -147,7 +147,9 @@ test.describe('SSE recovery, terminal status, cancel OK check, and revert wordin
     });
     await expect(page.getByText('Operation Failed')).toHaveCount(0);
     await expect(page.getByText('Operation Complete')).toHaveCount(0);
-    await expect(page.getByText('Paperless-NGX Recycle Bin')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Paperless-NGX Recycle Bin', exact: true }),
+    ).toHaveCount(0);
   });
 
   test('cancelled or failed deletion does not report success or open the recycle-bin prompt', async ({
@@ -181,8 +183,13 @@ test.describe('SSE recovery, terminal status, cancel OK check, and revert wordin
     await expect(page.getByRole('status').filter({ hasText: /cancelled/i })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText('Delete Complete')).toHaveCount(0);
-    await expect(page.getByText('Paperless-NGX Recycle Bin')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Delete Complete', exact: true })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole('heading', { name: 'Paperless-NGX Recycle Bin', exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empty Recycle Bin' })).toHaveCount(0);
   });
 
   test('AI cancel reports success only after an OK response and revert uses revert wording', async ({
@@ -246,7 +253,8 @@ test.describe('SSE recovery, terminal status, cancel OK check, and revert wordin
     });
 
     await page.goto('/ai-processing/review?queue=history&limit=20');
-    await page.getByRole('button', { name: 'Process new', exact: true }).click();
+    // Seeded history row makes the library partially processed, so the primary header button is Resume.
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
     // First cancel fails with 409: must NOT report cancellation success
