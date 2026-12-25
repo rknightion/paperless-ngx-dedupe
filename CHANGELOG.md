@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.5.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.0...v1.5.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ai:** keep connection test timeout hint within the 15s test cap ([#1384](https://github.com/rknightion/paperless-ngx-dedupe/issues/1384)) ([96d493c](https://github.com/rknightion/paperless-ngx-dedupe/commit/96d493c5917793aecf19e35df26305c7c6e42ea0))
+
+
+### Miscellaneous
+
+* **deps:** update dependency croner to v11.2.1 ([#1372](https://github.com/rknightion/paperless-ngx-dedupe/issues/1372)) ([2c9f7b6](https://github.com/rknightion/paperless-ngx-dedupe/commit/2c9f7b621349fb851a05e8f9875dbfd9e309f697))
+
+
+### Refactoring
+
+* **jobs:** remove unused legacy direct-launch shims from job dispatch ([#1385](https://github.com/rknightion/paperless-ngx-dedupe/issues/1385)) ([ad06c4c](https://github.com/rknightion/paperless-ngx-dedupe/commit/ad06c4c24ce077ae37dfe90f0e9ae68c46104993))
+
 ## [1.5.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.4.2...v1.5.0) (2026-12-24)
 
 
