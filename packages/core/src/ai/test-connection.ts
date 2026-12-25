@@ -327,10 +327,25 @@ export function describeAiFailure(category: AiConnectionFailureCategory): {
 
 export function describeAiConnectionFailure(
   category: AiConnectionFailureCategory,
+  options?: { configuredTimeoutMs?: number },
 ): AiConnectionTestFailure {
+  const details = describeAiFailure(category);
+  if (category === 'timeout') {
+    const capSeconds = Math.round(AI_CONNECTION_TEST_TIMEOUT_MS / 1_000);
+    const belowCap =
+      options?.configuredTimeoutMs !== undefined &&
+      options.configuredTimeoutMs < AI_CONNECTION_TEST_TIMEOUT_MS;
+    return {
+      connected: false,
+      ...details,
+      hint: belowCap
+        ? `Verify the AI endpoint is responsive, or increase AI_OPENAI_TIMEOUT_MS (connection tests are capped at ${capSeconds} seconds).`
+        : `Connection tests time out after ${capSeconds} seconds. Verify the AI endpoint and model respond quickly, or check network latency.`,
+    };
+  }
   return {
     connected: false,
-    ...describeAiFailure(category),
+    ...details,
   };
 }
 
@@ -495,6 +510,6 @@ export async function testAiConnection(
       }
     }
 
-    return describeAiConnectionFailure(category);
+    return describeAiConnectionFailure(category, { configuredTimeoutMs: options.timeoutMs });
   }
 }
