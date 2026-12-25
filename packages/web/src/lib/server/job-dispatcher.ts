@@ -108,16 +108,6 @@ export function createJobDispatcher(options: JobDispatcherOptions): SchedulerDis
             ? 'restore-worker'
             : WORKER_BY_TASK[intent.task as keyof typeof WORKER_BY_TASK];
         if (!workerName) {
-          const job = options.sqlite
-            .prepare('SELECT status FROM job WHERE id = ?')
-            .get(intent.jobId) as { status: string | null } | undefined;
-          if (job && job.status !== 'pending') {
-            options.logger.info(
-              { intentId, jobId: intent.jobId, task: intent.task, jobStatus: job?.status },
-              'Legacy direct worker already owns dispatch intent',
-            );
-            return;
-          }
           throw new Error(`Dispatch intent '${intentId}' has unsupported task '${intent.task}'`);
         }
 

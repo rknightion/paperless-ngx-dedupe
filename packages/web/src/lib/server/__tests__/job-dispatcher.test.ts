@@ -618,7 +618,7 @@ describe('createJobDispatcher', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('consumes a legacy intent whose direct worker already owns the job', async () => {
+  it('rejects an unsupported task even when the durable job is no longer pending', async () => {
     const sqlite = createSqlite({
       id: 'intent-legacy',
       jobId: 'job-legacy',
@@ -634,7 +634,9 @@ describe('createJobDispatcher', () => {
       getWorkerPath: vi.fn(),
     });
 
-    await dispatcher.launchIntent('intent-legacy', 'dispatch-key');
+    await expect(dispatcher.launchIntent('intent-legacy', 'dispatch-key')).rejects.toThrow(
+      "Dispatch intent 'intent-legacy' has unsupported task 'legacy_direct_worker'",
+    );
 
     expect(launch).not.toHaveBeenCalled();
   });
