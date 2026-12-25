@@ -180,6 +180,9 @@ describe('worker launcher readiness', () => {
     });
     expect(claimWorkerJob(sqlite, jobId, handle.executionToken)).toBe(true);
 
+    const readyRejection = expect(handle.ready).rejects.toThrow(
+      'aborted before readiness acknowledgement',
+    );
     const aborting = handle.abortBeforeReady();
     expect(aborting).toBeDefined();
     worker.emit('message', {
@@ -192,7 +195,7 @@ describe('worker launcher readiness', () => {
     finishTermination(1);
 
     await expect(aborting).resolves.toBeUndefined();
-    await expect(handle.ready).rejects.toThrow('aborted before readiness acknowledgement');
+    await readyRejection;
     await expect(handle.done).rejects.toThrow('Worker exited with code 1');
     expect(markJobFailed).not.toHaveBeenCalled();
     expect(

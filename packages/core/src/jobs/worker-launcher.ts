@@ -59,9 +59,6 @@ export function launchWorker(options: LaunchWorkerOptions): WorkerHandle {
     resolveReady = resolve;
     rejectReady = reject;
   });
-  // Legacy direct-launch callers do not await readiness. Keep the rejection
-  // observed while still exposing it to durable dispatchers.
-  void ready.catch(() => undefined);
 
   worker.on('message', (message: unknown) => {
     if (abortedBeforeReady) return;
