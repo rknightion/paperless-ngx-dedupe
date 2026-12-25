@@ -252,7 +252,12 @@ jobs:
         run: docker rm -f ci-test 2>/dev/null || true
 
   source-maps:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [ci-success]
+    if: >-
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.ci-success.result == 'success'
     environment: faro-sourcemaps
     runs-on: ubuntu-26.04
     timeout-minutes: 15
