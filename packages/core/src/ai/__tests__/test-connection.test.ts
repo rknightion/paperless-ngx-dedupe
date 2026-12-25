@@ -330,4 +330,53 @@ describe('testAiConnection', () => {
       }),
     ).toBe('http_error');
   });
+
+  it('does not recommend raising AI_OPENAI_TIMEOUT_MS above the 15s connection test cap', async () => {
+    const timeoutProvider = async () => ({
+      provider: 'openai' as const,
+      async extract() {
+        throw Object.assign(new Error('Request timed out'), {
+          name: 'APIConnectionTimeoutError',
+        });
+      },
+    });
+
+    const atCapOrHigher = await testAiConnection({
+      db,
+      sqlite,
+      apiKey: 'sk-test-key',
+      timeoutMs: 900_000,
+      providerFactory: timeoutProvider,
+    });
+    expect(atCapOrHigher).toMatchObject({ connected: false, category: 'timeout' });
+    if (!atCapOrHigher.connected) {
+      expect(atCapOrHigher.hint).toContain('15 seconds');
+      expect(atCapOrHigher.hint).not.toContain('AI_OPENAI_TIMEOUT_MS');
+    }
+
+    const defaultTimeout = await testAiConnection({
+      db,
+      sqlite,
+      apiKey: 'sk-test-key',
+      providerFactory: timeoutProvider,
+    });
+    expect(defaultTimeout).toMatchObject({ connected: false, category: 'timeout' });
+    if (!defaultTimeout.connected) {
+      expect(defaultTimeout.hint).toContain('15 seconds');
+      expect(defaultTimeout.hint).not.toContain('AI_OPENAI_TIMEOUT_MS');
+    }
+
+    const belowCap = await testAiConnection({
+      db,
+      sqlite,
+      apiKey: 'sk-test-key',
+      timeoutMs: 5_000,
+      providerFactory: timeoutProvider,
+    });
+    expect(belowCap).toMatchObject({ connected: false, category: 'timeout' });
+    if (!belowCap.connected) {
+      expect(belowCap.hint).toContain('AI_OPENAI_TIMEOUT_MS');
+      expect(belowCap.hint).toContain('15 seconds');
+    }
+  });
 });
