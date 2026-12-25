@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the docs
-        uses: rknightion/.github/.github/actions/docs-check@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/docs-check@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
       - uses: ./.github/actions/setup-node-pnpm
       - run: just lint
       - run: just fmt-check
@@ -59,7 +59,7 @@ jobs:
 
       - name: Slowest tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/test-timings@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
         with:
           paths: |
             packages/core/test-results/junit.xml
@@ -151,7 +151,7 @@ jobs:
 
       - name: Slowest end-to-end tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/test-timings@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
         with:
           title: Slowest end-to-end tests
           paths: packages/web/test-results/junit.xml
@@ -272,7 +272,7 @@ jobs:
 
       # A token that can only manage source maps, for this job only.
       - name: Lease a Grafana token
-        uses: rknightion/.github/.github/actions/bao-grafana@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/bao-grafana@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
         with:
           role: grafana-paperless-sourcemaps
           grafana-role: ci-paperless-sourcemaps
@@ -287,7 +287,7 @@ jobs:
 
       - name: Revoke the Grafana token
         if: always()
-        uses: rknightion/.github/.github/actions/bao-revoke@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/bao-revoke@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
         with:
           token-file: ${{ runner.temp }}/bao-grafana-token
 
@@ -307,7 +307,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
     with:
       runs-on: ubuntu-26.04
       check-actionlint: false
@@ -322,7 +322,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
     with:
       enforce: true
 
