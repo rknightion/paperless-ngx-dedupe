@@ -6,11 +6,14 @@ import type {
   AiExtractionResponse,
   RateLimitInfo,
 } from './types.js';
-import { AiExtractionError, aiExtractionResponseSchema } from './types.js';
+import {
+  AiExtractionError,
+  aiExtractionResponseParseSchema,
+  aiExtractionResponseSchema,
+} from './types.js';
 import {
   isCloudflareOpenAiGateway,
   resolveOpenAiReasoningEffort,
-  supportsFlexProcessing,
   usesOpenAiApi,
 } from './openai-capabilities.js';
 
@@ -72,7 +75,6 @@ export function parseRateLimitHeaders(headers: Headers): RateLimitInfo | undefin
 export async function buildOpenAiRequestParams(
   request: AiExtractionRequest,
   model: string,
-  flexProcessing: boolean,
   options: Pick<OpenAiProviderOptions, 'apiStyle' | 'baseURL' | 'gatewayToken'> = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<Record<string, any>> {
@@ -110,12 +112,21 @@ export async function buildOpenAiRequestParams(
       { role: 'developer', content: request.systemPrompt },
       { role: 'user', content: request.userPrompt },
     ];
-    params.text = { format: zodTextFormat(aiExtractionResponseSchema, 'document_classification') };
+    // Send the strict schema (no unsupported `default` keywords) while parsing with
+    // aiExtractionResponseParseSchema so saved custom prompts or non-strict servers
+    // omitting `created` / `confidence.created` still succeed cleanly.
+    const strictFormat = zodTextFormat(aiExtractionResponseSchema, 'document_classification');
+    const textFormat = { ...strictFormat };
+    Object.defineProperty(textFormat, '$parseRaw', {
+      value: (content: string) => aiExtractionResponseParseSchema.parse(JSON.parse(content)),
+      enumerable: false,
+    });
+    params.text = { format: textFormat };
     if (request.maxOutputTokens !== undefined) params.max_output_tokens = request.maxOutputTokens;
     if (reasoningEffort) params.reasoning = { effort: reasoningEffort };
   }
   if (usesOpenAiApi(options.baseURL, options.gatewayToken)) {
-    params.service_tier = flexProcessing && supportsFlexProcessing(model) ? 'flex' : 'default';
+    params.service_tier = 'default';
   }
   return params;
 }
@@ -131,12 +142,13 @@ function acceptsLegacyMaxTokens(baseURL: string): boolean {
   return host !== 'api.openai.com' && !host.endsWith('.openai.azure.com');
 }
 
+export const DEFAULT_OPENAI_TIMEOUT_MS = 900_000;
+
 export interface OpenAiProviderOptions {
   maxRetries?: number;
-  flexProcessing?: boolean;
   baseURL?: string;
   apiStyle?: 'responses' | 'chat';
-  /** Per-attempt client timeout in ms; overrides the flex/non-flex default. */
+  /** Per-attempt client timeout in ms; defaults to 900000. */
   timeoutMs?: number;
   /** Cloudflare AI Gateway token, sent only to a gateway base URL. */
   gatewayToken?: string;
@@ -164,14 +176,12 @@ export class OpenAiProvider implements AiProviderInterface {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private client: any;
   private model: string;
-  private flexProcessing: boolean;
   private options: OpenAiProviderOptions;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private constructor(client: any, model: string, options: OpenAiProviderOptions) {
     this.client = client;
     this.model = model;
-    this.flexProcessing = options.flexProcessing ?? true;
     this.options = options;
   }
 
@@ -180,18 +190,10 @@ export class OpenAiProvider implements AiProviderInterface {
     model: string,
     options: OpenAiProviderOptions = {},
   ): Promise<OpenAiProvider> {
-    const {
-      maxRetries = 3,
-      flexProcessing: requestedFlex = true,
-      baseURL,
-      timeoutMs,
-      gatewayToken,
-    } = options;
-    const flexProcessing =
-      usesOpenAiApi(baseURL, gatewayToken) && requestedFlex && supportsFlexProcessing(model);
+    const { maxRetries = 3, baseURL, timeoutMs, gatewayToken } = options;
     try {
       const { default: OpenAI } = await import('openai');
-      const timeout = timeoutMs ?? (flexProcessing ? 900_000 : 60_000);
+      const timeout = timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
       const client = new OpenAI({
         apiKey: apiKey || (baseURL ? 'not-required' : undefined),
         maxRetries,
@@ -201,19 +203,14 @@ export class OpenAiProvider implements AiProviderInterface {
           ? cloudflareGatewayClientOptions(apiKey, gatewayToken)
           : {}),
       });
-      return new OpenAiProvider(client, model, { ...options, flexProcessing });
+      return new OpenAiProvider(client, model, options);
     } catch {
       throw new Error('OpenAI SDK not installed. Install it with: pnpm add openai');
     }
   }
 
   async extract(request: AiExtractionRequest): Promise<AiExtractionResult> {
-    const params = await buildOpenAiRequestParams(
-      request,
-      this.model,
-      this.flexProcessing,
-      this.options,
-    );
+    const params = await buildOpenAiRequestParams(request, this.model, this.options);
 
     let response;
     let rateLimit: RateLimitInfo | undefined;
@@ -262,7 +259,16 @@ export class OpenAiProvider implements AiProviderInterface {
           error instanceof APIConnectionError
         ) {
           const sdkError = error as { message: string; requestID?: string };
-          throw new AiExtractionError('provider_unavailable', sdkError.message, sdkError.requestID);
+          throw new AiExtractionError(
+            'provider_unavailable',
+            sdkError.message,
+            sdkError.requestID,
+            undefined,
+            undefined,
+            {
+              cause: error,
+            },
+          );
         }
       }
       throw error;
@@ -305,7 +311,7 @@ export class OpenAiProvider implements AiProviderInterface {
     }
 
     try {
-      const parsed = aiExtractionResponseSchema.parse(
+      const parsed = aiExtractionResponseParseSchema.parse(
         response.output_parsed,
       ) as AiExtractionResponse;
       return {

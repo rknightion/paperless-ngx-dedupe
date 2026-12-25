@@ -15,10 +15,16 @@
     getActiveResultId,
     closeDetail,
     addToast,
+    createDefaultBatchFieldSelection,
     createDefaultFieldSelection,
     selectResult,
     removeSelection,
   } from '$lib/components/ai/AiReviewStore.svelte';
+  import {
+    aiMutationCopy,
+    resolveAiMutationOutcome,
+    type AiMutationOperation,
+  } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import type {
     AiResultSummary,
@@ -57,6 +63,7 @@
   let preflightData = $state<ApplyPreflightResult | null>(null);
   let preflightLoading = $state(false);
   let _applyJobId = $state<string | null>(null);
+  let activeOperation = $state<AiMutationOperation>('apply');
   let applyProgress = $state(0);
   let applyMessage = $state('');
   let isApplying = $state(false);
@@ -64,14 +71,7 @@
   let pendingApplyToken = $state<string | null>(null);
   let searchInputRef = $state<HTMLInputElement | null>(null);
   let batchCustomFieldIds = $state('');
-  let batchSelection = $state<AiFieldSelection>({
-    title: false,
-    correspondent: false,
-    documentType: false,
-    tags: false,
-    processedTag: false,
-    customFieldIds: [],
-  });
+  let batchSelection = $state<AiFieldSelection>(createDefaultBatchFieldSelection());
 
   // ── Mobile Detection ──
   let isMobile = $state(false);
@@ -107,6 +107,7 @@
       selection.correspondent && 'correspondent',
       selection.documentType && 'documentType',
       selection.tags && 'tags',
+      selection.created && 'created',
       selection.processedTag && 'processedTag',
       ...selection.customFieldIds.map((fieldId) => `customField:${fieldId}`),
     ].filter((field): field is string => Boolean(field));
@@ -192,41 +193,40 @@
     }
   }
 
-  function connectApplySSE(id: string) {
+  function connectMutationSSE(id: string, operation: AiMutationOperation) {
+    const copy = aiMutationCopy(operation);
     applySseConnection?.close();
+    activeOperation = operation;
     isApplying = true;
     _applyJobId = id;
     applyProgress = 0;
-    applyMessage = 'Applying changes...';
+    applyMessage = copy.initialMessage;
     applySseConnection = connectJobSSE(id, {
       onProgress: (d) => {
         applyProgress = d.progress;
-        applyMessage = d.message ?? 'Applying...';
+        applyMessage = d.message ?? copy.fallbackMessage;
+      },
+      onConnectionStateChange: (state) => {
+        if (state === 'reconnecting') {
+          applyMessage = copy.reconnectingMessage;
+        }
       },
       onComplete: (d) => {
         isApplying = false;
         _applyJobId = null;
         applySseConnection = null;
-        const sseData = d as { status?: string; applied?: number; failed?: number };
-        if (sseData.status === 'failed') {
-          addToast('error', 'Bulk apply failed');
-        } else {
-          const applied = sseData.applied ?? 0;
-          const failedCount = sseData.failed ?? 0;
-          if (failedCount > 0) {
-            addToast('warning', `Bulk apply: ${applied} succeeded, ${failedCount} failed`);
-          } else {
-            addToast('success', `Applied ${applied} results`);
-          }
+        const outcome = resolveAiMutationOutcome(operation, d);
+        addToast(outcome.toastType, outcome.message);
+        if (outcome.clearSelection) {
+          selectedIds.clear();
         }
-        selectedIds.clear();
         invalidateAll();
       },
-      onError: () => {
+      onDisconnect: () => {
         isApplying = false;
         _applyJobId = null;
         applySseConnection = null;
-        addToast('error', 'Lost connection during bulk apply');
+        addToast('warning', copy.disconnectedMessage);
         invalidateAll();
       },
     });
@@ -243,7 +243,7 @@
       });
       const json = await res.json();
       if (res.ok && json.data?.jobId) {
-        connectApplySSE(json.data.jobId);
+        connectMutationSSE(json.data.jobId, 'apply');
       } else if (res.ok) {
         const { applied, failed } = json.data;
         if (failed > 0) {
@@ -291,6 +291,7 @@
       !selection.correspondent &&
       !selection.documentType &&
       !selection.tags &&
+      !selection.created &&
       !selection.processedTag &&
       selection.customFieldIds.length === 0
     ) {
@@ -363,7 +364,7 @@
       });
       const body = await response.json();
       if (response.ok && body.data?.jobId) {
-        connectApplySSE(body.data.jobId);
+        connectMutationSSE(body.data.jobId, 'revert');
       } else {
         addToast('error', 'Failed to queue the reviewed revert');
       }
@@ -373,50 +374,62 @@
   }
 </script>
 
-<nav
-  class="border-border bg-surface mb-4 inline-flex overflow-hidden rounded-sm border"
-  aria-label="AI review queues"
->
-  <a
-    href="/ai-processing/review?queue=review&limit={data.limit}"
-    aria-current={data.queue === 'review' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'review'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Review suggestions
-  </a>
-  <a
-    href="/ai-processing/review?queue=failures&limit={data.limit}"
-    aria-current={data.queue === 'failures' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'failures'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Extraction failures
-  </a>
-  <a
-    href="/ai-processing/review?queue=history&limit={data.limit}"
-    aria-current={data.queue === 'history' ? 'page' : undefined}
-    class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
-    'history'
-      ? 'bg-selected text-ink font-medium'
-      : 'text-muted hover:bg-canvas-deep'}"
-  >
-    Apply audit
-  </a>
-</nav>
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <nav
+      class="border-border bg-surface inline-flex overflow-hidden rounded-sm border"
+      aria-label="AI review queues"
+    >
+      <a
+        href="/ai-processing/review?queue=review&limit={data.limit}"
+        aria-current={data.queue === 'review' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'review'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Review suggestions
+      </a>
+      <a
+        href="/ai-processing/review?queue=failures&limit={data.limit}"
+        aria-current={data.queue === 'failures' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'failures'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Extraction failures
+      </a>
+      <a
+        href="/ai-processing/review?queue=history&limit={data.limit}"
+        aria-current={data.queue === 'history' ? 'page' : undefined}
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        'history'
+          ? 'bg-selected text-ink font-medium'
+          : 'text-muted hover:bg-canvas-deep'}"
+      >
+        Apply audit
+      </a>
+    </nav>
 
-{#if data.returnTo}
-  <a
-    href={data.returnTo}
-    class="text-accent hover:text-accent-hover mb-4 ml-3 inline-flex text-sm font-medium"
-  >
-    Return to documents
-  </a>
-{/if}
+    {#if data.returnTo}
+      <a
+        href={data.returnTo}
+        class="text-accent hover:text-accent-hover inline-flex text-sm font-medium"
+      >
+        Return to documents
+      </a>
+    {/if}
+  </div>
+
+  <AiKeyboardHandler
+    {results}
+    onapply={(id, selection) =>
+      handleApply(id, selection, { allowClearing: false, createMissingEntities: true })}
+    onreject={handleReject}
+    {searchInputRef}
+  />
+</div>
 
 <form method="GET" class="border-border mb-3 flex flex-wrap items-end gap-3 border-y py-2">
   <!-- Hidden inputs carry GET state through the filter form; they have no visible control. -->
@@ -462,8 +475,8 @@
 <!-- One legend per screen: the field codes and the confidence bands live here, not on every row. -->
 {#if data.queue !== 'failures'}
   <p class="text-muted mb-3 font-mono text-xs">
-    TI title &middot; CO correspondent &middot; TY type &middot; TG tags &middot; CF custom field
-    &nbsp;&nbsp; <span aria-hidden="true">■</span> HIGH &gt;= 90 &middot;
+    TI title &middot; CO correspondent &middot; TY type &middot; TG tags &middot; DT date &middot;
+    CF custom field &nbsp;&nbsp; <span aria-hidden="true">■</span> HIGH &gt;= 90 &middot;
     <span aria-hidden="true">◆</span> MEDIUM 75-90 &middot;
     <span aria-hidden="true">●</span> LOW &lt; 75
   </p>
@@ -486,6 +499,9 @@
       {#if data.extractEnabled.tags}
         <Checkbox bind:checked={batchSelection.tags} label="Tags" />
       {/if}
+      {#if data.extractEnabled.created}
+        <Checkbox bind:checked={batchSelection.created} label="Document date" />
+      {/if}
       {#if data.extractEnabled.processedTag}
         <Checkbox bind:checked={batchSelection.processedTag} label="Processed tag" />
       {/if}
@@ -500,17 +516,21 @@
   {/if}
 {/if}
 
-<!-- Apply Progress Panel -->
+<!-- Apply / Revert Progress Panel -->
 {#if isApplying}
   <div class="panel">
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2.5 text-sm font-medium">
         <CircleNotchIcon class="text-accent h-3.5 w-3.5 animate-spin" />
-        <span class="text-ink">Applying changes...</span>
+        <span class="text-ink">{aiMutationCopy(activeOperation).heading}</span>
       </div>
     </div>
     <div class="mt-3">
-      <ProgressBar progress={applyProgress} message={applyMessage} />
+      <ProgressBar
+        progress={applyProgress}
+        message={applyMessage}
+        ariaLabel={aiMutationCopy(activeOperation).heading}
+      />
     </div>
   </div>
 {/if}
@@ -615,13 +635,6 @@
 {/if}
 
 <!-- Overlays -->
-<AiKeyboardHandler
-  {results}
-  onapply={(id, selection) =>
-    handleApply(id, selection, { allowClearing: false, createMissingEntities: true })}
-  onreject={handleReject}
-  {searchInputRef}
-/>
 <AiPreflightDialog
   open={showPreflight}
   preflight={preflightData}

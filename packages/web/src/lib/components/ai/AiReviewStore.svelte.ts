@@ -28,12 +28,6 @@ export const activeReviewState = $state<{
 export function getActiveResultId(): string | null {
   return activeReviewState.resultId;
 }
-export function getActiveResultDetail(): AiResultDetail | null {
-  return activeReviewState.detail;
-}
-export function getDetailLoadState(): 'idle' | 'loading' | 'loaded' | 'error' {
-  return activeReviewState.loadState;
-}
 
 // ── Toasts ──
 let _toasts = $state<Toast[]>([]);
@@ -49,8 +43,79 @@ interface ExtractEnabled {
   correspondent: boolean;
   documentType: boolean;
   tags: boolean;
+  created?: boolean;
   customFields: boolean;
   processedTag?: boolean;
+}
+
+/**
+ * Bulk apply never preselects any field, including document date suggestions.
+ */
+export function createDefaultBatchFieldSelection(): AiFieldSelection {
+  return {
+    title: false,
+    correspondent: false,
+    documentType: false,
+    tags: false,
+    created: false,
+    processedTag: false,
+    customFieldIds: [],
+  };
+}
+
+/**
+ * History retry-apply retries standard metadata fields without ever preselecting document date.
+ */
+export function createRetryApplySelection(): AiFieldSelection {
+  return {
+    ...createDefaultBatchFieldSelection(),
+    title: true,
+    correspondent: true,
+    documentType: true,
+    tags: true,
+  };
+}
+
+/**
+ * Build a reviewed revert selection from the audited `appliedFields` recorded on an AI result.
+ * Returns null when no revertible field was recorded.
+ */
+export function createRevertSelectionFromAppliedFields(
+  appliedFields: readonly string[] | null | undefined,
+): AiFieldSelection | null {
+  if (!appliedFields || appliedFields.length === 0) return null;
+  const customFieldIds = appliedFields
+    .filter((field) => field.startsWith('customField:'))
+    .map((field) => Number(field.slice('customField:'.length)))
+    .filter((id) => Number.isInteger(id) && id > 0)
+    .filter((id, index, list) => list.indexOf(id) === index)
+    .sort((a, b) => a - b);
+
+  const selection: AiFieldSelection = {
+    title: appliedFields.includes('title'),
+    correspondent: appliedFields.includes('correspondent'),
+    documentType: appliedFields.includes('documentType'),
+    tags: appliedFields.includes('tags'),
+    created: appliedFields.includes('created'),
+    processedTag: appliedFields.some(
+      (field) => field === 'processedTag' || field.startsWith('processedTag:'),
+    ),
+    customFieldIds,
+  };
+
+  if (
+    !selection.title &&
+    !selection.correspondent &&
+    !selection.documentType &&
+    !selection.tags &&
+    !selection.created &&
+    !selection.processedTag &&
+    selection.customFieldIds.length === 0
+  ) {
+    return null;
+  }
+
+  return selection;
 }
 
 export function createDefaultFieldSelection(
@@ -60,6 +125,7 @@ export function createDefaultFieldSelection(
     correspondent: true,
     documentType: true,
     tags: true,
+    created: true,
     customFields: true,
     processedTag: false,
   },
@@ -69,6 +135,7 @@ export function createDefaultFieldSelection(
     correspondent: Boolean(result.suggestedCorrespondent && extractEnabled.correspondent),
     documentType: Boolean(result.suggestedDocumentType && extractEnabled.documentType),
     tags: result.suggestedTags.length > 0 && extractEnabled.tags,
+    created: Boolean(result.suggestedCreated && (extractEnabled.created ?? true)),
     // Adding an operational marker must always be a conscious review choice.
     processedTag: false,
     customFieldIds: extractEnabled.customFields
@@ -97,6 +164,7 @@ export function toggleAiFieldSelection(
     field === 'correspondent' ||
     field === 'documentType' ||
     field === 'tags' ||
+    field === 'created' ||
     field === 'processedTag'
   ) {
     return { ...selection, [field]: !selection[field] };
@@ -123,12 +191,6 @@ export function clearSelection(ids: Iterable<string>): void {
 
 export function removeSelection(id: string): void {
   selectedIds.delete(id);
-}
-
-export function pruneSelection(validIds: Set<string>): void {
-  for (const id of selectedIds) {
-    if (!validIds.has(id)) selectedIds.delete(id);
-  }
 }
 
 // ── Detail Functions ──
@@ -180,17 +242,6 @@ export function selectPrevResult(results: AiResultSummary[]): void {
 }
 
 // ── Field Selection Functions ──
-export function getFieldSelection(
-  resultId: string,
-  result: AiResultSummary,
-  extractEnabled?: ExtractEnabled,
-): AiFieldSelection {
-  if (!fieldSelections.has(resultId)) {
-    fieldSelections.set(resultId, createDefaultFieldSelection(result, extractEnabled));
-  }
-  return fieldSelections.get(resultId)!;
-}
-
 export function initializeFieldSelection(
   resultId: string,
   result: AiResultSummary,

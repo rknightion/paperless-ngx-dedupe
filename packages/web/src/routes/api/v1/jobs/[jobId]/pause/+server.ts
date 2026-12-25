@@ -1,21 +1,19 @@
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
-import { pauseJob, getJob } from '@paperless-dedupe/core';
+import { resolveJobForControl } from '$lib/server/job-control';
+import { pauseJob } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
-  const job = getJob(locals.db, params.jobId);
+  const job = resolveJobForControl(locals.db, params.jobId);
 
   if (!job) {
-    return apiError(ErrorCode.NOT_FOUND, `Job '${params.jobId}' not found`);
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'job_pause', retryable: false });
   }
 
-  const paused = pauseJob(locals.db, params.jobId);
+  const paused = pauseJob(locals.db, job.id);
 
   if (!paused) {
-    return apiError(
-      ErrorCode.CONFLICT,
-      `Job '${params.jobId}' cannot be paused (status: ${job.status})`,
-    );
+    return apiError(ErrorCode.CONFLICT, { operation: 'job_pause', retryable: false });
   }
 
   return apiSuccess({ jobId: params.jobId, status: 'paused' });

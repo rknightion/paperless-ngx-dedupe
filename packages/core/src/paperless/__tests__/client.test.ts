@@ -917,6 +917,66 @@ describe('PaperlessClient', () => {
         ],
       });
     });
+
+    it('sends created as YYYY-MM-DD by default and on Paperless API v9 and v10', async () => {
+      const unnegotiated = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
+      mockFetch.mockResolvedValueOnce(mockResponse({}));
+
+      await unnegotiated.updateDocument(42, { created: '2024-03-15' });
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ created: '2024-03-15' });
+
+      for (const [apiVersion, pngxVersion] of [
+        ['9', '2.16.0'],
+        ['10', '3.0.0'],
+      ] as const) {
+        mockFetch.mockReset();
+        const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
+        mockFetch
+          .mockResolvedValueOnce(
+            mockResponse(makeSnakeCaseDocument({ id: 42, created: '2024-01-01' }), 200, {
+              'X-Api-Version': apiVersion,
+              'X-Version': pngxVersion,
+            }),
+          )
+          .mockResolvedValueOnce(mockResponse({}));
+
+        await client.getDocumentMetadata(42);
+        await client.updateDocument(42, { created: '2024-03-15' });
+
+        const [patchUrl, patchOptions] = mockFetch.mock.calls[1];
+        expect(patchUrl).toBe('http://localhost:8000/api/documents/42/');
+        expect(patchOptions.method).toBe('PATCH');
+        expect(JSON.parse(patchOptions.body)).toEqual({ created: '2024-03-15' });
+      }
+    });
+
+    it('uses created_date for YYYY-MM-DD and preserves timestamps on Paperless API < v9', async () => {
+      for (const [apiVersion, pngxVersion] of [
+        ['5', '2.13.5'],
+        ['8', '2.15.3'],
+      ] as const) {
+        mockFetch.mockReset();
+        const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
+        mockFetch
+          .mockResolvedValueOnce(
+            mockResponse(makeSnakeCaseDocument({ id: 42, created: '2024-01-01T00:00:00Z' }), 200, {
+              'X-Api-Version': apiVersion,
+              'X-Version': pngxVersion,
+            }),
+          )
+          .mockResolvedValueOnce(mockResponse({}))
+          .mockResolvedValueOnce(mockResponse({}));
+
+        await client.getDocumentMetadata(42);
+        await client.updateDocument(42, { created: '2024-03-15' });
+        await client.updateDocument(42, { created: '2024-03-15T12:00:00Z' });
+
+        expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ created_date: '2024-03-15' });
+        expect(JSON.parse(mockFetch.mock.calls[2][1].body)).toEqual({
+          created: '2024-03-15T12:00:00Z',
+        });
+      }
+    });
   });
 
   // ─── deleteDocument ──────────────────────────────────────────────────

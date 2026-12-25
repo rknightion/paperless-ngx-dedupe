@@ -20,7 +20,6 @@ vi.mock('@paperless-dedupe/core', () => ({
   getAiConfig: vi.fn(() => ({
     model: 'gpt-5.4-mini',
     maxRetries: 1,
-    flexProcessing: true,
   })),
   markAiResultFailed: mocks.markAiResultFailed,
   PaperlessClient: class {},
@@ -73,7 +72,7 @@ describe('AI result reprocess policy errors', () => {
     expect(mocks.markAiResultFailed).not.toHaveBeenCalled();
   });
 
-  it('redacts provider failures in inbox mode while preserving the legacy response', async () => {
+  it('redacts provider failures in both inbox and default modes', async () => {
     mocks.reprocessSingleResult.mockRejectedValue(new Error('PRIVATE_PROVIDER_PAYLOAD'));
     const request = (url: string) =>
       POST({
@@ -88,17 +87,17 @@ describe('AI result reprocess policy errors', () => {
         url: new URL(url),
       } as never);
 
-    const inboxResponse = await request(
+    for (const url of [
       'http://localhost/api/v1/ai/results/result-1/reprocess?mode=inbox',
-    );
-    const inboxBody = await inboxResponse.json();
-    expect(inboxBody.error.context).toEqual({
-      operation: 'ai_reprocess',
-      retryable: true,
-    });
-    expect(JSON.stringify(inboxBody)).not.toContain('PRIVATE_PROVIDER_PAYLOAD');
-
-    const legacyResponse = await request('http://localhost/api/v1/ai/results/result-1/reprocess');
-    expect(JSON.stringify(await legacyResponse.json())).toContain('PRIVATE_PROVIDER_PAYLOAD');
+      'http://localhost/api/v1/ai/results/result-1/reprocess',
+    ]) {
+      const response = await request(url);
+      const body = await response.json();
+      expect(body.error.context).toEqual({
+        operation: 'ai_reprocess',
+        retryable: true,
+      });
+      expect(JSON.stringify(body)).not.toContain('PRIVATE_PROVIDER_PAYLOAD');
+    }
   });
 });

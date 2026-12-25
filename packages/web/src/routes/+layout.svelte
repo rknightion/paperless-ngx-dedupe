@@ -6,8 +6,12 @@
   import ActivityLiveRegion from '$lib/components/activity/ActivityLiveRegion.svelte';
   import ThemeToggle from '$lib/components/ui/ThemeToggle.svelte';
   import { type IconComponent } from '$lib/components/ui/icon-types';
+  import { shortcutsPreference } from '$lib/shortcuts-preference.svelte';
   import { theme } from '$lib/theme/ThemeStore.svelte';
   import '../app.css';
+  import mark from '$lib/theme/mark-dark.svg';
+  import StackIcon from 'phosphor-svelte/lib/StackIcon';
+  import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
   import { page } from '$app/state';
   import { untrack, onMount, tick } from 'svelte';
   import BrainIcon from 'phosphor-svelte/lib/BrainIcon';
@@ -46,7 +50,7 @@
 
   const items = $derived(NAV.filter((item) => !item.requiresAi || data.aiEnabled));
 
-  // The top bar context is the route path, never the Paperless host.
+  // Keep the route path in the title and avoid exposing the Paperless host.
   const context = $derived(page.route.id ?? page.url.pathname);
 
   // While the drawer is open everything behind the scrim is inert, which is
@@ -105,6 +109,7 @@
     // The inline script in app.html has already painted the class; this only
     // adopts the stored preference and starts following the OS.
     const stopTheme = theme.init();
+    const stopShortcuts = shortcutsPreference.init();
     void activity.start();
     if (data.faroEnabled) {
       initFaroRouteTracking();
@@ -120,6 +125,7 @@
       query.removeEventListener('change', onChange);
       activity.stop();
       stopTheme();
+      stopShortcuts();
     };
   });
 
@@ -155,39 +161,19 @@
       aria-modal={contentInert || undefined}
       aria-label={contentInert ? 'Navigation' : undefined}
       inert={drawerInert}
-      class="border-sidebar-border bg-sidebar text-sidebar-ink fixed top-0 left-0 z-40 flex h-full w-60 flex-col border-r transition-transform duration-200 ease-out md:static md:z-auto md:w-50 md:shrink-0 md:translate-x-0 md:shadow-none {sidebarOpen
+      class="border-sidebar-border bg-sidebar text-sidebar-ink fixed top-0 left-0 z-40 flex h-full w-60 flex-col border-r transition-transform duration-200 ease-out md:static md:z-auto md:w-(--sidebar-width-wide) md:shrink-0 md:translate-x-0 md:shadow-none {sidebarOpen
         ? 'translate-x-0 shadow-lg'
         : '-translate-x-full'}"
     >
-      <div class="flex items-start gap-2 px-4 py-3">
-        <a
-          href="/"
-          class="text-sidebar-ink-active hover:text-sidebar-ink-active flex items-start gap-2"
-        >
-          <!-- The m7kni house mark as shipped (small cut, stroke 4). Never
-             CSS-filter it; it takes currentColor from the accent. -->
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 72 72"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="4"
-            stroke-linecap="butt"
-            stroke-linejoin="miter"
-            aria-hidden="true"
-            class="text-accent mt-px shrink-0"
-          >
-            <rect x="9" y="25" width="38" height="38" rx="3"></rect>
-            <path d="M28 25V63M9 44H47"></path>
-            <rect x="49" y="7" width="14" height="14" rx="3"></rect>
-          </svg>
-          <span class="text-base leading-tight font-semibold">Paperless NGX Dedupe</span>
+      <div class="border-sidebar-border flex items-center gap-2 border-b px-4 py-4">
+        <a href="/" class="text-sidebar-ink hover:text-sidebar-ink flex items-center gap-3">
+          <img src={mark} width="32" height="32" class="shrink-0" alt="" />
+          <span class="text-lg leading-tight font-bold tracking-tight">Paperless NGX Dedupe</span>
         </a>
         <button
           bind:this={closeButton}
           type="button"
-          class="text-muted hover:text-ink ml-auto flex h-7 w-7 shrink-0 items-center justify-center md:hidden"
+          class="text-sidebar-ink hover:bg-sidebar-hover ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-md md:hidden"
           onclick={() => void closeDrawer()}
           aria-label="Close navigation"
         >
@@ -195,18 +181,26 @@
         </button>
       </div>
 
-      <nav aria-label="Primary" class="flex min-h-0 flex-1 flex-col overflow-y-auto py-2">
-        <div class="label-micro px-4 pb-1">Views</div>
+      <nav
+        aria-label="Primary"
+        class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-4"
+      >
+        <div class="text-sidebar-active px-3 pb-1 text-xs font-semibold">Views</div>
         {#each items as item (item.href)}
           {@const active = isActive(item.href, page.url.pathname)}
           <a
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            class="flex items-center gap-2 border-l-2 px-4 py-2 text-base md:py-1.5 md:text-sm {active
-              ? 'border-accent bg-sidebar-active text-sidebar-ink-active'
-              : 'hover:bg-sidebar-hover text-sidebar-ink hover:text-sidebar-ink-active border-transparent'}"
+            class="flex min-h-11 items-center gap-3 rounded-md px-3 text-base font-medium md:min-h-9 {active
+              ? 'bg-sidebar-active text-sidebar-ink-active font-semibold'
+              : 'hover:bg-sidebar-hover text-sidebar-ink hover:text-sidebar-ink'}"
           >
-            <item.icon size={16} aria-hidden="true" class="shrink-0" />
+            <item.icon
+              size={18}
+              weight={active ? 'duotone' : 'regular'}
+              aria-hidden="true"
+              class="shrink-0"
+            />
             <span>{item.label}</span>
           </a>
         {/each}
@@ -220,12 +214,12 @@
     <div class="contents" inert={contentInert}>
       <div class="flex min-w-0 flex-1 flex-col">
         <header
-          class="border-border bg-surface flex items-center gap-3 border-b px-3 py-2.5 md:px-6"
+          class="border-border bg-surface flex h-13 shrink-0 items-center gap-3 border-b px-3 md:px-6"
         >
           <button
             bind:this={menuButton}
             type="button"
-            class="border-border text-sidebar-ink hover:bg-canvas-deep flex h-8 w-8 shrink-0 items-center justify-center border md:hidden"
+            class="border-border text-ink hover:bg-canvas-deep flex h-9 w-9 shrink-0 items-center justify-center rounded-md border md:hidden"
             onclick={() => void openDrawer()}
             aria-label="Open navigation"
             aria-expanded={sidebarOpen}
@@ -233,7 +227,17 @@
           >
             <ListIcon size={16} />
           </button>
-          <p class="text-muted truncate font-mono text-xs">{context}</p>
+          <StackIcon
+            size={18}
+            weight="duotone"
+            class="text-muted hidden md:block"
+            aria-hidden="true"
+          />
+          <span class="text-muted hidden text-sm md:inline">Views</span>
+          <CaretRightIcon size={14} class="text-muted hidden md:block" aria-hidden="true" />
+          <p class="text-ink truncate text-base font-semibold" title={context}>
+            {items.find((item) => isActive(item.href, page.url.pathname))?.label ?? context}
+          </p>
         </header>
 
         <main class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
@@ -256,7 +260,9 @@
           {@render children()}
         </main>
       </div>
-      <ActivityPanel jobs={activity.jobs} />
+      {#if !page.url.pathname.startsWith('/jobs')}
+        <ActivityPanel jobs={activity.jobs} />
+      {/if}
       <ActivityLiveRegion jobs={activity.jobs} />
     </div>
   </div>

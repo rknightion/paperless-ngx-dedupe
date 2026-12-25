@@ -3,7 +3,12 @@ export { MinHash } from './minhash.js';
 export { LSHIndex } from './lsh.js';
 export { tokenSortRatio, sampleText } from './fuzzy.js';
 export { computeSimilarityScore } from './scoring.js';
-export { computeDiscriminativeScore, extractDiscriminativeTokens } from './discriminative.js';
+export {
+  computeDiscriminativeScore,
+  computeDiscriminativeScoreFromTokens,
+  extractDiscriminativeTokens,
+  type DiscriminativeTokens,
+} from './discriminative.js';
 export { buildMatchExplanation } from './explanations.js';
 export type {
   DuplicateMatchExplanation,

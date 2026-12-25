@@ -15,14 +15,19 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
   };
 
   if (!['rejected', 'corrected', 'partial_applied'].includes(feedback.action)) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid feedback action');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'record_ai_feedback',
+      retryable: false,
+    });
   }
 
   try {
     recordFeedback(locals.db, params.id, feedback);
     return apiSuccess({ recorded: true }, undefined, 201);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to record feedback';
-    return apiError(ErrorCode.INTERNAL_ERROR, message);
+  } catch {
+    return apiError(ErrorCode.INTERNAL_ERROR, {
+      operation: 'record_ai_feedback',
+      retryable: true,
+    });
   }
 };

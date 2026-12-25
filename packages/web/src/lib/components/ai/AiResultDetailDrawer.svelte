@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { Button } from '$lib/components';
+  import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
+  import { focusFirstOrContainer } from '$lib/components/ui/modal-focus';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
   import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
@@ -31,6 +33,7 @@
       correspondent: boolean;
       documentType: boolean;
       tags: boolean;
+      created?: boolean;
       customFields: boolean;
       processedTag?: boolean;
     };
@@ -54,6 +57,7 @@
       correspondent: true,
       documentType: true,
       tags: true,
+      created: true,
       customFields: true,
     },
     onapply,
@@ -67,6 +71,7 @@
   let isRejecting = $state(false);
   let isRetrying = $state(false);
   let isReprocessing = $state(false);
+  let mobileDialogRef = $state<HTMLDialogElement | undefined>(undefined);
 
   const activeId = $derived(resultId);
   let detail = $state<(AiInboxResultDetail & { previewUrl?: string }) | null>(null);
@@ -96,12 +101,20 @@
     return () => detailLoader.close();
   });
 
+  $effect(() => {
+    void loadState;
+    if (mobile && mobileDialogRef?.open && !mobileDialogRef.contains(document.activeElement)) {
+      focusFirstOrContainer(mobileDialogRef);
+    }
+  });
+
   const checkedCount = $derived(
     selection
       ? Number(selection.title) +
           Number(selection.correspondent) +
           Number(selection.documentType) +
           Number(selection.tags) +
+          Number(selection.created) +
           Number(selection.processedTag) +
           selection.customFieldIds.length
       : 0,
@@ -114,6 +127,7 @@
       !detail.suggestedCorrespondent &&
       !detail.suggestedDocumentType &&
       detail.suggestedTags.length === 0 &&
+      !detail.suggestedCreated &&
       detail.suggestedCustomFields.length === 0
     );
   });
@@ -195,24 +209,19 @@
 {#if activeId}
   {#if mobile}
     <!-- Mobile drawer -->
-    <div class="fixed inset-0 z-40">
-      <!-- Stays inline: a full-screen backdrop hit target, not a Button-shaped control. -->
-      <button
-        type="button"
-        class="bg-ink/50 absolute inset-0"
-        aria-label="Close drawer"
-        onclick={onclose}
-      ></button>
-      <div
-        class="bg-surface-raised absolute inset-x-0 bottom-0 h-[85dvh] overflow-y-auto rounded-t-md shadow-lg"
-      >
-        <!-- Drag handle -->
-        <div class="bg-surface-raised sticky top-0 z-10 flex justify-center pt-3 pb-2">
-          <div class="bg-border-hover h-1 w-10"></div>
-        </div>
-        {@render drawerContent()}
+    <ModalDialog
+      open
+      variant="sheet"
+      ariaLabel="AI result details"
+      bind:dialogRef={mobileDialogRef}
+      {onclose}
+    >
+      <!-- Drag handle -->
+      <div class="bg-surface-raised sticky top-0 z-10 flex justify-center pt-3 pb-2">
+        <div class="bg-border-hover h-1 w-10"></div>
       </div>
-    </div>
+      {@render drawerContent()}
+    </ModalDialog>
   {:else}
     <!-- Desktop aside -->
     <aside

@@ -169,6 +169,7 @@
           {progress}
           phaseProgress={phaseProgress ?? undefined}
           message={progressMessage ?? ''}
+          ariaLabel={`${typeLabels[type] ?? type} progress`}
           paused={status === 'paused'}
         />
       </div>
@@ -180,9 +181,17 @@
       <p class="text-ink-light mt-1 text-sm">
         {analysisParts.text}{#if analysisParts.skipped > 0}{#if analysisParts.text},
           {/if}{#if analysisParts.skipReasons}<RichTooltip position="bottom">
-              <span class="cursor-help border-b border-dotted border-current">
-                {analysisParts.skipped.toLocaleString()} skipped
-              </span>{#snippet content()}<p class="font-semibold">Skip reasons</p>
+              {#snippet children({ describedBy, onTriggerClick, onTriggerKeyDown })}
+                <button
+                  type="button"
+                  class="inline cursor-help border-b border-dotted border-current bg-transparent p-0 text-inherit"
+                  aria-describedby={describedBy}
+                  onclick={onTriggerClick}
+                  onkeydown={onTriggerKeyDown}
+                >
+                  {analysisParts.skipped.toLocaleString()} skipped
+                </button>
+              {/snippet}{#snippet content()}<p class="font-semibold">Skip reasons</p>
                 {#if analysisParts.skipReasons?.excludedByTag && analysisParts.skipReasons.excludedByTag > 0}<p
                     class="mt-1"
                   >

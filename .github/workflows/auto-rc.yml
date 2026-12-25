@@ -45,7 +45,7 @@ jobs:
       contents: write      # create the RC tag and the GitHub prerelease
       pull-requests: read  # find the open release-please PR
       checks: read         # poll ci-success for this commit
-    uses: rknightion/.github/.github/workflows/auto-rc.yml@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+    uses: rknightion/.github/.github/workflows/auto-rc.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     with:
       # Under workflow_run, github.sha is the DEFAULT BRANCH HEAD, not the
       # commit CI ran on — it races ahead on rapid pushes. head_sha is the
@@ -72,5 +72,6 @@ jobs:
       # A called workflow inherits NO secrets unless they are passed.
       # release-please.yml passes these; auto-rc.yml did not, so RC publishes
       # emitted no build telemetry — silently, since the publish still succeeded.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
-      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+      BAO_ADDR: ${{ secrets.BAO_ADDR }}
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}

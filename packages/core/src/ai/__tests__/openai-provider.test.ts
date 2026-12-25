@@ -81,7 +81,7 @@ describe('OpenAI response usage', () => {
     promptTokens: 3000,
     completionTokens: 50,
     cachedTokens: 2000,
-    serviceTier: 'flex',
+    serviceTier: 'default',
   };
   async function respond(overrides: Record<string, unknown> = {}) {
     const provider = await OpenAiProvider.create('test-api-key', 'gpt-5.4-mini', { maxRetries: 0 });
@@ -97,7 +97,7 @@ describe('OpenAI response usage', () => {
             output_tokens: 50,
             input_tokens_details: { cached_tokens: 2000 },
           },
-          service_tier: 'flex',
+          service_tier: 'default',
           ...overrides,
         },
         response: { headers: new Headers() },
@@ -109,7 +109,42 @@ describe('OpenAI response usage', () => {
     });
   }
   it('returns cached tokens and the tier reported by the response', async () => {
-    await expect(respond()).resolves.toMatchObject({ response: output, usage });
+    const result = await respond();
+    expect(result).toMatchObject({
+      response: {
+        ...output,
+        created: null,
+        confidence: output.confidence,
+      },
+      usage,
+    });
+    expect(result.response.confidence).not.toHaveProperty('created');
+  });
+
+  it('sends strict schema without default keywords and parses created date when present', async () => {
+    const params = await buildOpenAiRequestParams(
+      { systemPrompt: 'Classify', userPrompt: 'Invoice dated 2024-03-15' },
+      'gpt-5.4-mini',
+    );
+    const schemaJson = JSON.stringify(params.text.format.schema);
+    expect(schemaJson).not.toContain('"default"');
+    expect(params.text.format.schema.required).toContain('created');
+    expect(params.text.format.schema.properties.confidence.required).toContain('created');
+
+    await expect(
+      respond({
+        output_parsed: {
+          ...output,
+          created: '2024-03-15',
+          confidence: { ...output.confidence, created: 0.92 },
+        },
+      }),
+    ).resolves.toMatchObject({
+      response: {
+        created: '2024-03-15',
+        confidence: { created: 0.92 },
+      },
+    });
   });
   it.each([
     [{ refusal: 'Synthetic refusal' }, 'refusal'],
@@ -127,12 +162,11 @@ describe('OpenAI response usage', () => {
 });
 
 describe('OpenAI-compatible base URL', () => {
-  it('passes the configured base URL to the client and disables flex processing', async () => {
+  it('passes the configured base URL to the client and omits service_tier', async () => {
     for (const create of [createAiProvider, createInteractiveAiProvider]) {
       const provider = await create(undefined, 'synthetic-local-model', {
         baseURL: 'http://localhost:11434/v1',
         maxRetries: 0,
-        flexProcessing: true,
       });
       const client = (
         provider as unknown as {
@@ -147,7 +181,7 @@ describe('OpenAI-compatible base URL', () => {
       ).client;
       expect(client.baseURL).toBe('http://localhost:11434/v1');
       expect(client.apiKey).toBeTruthy();
-      expect(client.timeout).toBe(60000);
+      expect(client.timeout).toBe(create === createInteractiveAiProvider ? 60000 : 900000);
       expect(client.maxRetries).toBe(0);
       const parse = vi.fn((_params: Record<string, unknown>) => ({
         withResponse: async () => ({
@@ -205,7 +239,7 @@ describe('OpenAI-compatible base URL', () => {
     ).rejects.toMatchObject({ failureType: 'refusal' });
     expect(parse.mock.calls[0][0]).toMatchObject({
       model: 'synthetic-model',
-      service_tier: 'flex',
+      service_tier: 'default',
       input: [
         { role: 'developer', content: 'Classify' },
         { role: 'user', content: 'Synthetic content' },
@@ -213,7 +247,6 @@ describe('OpenAI-compatible base URL', () => {
     });
     const local = await createAiProvider('synthetic-key', 'synthetic-model', {
       baseURL: 'https://example.test/v1',
-      flexProcessing: false,
     });
     expect((local as unknown as { client: { apiKey: string } }).client.apiKey).toBe(
       'synthetic-key',
@@ -227,33 +260,33 @@ describe('custom endpoint request parameters', () => {
 
   it('sends reasoning none explicitly in chat style only with a base URL', async () => {
     const request = { ...base, reasoningEffort: 'none' as const };
-    const custom = await buildOpenAiRequestParams(request, 'm', false, {
+    const custom = await buildOpenAiRequestParams(request, 'm', {
       apiStyle: 'chat',
       baseURL: local,
     });
     expect(custom.reasoning_effort).toBe('none');
-    const stock = await buildOpenAiRequestParams(request, 'm', true, { apiStyle: 'chat' });
+    const stock = await buildOpenAiRequestParams(request, 'm', { apiStyle: 'chat' });
     expect(stock).not.toHaveProperty('reasoning_effort');
   });
 
   it('sends reasoning none explicitly in responses style only with a base URL', async () => {
     const request = { ...base, reasoningEffort: 'none' as const };
-    const custom = await buildOpenAiRequestParams(request, 'm', false, { baseURL: local });
+    const custom = await buildOpenAiRequestParams(request, 'm', { baseURL: local });
     expect(custom.reasoning).toEqual({ effort: 'none' });
-    const stock = await buildOpenAiRequestParams(request, 'm', true, {});
+    const stock = await buildOpenAiRequestParams(request, 'm', {});
     expect(stock).not.toHaveProperty('reasoning');
   });
 
   it('sends max_tokens beside max_completion_tokens in chat style with a base URL', async () => {
-    const custom = await buildOpenAiRequestParams(base, 'm', false, {
+    const custom = await buildOpenAiRequestParams(base, 'm', {
       apiStyle: 'chat',
       baseURL: local,
     });
     expect(custom).toMatchObject({ max_tokens: 321, max_completion_tokens: 321 });
-    const stock = await buildOpenAiRequestParams(base, 'm', true, { apiStyle: 'chat' });
+    const stock = await buildOpenAiRequestParams(base, 'm', { apiStyle: 'chat' });
     expect(stock).not.toHaveProperty('max_tokens');
     expect(stock.max_completion_tokens).toBe(321);
-    const responses = await buildOpenAiRequestParams(base, 'm', false, { baseURL: local });
+    const responses = await buildOpenAiRequestParams(base, 'm', { baseURL: local });
     expect(responses).not.toHaveProperty('max_tokens');
     expect(responses.max_output_tokens).toBe(321);
   });
@@ -261,7 +294,7 @@ describe('custom endpoint request parameters', () => {
   it.each(['https://api.openai.com/v1', 'https://example-resource.openai.azure.com/openai/v1'])(
     'omits max_tokens in chat style when the base URL is an OpenAI host (%s)',
     async (baseURL) => {
-      const params = await buildOpenAiRequestParams(base, 'm', false, {
+      const params = await buildOpenAiRequestParams(base, 'm', {
         apiStyle: 'chat',
         baseURL,
       });
@@ -279,7 +312,7 @@ describe('custom endpoint request parameters', () => {
       ).client.timeout;
     expect(await timeoutOf({ baseURL: local, timeoutMs: 180_000 })).toBe(180_000);
     expect(await timeoutOf({ timeoutMs: 45_000 })).toBe(45_000);
-    expect(await timeoutOf({ baseURL: local })).toBe(60_000);
+    expect(await timeoutOf({ baseURL: local })).toBe(900_000);
     expect(await timeoutOf({})).toBe(900_000);
   });
 });
@@ -308,7 +341,7 @@ describe('Cloudflare AI Gateway route', () => {
             object: 'response',
             status: 'completed',
             model: 'gpt-6-luna',
-            service_tier: 'flex',
+            service_tier: 'default',
             output: [
               {
                 id: 'message-test',
@@ -352,7 +385,7 @@ describe('Cloudflare AI Gateway route', () => {
     expect(sent.headers.get('cf-aig-collect-log-payload')).toBe('false');
     expect(sent.headers.get('cf-aig-skip-cache')).toBe('true');
     expect(sent.redirect).toBe('error');
-    expect(sent.body.service_tier).toBe('flex');
+    expect(sent.body.service_tier).toBe('default');
   });
 
   it('forwards a configured provider key through the gateway', async () => {
@@ -368,7 +401,7 @@ describe('Cloudflare AI Gateway route', () => {
     expect(sent.headers.has('authorization')).toBe(false);
     expect(sent.headers.get('cf-aig-collect-log-payload')).toBe('false');
     expect(sent.redirect).toBe('error');
-    expect(sent.body.service_tier).toBe('flex');
+    expect(sent.body.service_tier).toBe('default');
   });
 
   it.each([
@@ -384,24 +417,27 @@ describe('Cloudflare AI Gateway route', () => {
   });
 
   it.each([
-    ['gpt-6-luna', 'none', 'flex'],
-    ['gpt-6.1-terra', 'none', 'flex'],
-    ['gpt-6-astra', 'low', 'flex'],
-    ['gpt-6.1-sol', 'low', 'flex'],
-    ['gpt-6-sol', 'none', 'default'],
-    ['gpt-6.2-sol', 'low', 'default'],
-    ['gpt-6.2-astra', 'low', 'default'],
-    ['gpt-5.4-mini', undefined, 'flex'],
-  ])('requests only what %s accepts when reasoning is off', async (model, effort, tier) => {
-    for (const options of [{}, { baseURL: gateway }]) {
-      const params = await buildOpenAiRequestParams(
-        { ...request, reasoningEffort: 'none' },
-        model,
-        true,
-        options,
-      );
-      expect(params.reasoning?.effort).toBe(effort);
-      expect(params.service_tier).toBe(tier);
-    }
-  });
+    ['gpt-6-luna', 'none'],
+    ['gpt-6.1-terra', 'none'],
+    ['gpt-6-astra', 'low'],
+    ['gpt-6.1-sol', 'low'],
+    ['gpt-6-sol', 'none'],
+    ['gpt-6.2-sol', 'low'],
+    ['gpt-6.2-astra', 'low'],
+    ['gpt-6.3-astra', 'low'],
+    ['gpt-5.4-mini', undefined],
+  ])(
+    'requests only what %s accepts when reasoning is off and sends default tier',
+    async (model, effort) => {
+      for (const options of [{}, { baseURL: gateway }]) {
+        const params = await buildOpenAiRequestParams(
+          { ...request, reasoningEffort: 'none' },
+          model,
+          options,
+        );
+        expect(params.reasoning?.effort).toBe(effort);
+        expect(params.service_tier).toBe('default');
+      }
+    },
+  );
 });

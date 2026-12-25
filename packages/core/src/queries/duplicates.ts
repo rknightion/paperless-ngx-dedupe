@@ -1,7 +1,7 @@
 import { selectPrimary } from '../dedup/primary.js';
 import { type PrimaryStrategy } from '../dedup/types.js';
 import { type PaperlessFileMetadata } from '../paperless/types.js';
-import { and, count, desc, asc, eq, gte, lt, lte, or, sql, inArray, ne } from 'drizzle-orm';
+import { and, count, desc, asc, eq, gt, gte, lt, lte, or, sql, inArray, ne } from 'drizzle-orm';
 
 import type { AppDatabase } from '../db/client.js';
 import { recordPairDecisions, listPairDecisions } from '../dedup/pair-decisions.js';
@@ -103,10 +103,47 @@ function duplicateInboxAfterWhere(cursor: {
   );
 }
 
-/** Find the next queue row even after the current group leaves that queue. */
-export function getNextDuplicateGroupId(
+function duplicateInboxBeforeWhere(cursor: {
+  confidenceScore: number;
+  createdAt: string;
+  id: string;
+}) {
+  return or(
+    gt(duplicateGroup.confidenceScore, cursor.confidenceScore),
+    and(
+      eq(duplicateGroup.confidenceScore, cursor.confidenceScore),
+      gt(duplicateGroup.createdAt, cursor.createdAt),
+    ),
+    and(
+      eq(duplicateGroup.confidenceScore, cursor.confidenceScore),
+      eq(duplicateGroup.createdAt, cursor.createdAt),
+      gt(duplicateGroup.id, cursor.id),
+    ),
+  );
+}
+
+function duplicateInboxConfidenceWhere(bounds: { minConfidence?: number; maxConfidence?: number }) {
+  if (bounds.minConfidence === undefined && bounds.maxConfidence === undefined) return undefined;
+  return and(
+    bounds.minConfidence === undefined
+      ? undefined
+      : gte(duplicateGroup.confidenceScore, bounds.minConfidence),
+    bounds.maxConfidence === undefined
+      ? undefined
+      : lte(duplicateGroup.confidenceScore, bounds.maxConfidence),
+  );
+}
+
+function getAdjacentDuplicateGroupId(
   db: AppDatabase,
-  query: { queue: DuplicateInboxQueue; correspondent?: string; afterGroupId: string },
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
+    groupId: string;
+    direction: 'next' | 'previous';
+  },
 ): string | null {
   const current = db
     .select({
@@ -115,9 +152,27 @@ export function getNextDuplicateGroupId(
       createdAt: duplicateGroup.createdAt,
     })
     .from(duplicateGroup)
-    .where(eq(duplicateGroup.id, query.afterGroupId))
+    .where(eq(duplicateGroup.id, query.groupId))
     .get();
   if (!current) return null;
+
+  const positionWhere =
+    query.direction === 'next'
+      ? duplicateInboxAfterWhere(current)
+      : duplicateInboxBeforeWhere(current);
+  const ordering =
+    query.direction === 'next'
+      ? [
+          desc(duplicateGroup.confidenceScore),
+          desc(duplicateGroup.createdAt),
+          desc(duplicateGroup.id),
+        ]
+      : [
+          asc(duplicateGroup.confidenceScore),
+          asc(duplicateGroup.createdAt),
+          asc(duplicateGroup.id),
+        ];
+
   return (
     db
       .select({ id: duplicateGroup.id })
@@ -126,17 +181,56 @@ export function getNextDuplicateGroupId(
         and(
           duplicateInboxQueueWhere(query.queue),
           duplicateInboxCorrespondentWhere(query.correspondent),
-          duplicateInboxAfterWhere(current),
+          duplicateInboxConfidenceWhere(query),
+          positionWhere,
         ),
       )
-      .orderBy(
-        desc(duplicateGroup.confidenceScore),
-        desc(duplicateGroup.createdAt),
-        desc(duplicateGroup.id),
-      )
+      .orderBy(...ordering)
       .limit(1)
       .get()?.id ?? null
   );
+}
+
+/** Find the next queue row even after the current group leaves that queue. */
+export function getNextDuplicateGroupId(
+  db: AppDatabase,
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
+    afterGroupId: string;
+  },
+): string | null {
+  return getAdjacentDuplicateGroupId(db, {
+    queue: query.queue,
+    correspondent: query.correspondent,
+    minConfidence: query.minConfidence,
+    maxConfidence: query.maxConfidence,
+    groupId: query.afterGroupId,
+    direction: 'next',
+  });
+}
+
+/** Find the previous queue row even after the current group leaves that queue. */
+export function getPreviousDuplicateGroupId(
+  db: AppDatabase,
+  query: {
+    queue: DuplicateInboxQueue;
+    correspondent?: string;
+    minConfidence?: number;
+    maxConfidence?: number;
+    beforeGroupId: string;
+  },
+): string | null {
+  return getAdjacentDuplicateGroupId(db, {
+    queue: query.queue,
+    correspondent: query.correspondent,
+    minConfidence: query.minConfidence,
+    maxConfidence: query.maxConfidence,
+    groupId: query.beforeGroupId,
+    direction: 'previous',
+  });
 }
 
 export function listDuplicateInbox(
@@ -144,14 +238,7 @@ export function listDuplicateInbox(
   query: DuplicateInboxQuery,
 ): DuplicateInboxPage {
   const correspondentWhere = duplicateInboxCorrespondentWhere(query.correspondent);
-  const confidenceWhere = and(
-    query.minConfidence === undefined
-      ? undefined
-      : gte(duplicateGroup.confidenceScore, query.minConfidence),
-    query.maxConfidence === undefined
-      ? undefined
-      : lte(duplicateGroup.confidenceScore, query.maxConfidence),
-  );
+  const confidenceWhere = duplicateInboxConfidenceWhere(query);
   const cursor = query.cursor ? decodeDuplicateInboxCursor(query.cursor) : null;
   const cursorWhere = cursor ? duplicateInboxAfterWhere(cursor) : undefined;
   const where = and(
@@ -865,50 +952,6 @@ export function archiveAndDeleteMembers(db: AppDatabase, groupId: string): boole
   incrementUsageStats(db, { groupsActioned: 1 });
 
   return true;
-}
-
-export function backfillDeletedGroupArchives(db: AppDatabase): number {
-  // One-time backfill: for existing deleted groups that haven't been archived yet
-  const unarchived = db
-    .select({ id: duplicateGroup.id })
-    .from(duplicateGroup)
-    .where(
-      and(eq(duplicateGroup.status, 'deleted'), sql`${duplicateGroup.archivedMemberCount} IS NULL`),
-    )
-    .all();
-
-  for (const group of unarchived) {
-    const [{ memberCount }] = db
-      .select({ memberCount: count() })
-      .from(duplicateMember)
-      .where(eq(duplicateMember.groupId, group.id))
-      .all();
-
-    const primaryDoc = db
-      .select({ title: document.title })
-      .from(duplicateMember)
-      .innerJoin(document, eq(duplicateMember.documentId, document.id))
-      .where(and(eq(duplicateMember.groupId, group.id), eq(duplicateMember.isPrimary, true)))
-      .get();
-
-    const now = new Date().toISOString();
-
-    db.transaction((tx) => {
-      tx.update(duplicateGroup)
-        .set({
-          archivedMemberCount: memberCount,
-          archivedPrimaryTitle: primaryDoc?.title ?? null,
-          deletedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(duplicateGroup.id, group.id))
-        .run();
-
-      tx.delete(duplicateMember).where(eq(duplicateMember.groupId, group.id)).run();
-    });
-  }
-
-  return unarchived.length;
 }
 
 // ── Mutations ───────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ Changes from the source: the fixed type list is replaced by the types in the rep
 subject, and added the closing forms, the evidence line and acceptance evidence table, the `Task:` line, pathspec
 staging and fork rules.
 
-Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
+Inside the owner's agent loop, a `LOOP.md` in the repository, if there is one, overrides this skill where they differ.
 
 Commit, push or open a pull request only when the person you work for has asked you to. Work on a
 branch. Contributors always land through a pull request; anything else about landing is the
@@ -113,9 +113,12 @@ The rest of this section is for maintainers:
   The AC text is copied exactly from the issue's `- [ ] ACn` line (write a pipe as `\|`). The class
   is `code`, `live` or `browser`. Put repository paths in backticks, and only paths: the check
   confirms each one exists at the head commit. Write commands and read-backs without backticks.
-- A pull request that closes nothing says `Task: none, <reason>` on a line of its own.
+- A pull request that closes nothing says `Refs #N` (when it advances an issue without closing it)
+  or `Task: none, <reason>` on a line of its own.
 - A pull request that changes `.github/workflows/` or `.github/actions/` carries no closing
-  keyword: write `Task: none, <reason>` and a plain `Refs #N`, and a maintainer closes the issue.
+  keyword anywhere in the body, including inside a `Task:` reason (never write "a maintainer
+  closes #N" in the body, because GitHub and the evidence check still parse it as a closing form):
+  write `Refs #N` or `Task: none, workflow change (maintainer handles closure after merge)`.
 - After editing the body, re-run the acceptance evidence job if it did not re-run on its own.
 
 ## What never goes in commit or pull request text

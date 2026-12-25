@@ -1,6 +1,6 @@
 import type { AiConfig } from './types.js';
 
-export type AiField = 'title' | 'correspondent' | 'documentType' | 'tags';
+export type AiField = 'title' | 'correspondent' | 'documentType' | 'tags' | 'created';
 
 export interface GateEvaluation {
   /** Whether every suggested field meets its configured confidence threshold. */
@@ -14,11 +14,18 @@ export interface GateEvaluation {
 }
 
 export interface GateInput {
-  confidence: { title: number; correspondent: number; documentType: number; tags: number } | null;
+  confidence: {
+    title: number;
+    correspondent: number;
+    documentType: number;
+    tags: number;
+    created?: number;
+  } | null;
   suggestedTitle: string | null;
   suggestedCorrespondent: string | null;
   suggestedDocumentType: string | null;
   suggestedTags: string[];
+  suggestedCreated?: string | null;
 }
 
 /** Evaluate configured confidence thresholds for human review. */
@@ -37,12 +44,14 @@ export function evaluateGates(config: AiConfig, input: GateInput): GateEvaluatio
       config.confidenceThresholdDocumentType,
     ),
     tags: Math.max(config.confidenceThresholdGlobal, config.confidenceThresholdTags),
+    created: Math.max(config.confidenceThresholdGlobal, config.confidenceThresholdCreated),
   };
   const fieldsToCheck: AiField[] = [];
   if (input.suggestedTitle != null) fieldsToCheck.push('title');
   if (input.suggestedCorrespondent != null) fieldsToCheck.push('correspondent');
   if (input.suggestedDocumentType != null) fieldsToCheck.push('documentType');
   if (input.suggestedTags.length > 0) fieldsToCheck.push('tags');
+  if (input.suggestedCreated != null) fieldsToCheck.push('created');
 
   if (input.confidence == null) {
     for (const field of fieldsToCheck) {

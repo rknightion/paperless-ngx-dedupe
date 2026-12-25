@@ -1,4 +1,4 @@
-minimumReleaseAge: 1440
+minimumReleaseAge: 0
 
 packages:
   - 'packages/*'

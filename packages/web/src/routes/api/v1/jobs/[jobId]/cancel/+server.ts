@@ -1,18 +1,19 @@
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
-import { cancelJob, getJob } from '@paperless-dedupe/core';
+import { resolveJobForControl } from '$lib/server/job-control';
+import { cancelJob } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
-  const job = getJob(locals.db, params.jobId);
+  const job = resolveJobForControl(locals.db, params.jobId);
 
   if (!job) {
-    return apiError(ErrorCode.NOT_FOUND, `Job '${params.jobId}' not found`);
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'job_cancel', retryable: false });
   }
 
-  const cancelled = cancelJob(locals.db, params.jobId);
+  const cancelled = cancelJob(locals.db, job.id);
 
   if (!cancelled) {
-    return apiError(ErrorCode.CONFLICT, `Job '${params.jobId}' is already in a terminal state`);
+    return apiError(ErrorCode.CONFLICT, { operation: 'job_cancel', retryable: false });
   }
 
   return apiSuccess({ jobId: params.jobId, status: 'cancelled' });

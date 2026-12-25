@@ -3,10 +3,17 @@ import {
   getDuplicateGroupLight,
   getDedupConfig,
   getNextDuplicateGroupId,
+  getPreviousDuplicateGroupId,
   duplicateInboxQuerySchema,
 } from '@paperless-dedupe/core';
 import { createPaperlessMediaUrl } from '$lib/server/paperless-auth';
 import type { PageServerLoad } from './$types';
+
+function parseConfidenceBound(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === '') return undefined;
+  const parsed = duplicateInboxQuerySchema.shape.minConfidence.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
   const group = getDuplicateGroupLight(locals.db, params.id);
@@ -21,10 +28,30 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   const correspondent = duplicateInboxQuerySchema.shape.correspondent.safeParse(
     returnParams.get('correspondent') ?? undefined,
   );
+  const parsedMinConfidence = parseConfidenceBound(returnParams.get('minConfidence'));
+  const parsedMaxConfidence = parseConfidenceBound(returnParams.get('maxConfidence'));
+  const invertedBounds =
+    parsedMinConfidence !== undefined &&
+    parsedMaxConfidence !== undefined &&
+    parsedMinConfidence > parsedMaxConfidence;
+  const minConfidence = invertedBounds ? undefined : parsedMinConfidence;
+  const maxConfidence = invertedBounds ? undefined : parsedMaxConfidence;
+
+  const queueValue = queue.success ? queue.data : 'pending';
+  const correspondentValue = correspondent.success ? correspondent.data : undefined;
   const nextGroupId = getNextDuplicateGroupId(locals.db, {
-    queue: queue.success ? queue.data : 'pending',
-    correspondent: correspondent.success ? correspondent.data : undefined,
+    queue: queueValue,
+    correspondent: correspondentValue,
+    minConfidence,
+    maxConfidence,
     afterGroupId: params.id,
+  });
+  const previousGroupId = getPreviousDuplicateGroupId(locals.db, {
+    queue: queueValue,
+    correspondent: correspondentValue,
+    minConfidence,
+    maxConfidence,
+    beforeGroupId: params.id,
   });
   const dedupConfig = getDedupConfig(locals.db);
   const mediaByDocumentId = Object.fromEntries(
@@ -40,6 +67,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   return {
     group,
     nextGroupId,
+    previousGroupId,
     mediaByDocumentId,
     paperlessUrl: locals.config.PAPERLESS_URL,
     weights: {

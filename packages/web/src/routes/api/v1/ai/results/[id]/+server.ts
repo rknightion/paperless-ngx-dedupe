@@ -9,7 +9,7 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
       ? getAiInboxResult(locals.db, params.id)
       : getAiResult(locals.db, params.id);
   if (!result) {
-    return apiError(ErrorCode.NOT_FOUND, 'AI result not found');
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'get_ai_result', retryable: false });
   }
   if (url.searchParams.get('includeMedia') !== 'true') return apiSuccess(result);
   return apiSuccess({

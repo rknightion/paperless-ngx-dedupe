@@ -14,13 +14,19 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     );
 
     if (!removed) {
-      return apiError(ErrorCode.NOT_FOUND, `Member not found in group`);
+      return apiError(ErrorCode.NOT_FOUND, {
+        operation: 'remove_duplicate_member',
+        retryable: false,
+      });
     }
 
     return apiSuccess({ removed: true });
   } catch (e) {
     if (e instanceof PrimaryMemberError) {
-      return apiError(ErrorCode.CONFLICT, e.message);
+      return apiError(ErrorCode.CONFLICT, {
+        operation: 'remove_duplicate_member',
+        retryable: false,
+      });
     }
     if (e instanceof OperationConflictError) {
       return apiError(ErrorCode.CONFLICT, {

@@ -8,10 +8,14 @@ export const POST: RequestHandler = async ({ locals }) => {
     // deserialize browser-supplied credentials on this endpoint.
     const config = toPaperlessConfig(locals.config);
 
-    const client = new PaperlessClient(config);
-    const connectionResult = await client.testConnection();
+    const client = new PaperlessClient({
+      ...config,
+      timeout: 5_000,
+      maxRetries: 0,
+    });
+    const connectionResult = await client.diagnoseConnection();
 
-    if (connectionResult.success) {
+    if (connectionResult.connected) {
       return apiSuccess({
         connected: true,
         version: connectionResult.version,
@@ -19,8 +23,17 @@ export const POST: RequestHandler = async ({ locals }) => {
       });
     }
 
-    return apiError(ErrorCode.BAD_GATEWAY, 'Connection test failed', undefined, 502);
+    return apiSuccess({
+      connected: false,
+      category: connectionResult.category,
+      message: connectionResult.message,
+      hint: connectionResult.hint,
+    });
   } catch {
-    return apiError(ErrorCode.BAD_GATEWAY, 'Unable to test connection', undefined, 502);
+    return apiError(
+      ErrorCode.BAD_GATEWAY,
+      { operation: 'test_paperless_connection', retryable: true },
+      502,
+    );
   }
 };

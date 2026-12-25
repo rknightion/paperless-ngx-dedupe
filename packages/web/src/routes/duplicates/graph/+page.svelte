@@ -2,16 +2,25 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { Button, ConfidenceBadge, EChart, Select, TextField } from '$lib/components';
+  import { formatConfidence } from '$lib/components/ui/confidence';
   import type { ECharts } from 'echarts';
   import type { GraphNode, GraphEdge } from '@paperless-dedupe/core';
   import { chartPalette, readToken } from '$lib/theme/tokens';
-  import { formatGraphTooltip } from '$lib/duplicates/graph-tooltip';
+  import { formatGraphStatus, formatGraphTooltip } from '$lib/duplicates/graph-tooltip';
+  import {
+    formatConfidencePercentInput,
+    normalizeConfidencePercentInput,
+  } from '$lib/duplicates/confidence-filter';
+
+  const EXPLORER_PAGE_SIZE = 20;
 
   let { data } = $props();
 
   let selectedNode: GraphNode | null = $state(null);
   let selectedEdge: (GraphEdge & { sourceTitle: string; targetTitle: string }) | null =
     $state(null);
+  let nodePage = $state(0);
+  let edgePage = $state(0);
 
   // Correspondents cycle the design system's six-series chart ramp rather than
   // inventing a palette. More correspondents than series is expected here —
@@ -29,6 +38,53 @@
   });
 
   let nodeMap = $derived(new Map(data.graph.nodes.map((n) => [n.id, n])));
+
+  const totalNodePages = $derived(
+    Math.max(1, Math.ceil(data.graph.nodes.length / EXPLORER_PAGE_SIZE)),
+  );
+  const totalEdgePages = $derived(
+    Math.max(1, Math.ceil(data.graph.edges.length / EXPLORER_PAGE_SIZE)),
+  );
+  const clampedNodePage = $derived(Math.min(nodePage, totalNodePages - 1));
+  const clampedEdgePage = $derived(Math.min(edgePage, totalEdgePages - 1));
+
+  const visibleNodes = $derived(
+    data.graph.nodes.slice(
+      clampedNodePage * EXPLORER_PAGE_SIZE,
+      (clampedNodePage + 1) * EXPLORER_PAGE_SIZE,
+    ),
+  );
+  const visibleEdges = $derived(
+    data.graph.edges.slice(
+      clampedEdgePage * EXPLORER_PAGE_SIZE,
+      (clampedEdgePage + 1) * EXPLORER_PAGE_SIZE,
+    ),
+  );
+
+  const nodeStart = $derived(clampedNodePage * EXPLORER_PAGE_SIZE + 1);
+  const nodeEnd = $derived(
+    Math.min((clampedNodePage + 1) * EXPLORER_PAGE_SIZE, data.graph.nodes.length),
+  );
+  const edgeStart = $derived(clampedEdgePage * EXPLORER_PAGE_SIZE + 1);
+  const edgeEnd = $derived(
+    Math.min((clampedEdgePage + 1) * EXPLORER_PAGE_SIZE, data.graph.edges.length),
+  );
+
+  const selectionAnnouncement = $derived.by(() => {
+    if (selectedNode) {
+      return `Selected document ${selectedNode.title}, appears in ${selectedNode.groupCount} ${selectedNode.groupCount === 1 ? 'group' : 'groups'}.`;
+    }
+    if (selectedEdge) {
+      return `Selected connection between ${selectedEdge.sourceTitle} and ${selectedEdge.targetTitle}, ${formatConfidence(selectedEdge.confidenceScore)} confidence, status ${formatGraphStatus(selectedEdge.status)}.`;
+    }
+    return '';
+  });
+
+  $effect(() => {
+    void data.graph;
+    nodePage = 0;
+    edgePage = 0;
+  });
 
   // Edge status is carried by colour and line style together, so it never
   // rests on colour alone. ECharts takes resolved colours. The dashed (5 3)
@@ -116,21 +172,29 @@
     ],
   });
 
+  function selectNode(node: GraphNode) {
+    selectedNode = node;
+    selectedEdge = null;
+  }
+
+  function selectEdge(edge: GraphEdge) {
+    selectedEdge = {
+      ...edge,
+      sourceTitle: nodeMap.get(edge.source)?.title ?? 'Unknown',
+      targetTitle: nodeMap.get(edge.target)?.title ?? 'Unknown',
+    };
+    selectedNode = null;
+  }
+
   function handleChartReady(chart: ECharts) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     chart.on('click', (params: any) => {
       if (params.dataType === 'node') {
         const d = params.data as { meta: GraphNode };
-        selectedNode = d.meta;
-        selectedEdge = null;
+        selectNode(d.meta);
       } else if (params.dataType === 'edge') {
         const d = params.data as { meta: GraphEdge };
-        selectedEdge = {
-          ...d.meta,
-          sourceTitle: nodeMap.get(d.meta.source)?.title ?? 'Unknown',
-          targetTitle: nodeMap.get(d.meta.target)?.title ?? 'Unknown',
-        };
-        selectedNode = null;
+        selectEdge(d.meta);
       }
     });
   }
@@ -150,8 +214,10 @@
   }
 
   function handleMinConfidence(e: Event) {
-    const value = (e.target as HTMLInputElement).value;
-    applyFilters({ minConfidence: value ? String(Number(value) / 100) : '' });
+    const input = e.target as HTMLInputElement;
+    const { paramValue, displayValue } = normalizeConfidencePercentInput(input.value);
+    input.value = displayValue;
+    applyFilters({ minConfidence: paramValue });
   }
 
   function handleMaxGroups(value: string) {
@@ -175,7 +241,7 @@
   <!-- Page Header -->
   <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
     <div class="flex items-center gap-3">
-      <h1 class="text-ink text-xl font-semibold">Similarity Graph</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Similarity Graph</h1>
     </div>
     <Button variant="secondary" href="/duplicates">Back to List</Button>
   </div>
@@ -196,9 +262,7 @@
         min={0}
         max={100}
         placeholder="0"
-        value={page.url.searchParams.get('minConfidence')
-          ? Math.round(Number(page.url.searchParams.get('minConfidence')) * 100)
-          : ''}
+        value={formatConfidencePercentInput(page.url.searchParams.get('minConfidence'))}
         onchange={handleMinConfidence}
         class="w-28"
       />
@@ -233,62 +297,226 @@
     </div>
   </div>
 
-  <!-- Graph + Detail Panel -->
-  <div class="flex flex-col gap-4 lg:flex-row">
-    <!-- Graph -->
-    <div class="border-soft bg-canvas-deep relative min-w-0 flex-1 overflow-hidden border">
-      {#if data.graph.nodes.length > 0}
-        <EChart option={chartOption} height="560px" onChartReady={handleChartReady} />
-      {:else}
-        <div class="flex h-96 items-center justify-center">
-          <p class="text-muted">No data to display. Try adjusting filters or run analysis first.</p>
-        </div>
-      {/if}
+  <!-- Graph + Explorer + Detail Panel -->
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-start">
+    <div class="min-w-0 flex-1 space-y-4">
+      <!-- Graph -->
+      <div class="border-soft bg-canvas-deep relative overflow-hidden border">
+        {#if data.graph.nodes.length > 0}
+          <EChart
+            option={chartOption}
+            height="560px"
+            ariaLabel={`Similarity graph showing ${data.graph.nodes.length} documents and ${data.graph.edges.length} connections`}
+            onChartReady={handleChartReady}
+          />
+        {:else}
+          <div class="flex h-96 items-center justify-center">
+            <p class="text-muted">
+              No data to display. Try adjusting filters or run analysis first.
+            </p>
+          </div>
+        {/if}
 
-      <!-- Legend (overlay inside graph) -->
-      <div
-        class="border-soft bg-surface border-t px-4 py-3 lg:absolute lg:bottom-3 lg:left-3 lg:border"
-      >
-        <h2 class="label-micro mb-2">Legend</h2>
-        <div class="flex flex-wrap gap-6 text-xs">
-          <div class="space-y-1">
-            <p class="text-muted font-medium">Edge status (colour and line style)</p>
-            {#each EDGE_LEGEND as row (row.label)}
-              <div class="flex items-center gap-1.5">
-                <svg width="24" height="4" viewBox="0 0 24 4" aria-hidden="true" class="shrink-0">
-                  <line
-                    x1="0"
-                    y1="2"
-                    x2="24"
-                    y2="2"
-                    style="stroke: var({row.token})"
-                    stroke-width="2"
-                    stroke-dasharray={row.dash}
-                  />
-                </svg>
-                <span class="text-ink">{row.label}</span>
-              </div>
-            {/each}
-          </div>
-          <div class="space-y-1">
-            <p class="text-muted font-medium">Node Size</p>
-            <p class="text-ink">Larger = appears in more groups</p>
-          </div>
-          <div class="space-y-1">
-            <p class="text-muted font-medium">Node Color</p>
-            <p class="text-ink">Grouped by correspondent, colours repeat after six</p>
-          </div>
-          <div class="space-y-1">
-            <p class="text-muted font-medium">Edge Width</p>
-            <p class="text-ink">Thicker = higher confidence</p>
+        <!-- Legend (overlay inside graph) -->
+        <div
+          class="border-soft bg-surface border-t px-4 py-3 lg:absolute lg:bottom-3 lg:left-3 lg:border"
+        >
+          <h2 class="label-micro mb-2">Legend</h2>
+          <div class="flex flex-wrap gap-6 text-xs">
+            <div class="space-y-1">
+              <p class="text-muted font-medium">Edge status (colour and line style)</p>
+              {#each EDGE_LEGEND as row (row.label)}
+                <div class="flex items-center gap-1.5">
+                  <svg width="24" height="4" viewBox="0 0 24 4" aria-hidden="true" class="shrink-0">
+                    <line
+                      x1="0"
+                      y1="2"
+                      x2="24"
+                      y2="2"
+                      style="stroke: var({row.token})"
+                      stroke-width="2"
+                      stroke-dasharray={row.dash}
+                    />
+                  </svg>
+                  <span class="text-ink">{row.label}</span>
+                </div>
+              {/each}
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted font-medium">Node Size</p>
+              <p class="text-ink">Larger = appears in more groups</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted font-medium">Node Color</p>
+              <p class="text-ink">Grouped by correspondent, colours repeat after six</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted font-medium">Edge Width</p>
+              <p class="text-ink">Thicker = higher confidence</p>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- Bounded Keyboard Graph Explorer -->
+      {#if data.graph.nodes.length > 0 || data.graph.edges.length > 0}
+        <section aria-labelledby="graph-explorer-heading" class="panel space-y-4">
+          <div>
+            <h2 id="graph-explorer-heading" class="text-ink text-lg font-semibold">
+              Keyboard graph explorer
+            </h2>
+            <p class="text-muted mt-0.5 text-sm">
+              Select a document or connection to inspect its details in the panel.
+            </p>
+          </div>
+
+          <p class="sr-only" aria-live="polite" aria-atomic="true">
+            {selectionAnnouncement}
+          </p>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="label-micro">Documents ({data.graph.nodes.length})</h3>
+                {#if totalNodePages > 1}
+                  <span class="text-muted font-mono text-xs tabular-nums">
+                    {nodeStart}-{nodeEnd} of {data.graph.nodes.length}
+                  </span>
+                {/if}
+              </div>
+              <ul class="space-y-1.5" aria-label="Graph documents">
+                {#each visibleNodes as node (node.id)}
+                  {@const isSelected = selectedNode?.id === node.id}
+                  <li>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onclick={() => selectNode(node)}
+                      class="w-full rounded-md border px-3 py-2 text-left transition-colors {isSelected
+                        ? 'border-accent bg-selected'
+                        : 'border-border bg-canvas hover:bg-canvas-deep'}"
+                    >
+                      <span class="text-ink block text-sm font-medium [overflow-wrap:anywhere]">
+                        {node.title}
+                      </span>
+                      <span class="text-muted mt-0.5 block font-mono text-xs tabular-nums">
+                        ID #{node.paperlessId} &middot; {node.correspondent ?? 'No correspondent'}
+                        &middot; {node.groupCount}
+                        {node.groupCount === 1 ? 'group' : 'groups'}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              {#if totalNodePages > 1}
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    ariaLabel="Previous documents page"
+                    disabled={clampedNodePage === 0}
+                    onclick={() => {
+                      nodePage = Math.max(0, clampedNodePage - 1);
+                    }}
+                  >
+                    Previous
+                  </Button>
+                  <span class="text-muted font-mono text-xs tabular-nums">
+                    Page {clampedNodePage + 1} of {totalNodePages}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    ariaLabel="Next documents page"
+                    disabled={clampedNodePage >= totalNodePages - 1}
+                    onclick={() => {
+                      nodePage = Math.min(totalNodePages - 1, clampedNodePage + 1);
+                    }}
+                  >
+                    Next
+                  </Button>
+                </div>
+              {/if}
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="label-micro">Connections ({data.graph.edges.length})</h3>
+                {#if totalEdgePages > 1}
+                  <span class="text-muted font-mono text-xs tabular-nums">
+                    {edgeStart}-{edgeEnd} of {data.graph.edges.length}
+                  </span>
+                {/if}
+              </div>
+              <ul class="space-y-1.5" aria-label="Graph connections">
+                {#each visibleEdges as edge (`${edge.groupId}:${edge.source}:${edge.target}`)}
+                  {@const sourceTitle = nodeMap.get(edge.source)?.title ?? 'Unknown'}
+                  {@const targetTitle = nodeMap.get(edge.target)?.title ?? 'Unknown'}
+                  {@const isSelected =
+                    selectedEdge?.groupId === edge.groupId &&
+                    selectedEdge?.source === edge.source &&
+                    selectedEdge?.target === edge.target}
+                  <li>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onclick={() => selectEdge(edge)}
+                      class="w-full rounded-md border px-3 py-2 text-left transition-colors {isSelected
+                        ? 'border-accent bg-selected'
+                        : 'border-border bg-canvas hover:bg-canvas-deep'}"
+                    >
+                      <span class="text-ink block text-sm font-medium [overflow-wrap:anywhere]">
+                        {sourceTitle} &harr; {targetTitle}
+                      </span>
+                      <span class="text-muted mt-0.5 block font-mono text-xs tabular-nums">
+                        {formatConfidence(edge.confidenceScore)} confidence &middot;
+                        {formatGraphStatus(edge.status)}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              {#if totalEdgePages > 1}
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    ariaLabel="Previous connections page"
+                    disabled={clampedEdgePage === 0}
+                    onclick={() => {
+                      edgePage = Math.max(0, clampedEdgePage - 1);
+                    }}
+                  >
+                    Previous
+                  </Button>
+                  <span class="text-muted font-mono text-xs tabular-nums">
+                    Page {clampedEdgePage + 1} of {totalEdgePages}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    ariaLabel="Next connections page"
+                    disabled={clampedEdgePage >= totalEdgePages - 1}
+                    onclick={() => {
+                      edgePage = Math.min(totalEdgePages - 1, clampedEdgePage + 1);
+                    }}
+                  >
+                    Next
+                  </Button>
+                </div>
+              {/if}
+            </div>
+          </div>
+        </section>
+      {/if}
     </div>
 
     <!-- Detail Panel -->
     {#if selectedNode || selectedEdge}
-      <div class="panel w-full shrink-0 space-y-4 lg:w-80">
+      <aside
+        aria-label="Selected item details"
+        class="panel w-full shrink-0 space-y-4 lg:sticky lg:top-4 lg:w-80"
+      >
         {#if selectedNode}
           <div>
             <h2 class="text-ink text-lg font-semibold">Document Details</h2>
@@ -334,9 +562,7 @@
               <div>
                 <dt class="text-muted">Status</dt>
                 <dd class="text-ink capitalize">
-                  {selectedEdge.status === 'false_positive'
-                    ? 'False Positive'
-                    : selectedEdge.status}
+                  {formatGraphStatus(selectedEdge.status)}
                 </dd>
               </div>
             </dl>
@@ -356,7 +582,7 @@
         >
           Close panel
         </Button>
-      </div>
+      </aside>
     {/if}
   </div>
 </div>

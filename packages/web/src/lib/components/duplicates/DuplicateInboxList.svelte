@@ -270,7 +270,17 @@
             </td>
             <td class="px-3 py-1.5">
               <RichTooltip position="left">
-                <ConfidenceBadge score={group.confidenceScore} />
+                {#snippet children({ describedBy, onTriggerClick, onTriggerKeyDown })}
+                  <button
+                    type="button"
+                    class="inline-flex cursor-help items-center rounded-sm"
+                    aria-describedby={describedBy}
+                    onclick={onTriggerClick}
+                    onkeydown={onTriggerKeyDown}
+                  >
+                    <ConfidenceBadge score={group.confidenceScore} />
+                  </button>
+                {/snippet}
                 {#snippet content()}
                   <ConfidenceTooltipContent
                     jaccardSimilarity={group.jaccardSimilarity}

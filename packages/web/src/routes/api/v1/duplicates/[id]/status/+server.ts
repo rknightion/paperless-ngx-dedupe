@@ -17,12 +17,19 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   try {
     body = await request.json();
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'set_duplicate_status',
+      retryable: false,
+    });
   }
 
   const result = bodySchema.safeParse(body);
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid request body', result.error.issues);
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'set_duplicate_status',
+      retryable: false,
+      validationIssues: result.error.issues,
+    });
   }
   const { status } = result.data;
 
@@ -32,13 +39,19 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
     );
 
     if (!updated) {
-      return apiError(ErrorCode.NOT_FOUND, `Duplicate group not found: ${params.id}`);
+      return apiError(ErrorCode.NOT_FOUND, {
+        operation: 'set_duplicate_status',
+        retryable: false,
+      });
     }
 
     return apiSuccess({ groupId: params.id, status });
   } catch (error) {
     if (error instanceof StatusTransitionError) {
-      return apiError(ErrorCode.CONFLICT, error.message);
+      return apiError(ErrorCode.CONFLICT, {
+        operation: 'set_duplicate_status',
+        retryable: false,
+      });
     }
     if (error instanceof OperationConflictError) {
       return apiError(ErrorCode.CONFLICT, {

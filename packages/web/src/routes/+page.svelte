@@ -1,7 +1,9 @@
 <script lang="ts">
+  import constellation from '$lib/theme/constellation.svg';
   import { invalidateAll } from '$app/navigation';
   import { activity } from '$lib/activity/ActivityStore.svelte';
-  import { requestJson } from '$lib/api/client';
+  import { ApiRequestError, requestJson } from '$lib/api/client';
+  import type { FirstRunChecklistState, PaperlessReadiness } from '@paperless-dedupe/core';
   import JobMeter from '$lib/components/activity/JobMeter.svelte';
   import {
     jobDisplayName,
@@ -28,6 +30,52 @@
 
   let startingAction = $state<SafeAction | null>(null);
   let actionError = $state<string | null>(null);
+  let livePaperless = $state<PaperlessReadiness | null>(null);
+  let liveChecklist = $state<FirstRunChecklistState | null>(null);
+
+  const effectiveReadiness = $derived({
+    ...data.readiness,
+    paperless: livePaperless ?? data.readiness.paperless,
+  });
+  const effectiveChecklist = $derived(liveChecklist ?? data.firstRunChecklist);
+
+  $effect(() => {
+    // Re-probe whenever page load data refreshes (e.g. after invalidateAll).
+    void data.readiness;
+    const controller = new AbortController();
+
+    void requestJson<{ paperless: PaperlessReadiness; firstRunChecklist: FirstRunChecklistState }>(
+      '/api/v1/dashboard/readiness',
+      { signal: controller.signal },
+      'check Paperless readiness',
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        livePaperless = result.paperless;
+        liveChecklist = result.firstRunChecklist;
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        livePaperless = {
+          status: 'unavailable',
+          apiVersion: null,
+          category: 'unreachable',
+          message: 'Paperless-NGX readiness check failed (unreachable)',
+        };
+      });
+
+    return () => controller.abort();
+  });
+
+  function formatActionStartError(actionLabel: string, error: unknown): string {
+    if (error instanceof ApiRequestError) {
+      const detail = error.safeError.message;
+      return error.safeError.retryable
+        ? `${actionLabel} could not be started: ${detail}. Please try again.`
+        : `${actionLabel} could not be started: ${detail}.`;
+    }
+    return `${actionLabel} could not be started. Please try again.`;
+  }
 
   const currentActivity = $derived(
     activity.jobs.filter((job) => !['completed', 'failed', 'cancelled'].includes(job.status)),
@@ -78,8 +126,8 @@
 
       activity.track(jobId);
       refreshAfterStart();
-    } catch {
-      actionError = 'The sync could not be started. Please try again.';
+    } catch (error) {
+      actionError = formatActionStartError('The sync', error);
       trackSyncFailed(actionError);
     } finally {
       startingAction = null;
@@ -112,8 +160,8 @@
 
       activity.track(jobId);
       refreshAfterStart();
-    } catch {
-      actionError = 'Duplicate analysis could not be started. Please try again.';
+    } catch (error) {
+      actionError = formatActionStartError('Duplicate analysis', error);
       trackAnalysisFailed(actionError);
     } finally {
       startingAction = null;
@@ -127,14 +175,21 @@
 
 <!-- The shell's main region pads its content; the title row and the stat strip
      run edge to edge, so this cancels that padding and re-applies it below. -->
-<div class="-m-3 md:-m-6">
+<div class="space-y-4">
   <header
-    class="border-border bg-surface flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-3 py-2.5 md:px-6"
+    class="bg-sidebar text-sidebar-ink flex items-center justify-between gap-4 overflow-hidden rounded-xl px-5 py-4 md:px-7 md:py-0"
   >
-    <h1 class="text-ink text-xl font-semibold">Dashboard</h1>
-    <p class="text-muted text-sm">
-      Start with readiness, then move through the work that needs you.
-    </p>
+    <div>
+      <h1 class="text-3xl font-bold tracking-tight md:text-4xl">Dashboard</h1>
+      <p class="mt-1 text-base">Start with readiness, then move through the work that needs you.</p>
+    </div>
+    <img
+      src={constellation}
+      alt=""
+      width="164"
+      height="150"
+      class="hidden h-32 w-40 object-contain sm:block"
+    />
   </header>
 
   <StatStrip
@@ -145,10 +200,10 @@
     reclaimableBytes={data.duplicateStats.reclaimableBytes}
   />
 
-  <div class="flex flex-col gap-6 px-3 pt-5 pb-8 md:px-6">
-    <FirstRunChecklist checklist={data.firstRunChecklist} />
+  <div class="flex flex-col gap-4 pb-6">
+    <FirstRunChecklist checklist={effectiveChecklist} />
 
-    <ReadinessStrip readiness={data.readiness} automation={data.automation} />
+    <ReadinessStrip readiness={effectiveReadiness} automation={data.automation} />
 
     <NextActions
       actions={data.dashboard.nextActions}
@@ -162,6 +217,7 @@
       <div
         class="border-ember flex items-baseline gap-3 border bg-[color-mix(in_oklab,var(--color-ember)_7%,var(--color-surface))] px-4 py-3 text-base"
         role="alert"
+        data-testid="dashboard-action-error"
       >
         <span class="status-word text-ember">● FAIL</span>
         <p class="text-ink">{actionError}</p>
@@ -171,7 +227,7 @@
     <section aria-label="Current activity">
       <h2 class="text-ink text-lg font-semibold">Current activity</h2>
       <p class="text-muted mt-0.5 text-sm">Live updates continue if you navigate elsewhere.</p>
-      <div class="border-border bg-surface mt-3 border">
+      <div class="border-border bg-surface mt-3 rounded-lg border">
         {#if currentActivity.length > 0}
           <ul class="divide-border divide-y">
             {#each currentActivity as job (job.id)}

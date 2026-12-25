@@ -29,6 +29,11 @@
     ],
     grid: { left: 50, right: 20, top: 30, bottom: 40 },
   });
+  const confidenceTableData = $derived({
+    caption: 'Confidence distribution by duplicate group count',
+    columns: ['Confidence range', 'Groups'],
+    rows: confidenceDistribution.map((bucket) => [bucket.label, bucket.count]),
+  });
 </script>
 
 <section aria-labelledby="trends-heading">
@@ -46,7 +51,7 @@
 
   <div class="grid gap-5 lg:grid-cols-2">
     {#if topCorrespondents.length > 0}
-      <div class="border-border bg-surface border p-4">
+      <div class="border-border bg-surface rounded-lg border p-4">
         <div class="mb-3 flex items-center justify-between gap-3">
           <h3 class="text-ink text-lg font-semibold">Top duplicated correspondents</h3>
           <a href="/duplicates" class="text-accent hover:text-accent-hover text-sm">View groups</a>
@@ -77,7 +82,7 @@
     {/if}
 
     {#if hasConfidenceData}
-      <div class="border-border bg-surface min-w-0 border p-4">
+      <div class="border-border bg-surface min-w-0 rounded-lg border p-4">
         <div class="mb-1 flex items-center justify-between gap-3">
           <h3 class="text-ink text-lg font-semibold">Confidence distribution</h3>
           <a href="/duplicates" class="text-accent hover:text-accent-hover text-sm">View groups</a>
@@ -88,7 +93,12 @@
           <span class="text-warn">◆ MEDIUM 75-90</span>
           <span class="text-ember">● LOW &lt; 75</span>
         </p>
-        <EChart option={chartOption} height="220px" />
+        <EChart
+          option={chartOption}
+          height="220px"
+          ariaLabel="Confidence distribution bar chart"
+          tableData={confidenceTableData}
+        />
       </div>
     {/if}
   </div>

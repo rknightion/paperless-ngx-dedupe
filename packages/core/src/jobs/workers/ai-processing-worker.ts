@@ -62,16 +62,11 @@ runWorkerTask(async (ctx, onProgress) => {
     });
     requestBudget = {
       async reserve(request) {
-        const promptTokens = await countAiPromptTokens(
-          request.extractionRequest,
-          aiConfig.model,
-          aiConfig.flexProcessing,
-          {
-            apiStyle: config.AI_OPENAI_API_STYLE,
-            baseURL: config.AI_OPENAI_BASE_URL,
-            gatewayToken: config.AI_OPENAI_GATEWAY_TOKEN,
-          },
-        );
+        const promptTokens = await countAiPromptTokens(request.extractionRequest, aiConfig.model, {
+          apiStyle: config.AI_OPENAI_API_STYLE,
+          baseURL: config.AI_OPENAI_BASE_URL,
+          gatewayToken: config.AI_OPENAI_GATEWAY_TOKEN,
+        });
         return reserveAiBudget(ctx.sqlite, {
           dispatchIntentId: dispatch.id,
           scheduleId: schedule.id,
@@ -115,7 +110,6 @@ runWorkerTask(async (ctx, onProgress) => {
   const batchMaxRetries = scheduled ? 0 : Math.min(aiConfig.maxRetries, 2);
   const provider = await createAiProvider(apiKey, aiConfig.model, {
     maxRetries: batchMaxRetries,
-    flexProcessing: aiConfig.flexProcessing,
     baseURL: config.AI_OPENAI_BASE_URL,
     gatewayToken: config.AI_OPENAI_GATEWAY_TOKEN,
     apiStyle: config.AI_OPENAI_API_STYLE,

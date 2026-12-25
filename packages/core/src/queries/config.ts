@@ -90,9 +90,13 @@ export function setConfig(db: AppDatabase, key: string, value: unknown): void {
 }
 
 export function setConfigBatch(db: AppDatabase, settings: Record<string, unknown>): void {
+  // Accept and ignore retired ai.flexProcessing without persisting it.
+  const filteredSettings = Object.fromEntries(
+    Object.entries(settings).filter(([key]) => key !== 'ai.flexProcessing'),
+  );
   // Coerce and validate the complete input before opening the transaction. A
   // bad final key must never leave earlier keys partially applied.
-  const persistableSettings = coerceConfigBatch(settings);
+  const persistableSettings = coerceConfigBatch(filteredSettings);
   if (Object.keys(persistableSettings).some((key) => key.startsWith('dedup.confidenceWeight'))) {
     const current = getDedupConfig(db);
     dedupConfigSchema.parse({

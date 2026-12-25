@@ -1,11 +1,11 @@
 # Rebuild the installed esbuild versions with a patched Go standard library.
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS esbuild
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS esbuild
 ENV CGO_ENABLED=0
 RUN GOBIN=/out/0.18.20 go install github.com/evanw/esbuild/cmd/esbuild@v0.18.20 && \
     GOBIN=/out/0.25.12 go install github.com/evanw/esbuild/cmd/esbuild@v0.25.12
 
 # Stage 1: Install dependencies
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS deps
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 
 WORKDIR /app
 
@@ -49,12 +49,15 @@ RUN set -eu; case "$TARGETARCH" in amd64) platform=x64 ;; arm64) platform=arm64 
 RUN node -e "import('/app/deployed/node_modules/@paperless-dedupe/core/dist/scheduler/occurrences.js')"
 
 # Stage 3: Production runtime
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS production
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS production
 
 WORKDIR /app
 
 # libzstd1 is listed explicitly so apt upgrades it past the base image's 1.5.7+dfsg-1 (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1).
-RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g libzstd1 && rm -rf /var/lib/apt/lists/*
+# libc6 and libc-bin are listed explicitly so apt upgrades them past 2.41-12+deb13u5 (CVE-2026-136270, fixed in 2.41-12+deb13u6).
+# openssl, libssl3t64 and openssl-provider-legacy are listed explicitly so apt upgrades them past 3.5.9-1~deb13u1 (CVE-2026-107494 and CVE-2026-124709, fixed in 3.5.10-1~deb13u1).
+# login.defs and passwd are listed explicitly so apt upgrades them past 1:4.17.4-2 (CVE-2026-150246, fixed in 1:4.17.5-0+deb13u1).
+RUN apt-get update && apt-get install -y --no-install-recommends tini gosu ca-certificates zlib1g libzstd1 libc6 libc-bin openssl libssl3t64 openssl-provider-legacy login.defs passwd && rm -rf /var/lib/apt/lists/*
 
 # The production entrypoint runs Node directly. Keep package managers in the build stage.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx

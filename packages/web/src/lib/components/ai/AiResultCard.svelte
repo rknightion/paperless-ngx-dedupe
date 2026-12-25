@@ -26,19 +26,12 @@
   const highlighted = $derived(isSelected || isActive);
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   class="relative cursor-pointer px-4 py-3 transition-colors {highlighted
     ? 'bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'
     : 'hover:bg-canvas-deep'}"
   {onclick}
-  onkeydown={(e) => {
-    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault();
-      onclick();
-    }
-  }}
-  role="button"
-  tabindex="0"
 >
   <!-- The wrapper keeps a click on the checkbox from also opening the row. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -51,7 +44,16 @@
   </div>
 
   <div class="min-w-0 pr-10">
-    <p class="text-ink truncate font-medium">{result.documentTitle}</p>
+    <button
+      type="button"
+      class="text-ink hover:text-accent block max-w-full truncate text-left font-medium hover:underline"
+      onclick={(event) => {
+        event.stopPropagation();
+        onclick();
+      }}
+    >
+      {result.documentTitle}
+    </button>
     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <span class="status-word {status.colorClass}">
         <span aria-hidden="true">{status.shape}</span>
@@ -109,6 +111,18 @@
             {tag}
           </span>
         {/each}
+      </div>
+    {/if}
+    {#if result.suggestedCreated}
+      <div class="truncate">
+        <span class="label-micro mr-2">Date</span>
+        {#if result.currentCreated && result.currentCreated !== result.suggestedCreated}
+          <span class="text-muted font-mono tabular-nums line-through">
+            {result.currentCreated}
+          </span>
+          <span class="text-muted font-mono" aria-hidden="true">&rarr;</span>
+        {/if}
+        <span class="text-ink font-mono font-medium tabular-nums">{result.suggestedCreated}</span>
       </div>
     {/if}
     {#if result.suggestedCustomFields.length > 0}

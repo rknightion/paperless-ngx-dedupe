@@ -1,172 +1,215 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type AppDatabase,
+  createDatabaseWithHandle,
+  createDuplicateDeletionPlan,
+  document,
+  duplicateGroup,
+  duplicateMember,
+  JobType,
+  migrateDatabase,
+} from '@paperless-dedupe/core';
+import type Database from 'better-sqlite3';
+import { createJobDispatcher } from '$lib/server/job-dispatcher';
+import {
+  createRuntime,
+  createRuntimeAcceptingGate,
+  type ServerRuntime,
+} from '$lib/server/scheduler';
 
 const mocks = vi.hoisted(() => ({
-  accepting: true,
   getServerRuntime: vi.fn(),
-  createJob: vi.fn(() => 'job-delete'),
   launchWorker: vi.fn(),
-  createDuplicateDeletionPlan: vi.fn(() => ({
-    token: 'legacy-opaque-reviewed-plan-token-000000001',
-  })),
-  getReviewedMutationPlan: vi.fn(() => ({
-    id: 'plan-1',
-    operation: 'duplicate_delete',
-    expiresAt: '2026-07-24T12:15:00.000Z',
-    consumedAt: null,
-  })),
-  RuntimeUnavailableError: class RuntimeUnavailableError extends Error {},
-  MutationPlanError: class MutationPlanError extends Error {
-    constructor(public readonly reason: string) {
-      super('Reviewed mutation plan is unavailable');
-    }
-  },
 }));
 
 vi.mock('../../../../../runtime.server', () => ({
   getServerRuntime: mocks.getServerRuntime,
 }));
 
-vi.mock('$lib/server/job-dispatcher', () => ({
-  resolveServerWorkerPath: vi.fn(() => '/workers/batch-worker.js'),
-}));
-
-vi.mock('$lib/server/api', () => ({
-  ErrorCode: {
-    SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
-    VALIDATION_FAILED: 'VALIDATION_FAILED',
-    JOB_ALREADY_RUNNING: 'JOB_ALREADY_RUNNING',
-    CONFLICT: 'CONFLICT',
-  },
-  apiSuccess: (data: unknown, _meta: unknown, status = 200) => Response.json({ data }, { status }),
-  apiError: (code: string, details: Record<string, unknown>, status?: number) =>
-    Response.json(
-      { error: { code, ...details } },
-      { status: status ?? (code === 'CONFLICT' ? 409 : 400) },
-    ),
-}));
-
-vi.mock('$lib/server/scheduler', () => ({
-  RuntimeUnavailableError: mocks.RuntimeUnavailableError,
-}));
-
-vi.mock('drizzle-orm', () => ({
-  inArray: vi.fn(() => 'group-filter'),
-}));
-
-vi.mock('@paperless-dedupe/core', () => ({
-  createJob: mocks.createJob,
-  launchWorker: mocks.launchWorker,
-  getReviewedMutationPlan: mocks.getReviewedMutationPlan,
-  createDuplicateDeletionPlan: mocks.createDuplicateDeletionPlan,
-  MutationPlanError: mocks.MutationPlanError,
-  DuplicateDeletionPreviewError: class DuplicateDeletionPreviewError extends Error {},
-  JobAlreadyRunningError: class JobAlreadyRunningError extends Error {},
-  JobType: { BATCH_OPERATION: 'batch_operation' },
-  duplicateGroup: { id: 'id', status: 'status' },
-}));
-
 import { POST } from './+server';
 
-describe('delete non-primary shutdown admission', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.accepting = true;
-    mocks.getServerRuntime.mockResolvedValue({
-      acceptingGate: {
-        assertAccepting() {
-          if (!mocks.accepting) throw new mocks.RuntimeUnavailableError();
-        },
-        run<T>(operation: () => T): T {
-          if (!mocks.accepting) throw new mocks.RuntimeUnavailableError();
-          return operation();
-        },
+function seedPendingGroup(db: AppDatabase): void {
+  db.insert(document)
+    .values([
+      {
+        id: 'doc-primary',
+        paperlessId: 101,
+        title: 'Primary',
+        syncedAt: '2026-07-24T09:00:00.000Z',
       },
+      {
+        id: 'doc-duplicate',
+        paperlessId: 202,
+        title: 'Duplicate',
+        syncedAt: '2026-07-24T09:00:00.000Z',
+      },
+    ])
+    .run();
+  db.insert(duplicateGroup)
+    .values({
+      id: 'group-1',
+      confidenceScore: 0.97,
+      algorithmVersion: 'wave-3',
+      status: 'pending',
+      createdAt: '2026-07-24T09:00:00.000Z',
+      updatedAt: '2026-07-24T10:00:00.000Z',
+    })
+    .run();
+  db.insert(duplicateMember)
+    .values([
+      {
+        id: 'member-primary',
+        groupId: 'group-1',
+        documentId: 'doc-primary',
+        isPrimary: true,
+      },
+      {
+        id: 'member-duplicate',
+        groupId: 'group-1',
+        documentId: 'doc-duplicate',
+        isPrimary: false,
+      },
+    ])
+    .run();
+}
+
+describe('POST /api/v1/batch/delete-non-primary', () => {
+  let db: AppDatabase;
+  let sqlite: Database.Database;
+  let runtime: ServerRuntime;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const handle = createDatabaseWithHandle(':memory:');
+    db = handle.db;
+    sqlite = handle.sqlite;
+    await migrateDatabase(sqlite);
+    seedPendingGroup(db);
+
+    mocks.launchWorker.mockImplementation((options: { jobId: string }) => ({
+      jobId: options.jobId,
+      executionToken: 'exec-token-1',
+      worker: {},
+      ready: Promise.resolve({ claimed: true }),
+      done: Promise.resolve(),
+      abortBeforeReady: vi.fn(),
+    }));
+
+    const acceptingGate = createRuntimeAcceptingGate();
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never;
+    const dispatcher = createJobDispatcher({
+      sqlite,
+      dbPath: ':memory:',
+      logger,
+      acceptingGate,
+      launchWorker: mocks.launchWorker as never,
+      getWorkerPath: (name) => `/workers/${name}.js`,
     });
+    runtime = createRuntime({
+      config: { DATABASE_URL: ':memory:' } as never,
+      db,
+      sqlite,
+      logger,
+      dispatcher,
+      acceptingGate,
+    });
+    mocks.getServerRuntime.mockResolvedValue(runtime);
+  });
+
+  afterEach(() => {
+    sqlite.close();
   });
 
   it('rejects at entry without reading the request after shutdown', async () => {
-    mocks.accepting = false;
+    runtime.acceptingGate.stopAccepting();
     const json = vi.fn();
 
     const response = await POST({
       request: { json },
-      locals: { db: {}, config: {} },
+      locals: { db, config: { PAPERLESS_READ_ONLY: false } },
     } as never);
 
     expect(response.status).toBe(503);
     expect(json).not.toHaveBeenCalled();
-    expect(mocks.createJob).not.toHaveBeenCalled();
+    expect(sqlite.prepare('SELECT count(*) AS count FROM job').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT count(*) AS count FROM dispatch_intent').get()).toEqual({
+      count: 0,
+    });
     expect(mocks.launchWorker).not.toHaveBeenCalled();
   });
 
-  it('creates no job or worker when shutdown begins while reading JSON', async () => {
+  it('creates no plan, job, or worker when shutdown begins while reading JSON', async () => {
     const request = {
       async json() {
-        mocks.accepting = false;
+        runtime.acceptingGate.stopAccepting();
         return { groupIds: ['group-1'], confirm: true };
       },
     };
-    const db = {
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            all: () => [],
-          }),
-        }),
-      }),
-    };
 
-    const response = await POST({ request, locals: { db, config: {} } } as never);
+    const response = await POST({
+      request,
+      locals: { db, config: { PAPERLESS_READ_ONLY: false } },
+    } as never);
 
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({
       error: { code: 'SERVICE_UNAVAILABLE', retryable: true },
     });
-    expect(mocks.createJob).not.toHaveBeenCalled();
+    expect(sqlite.prepare('SELECT count(*) AS count FROM reviewed_mutation_plan').get()).toEqual({
+      count: 0,
+    });
+    expect(sqlite.prepare('SELECT count(*) AS count FROM job').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT count(*) AS count FROM dispatch_intent').get()).toEqual({
+      count: 0,
+    });
     expect(mocks.launchWorker).not.toHaveBeenCalled();
   });
 
-  it('submits only the opaque reviewed-plan token to the durable job and worker', async () => {
+  it('queues a durable batch_operation job and dispatches batch-worker for a reviewed plan token', async () => {
+    const preview = createDuplicateDeletionPlan(db, ['group-1']);
+
     const response = await POST({
       request: {
         json: vi.fn().mockResolvedValue({
-          planToken: 'opaque-reviewed-plan-token-00000000000001',
+          planToken: preview.token,
           confirm: true,
         }),
       },
       locals: {
-        db: {},
-        config: { DATABASE_URL: '/tmp/reviewed-plan.db' },
+        db,
+        config: { PAPERLESS_READ_ONLY: false, DATABASE_URL: ':memory:' },
       },
     } as never);
 
     expect(response.status).toBe(202);
-    expect(mocks.getReviewedMutationPlan).toHaveBeenCalledWith(
-      {},
-      'opaque-reviewed-plan-token-00000000000001',
-      'duplicate_delete',
-    );
-    expect(mocks.createJob).toHaveBeenCalledWith({}, 'batch_operation', {
-      planToken: 'opaque-reviewed-plan-token-00000000000001',
+    const body = await response.json();
+    const jobId = body.data.jobId as string;
+    expect(jobId).toEqual(expect.any(String));
+
+    expect(sqlite.prepare('SELECT id, type, status FROM job WHERE id = ?').get(jobId)).toEqual({
+      id: jobId,
+      type: 'batch_operation',
+      status: 'pending',
     });
-    expect(mocks.launchWorker).toHaveBeenCalledWith({
-      jobId: 'job-delete',
-      dbPath: '/tmp/reviewed-plan.db',
+    expect(
+      sqlite
+        .prepare('SELECT job_id, task, operation, status FROM dispatch_intent WHERE job_id = ?')
+        .get(jobId),
+    ).toEqual({
+      job_id: jobId,
+      task: 'duplicate_delete',
+      operation: 'duplicate_delete',
+      status: 'dispatched',
+    });
+    expect(mocks.launchWorker).toHaveBeenCalledExactlyOnceWith({
+      jobId,
+      dbPath: ':memory:',
       workerScriptPath: '/workers/batch-worker.js',
-      taskData: { planToken: 'opaque-reviewed-plan-token-00000000000001' },
+      taskData: { planToken: preview.token },
     });
   });
 
-  it('preserves the legacy confirmed request while freezing it before dispatch', async () => {
-    const db = {
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            all: () => [],
-          }),
-        }),
-      }),
-    };
+  it('preserves the legacy confirmed request while freezing it before durable dispatch', async () => {
     const response = await POST({
       request: {
         json: vi.fn().mockResolvedValue({
@@ -176,44 +219,133 @@ describe('delete non-primary shutdown admission', () => {
       },
       locals: {
         db,
-        config: { DATABASE_URL: '/tmp/reviewed-plan.db' },
+        config: { PAPERLESS_READ_ONLY: false, DATABASE_URL: ':memory:' },
       },
     } as never);
 
     expect(response.status).toBe(202);
-    expect(mocks.createDuplicateDeletionPlan).toHaveBeenCalledWith(db, ['group-1']);
-    expect(mocks.createJob).toHaveBeenCalledWith(db, 'batch_operation', {
-      planToken: 'legacy-opaque-reviewed-plan-token-000000001',
+    const body = await response.json();
+    const jobId = body.data.jobId as string;
+    expect(jobId).toEqual(expect.any(String));
+
+    const intentRow = sqlite
+      .prepare('SELECT status, task_data_json FROM dispatch_intent WHERE job_id = ?')
+      .get(jobId) as { status: string; task_data_json: string };
+    expect(intentRow.status).toBe('dispatched');
+    const taskData = JSON.parse(intentRow.task_data_json) as { planToken: string };
+    expect(taskData.planToken).toEqual(expect.any(String));
+    expect(taskData.planToken.length).toBeGreaterThanOrEqual(32);
+    expect(taskData.planToken).not.toContain('group-1');
+
+    expect(mocks.launchWorker).toHaveBeenCalledExactlyOnceWith({
+      jobId,
+      dbPath: ':memory:',
+      workerScriptPath: '/workers/batch-worker.js',
+      taskData: { planToken: taskData.planToken },
     });
-    expect(mocks.launchWorker).toHaveBeenCalledWith(
-      expect.objectContaining({
-        taskData: { planToken: 'legacy-opaque-reviewed-plan-token-000000001' },
-      }),
-    );
   });
 
-  it.each(['expired', 'consumed'])(
-    'rejects an %s plan without creating work or exposing the token',
+  it.each(['expired', 'consumed'] as const)(
+    'rejects an %s plan with 409 without creating work or exposing the token',
     async (reason) => {
-      const planToken = `opaque-${reason}-reviewed-plan-token-000000001`;
-      mocks.getReviewedMutationPlan.mockImplementationOnce(() => {
-        throw new mocks.MutationPlanError(reason);
+      const preview = createDuplicateDeletionPlan(db, ['group-1'], {
+        now:
+          reason === 'expired'
+            ? new Date(Date.now() - 60 * 60 * 1000)
+            : new Date(Date.now() + 60 * 1000),
       });
+      if (reason === 'consumed') {
+        sqlite
+          .prepare('UPDATE reviewed_mutation_plan SET consumed_at = ?')
+          .run(new Date().toISOString());
+      }
 
       const response = await POST({
         request: {
-          json: vi.fn().mockResolvedValue({ planToken, confirm: true }),
+          json: vi.fn().mockResolvedValue({ planToken: preview.token, confirm: true }),
         },
         locals: {
-          db: {},
-          config: { DATABASE_URL: '/tmp/reviewed-plan.db' },
+          db,
+          config: { PAPERLESS_READ_ONLY: false, DATABASE_URL: ':memory:' },
         },
       } as never);
 
       expect(response.status).toBe(409);
-      expect(mocks.createJob).not.toHaveBeenCalled();
+      const rawBody = await response.text();
+      expect(JSON.parse(rawBody)).toMatchObject({
+        error: { code: 'CONFLICT', operation: 'batch_delete_non_primary', retryable: false },
+      });
+      expect(rawBody).not.toContain(preview.token);
+      expect(sqlite.prepare('SELECT count(*) AS count FROM job').get()).toEqual({ count: 0 });
+      expect(sqlite.prepare('SELECT count(*) AS count FROM dispatch_intent').get()).toEqual({
+        count: 0,
+      });
       expect(mocks.launchWorker).not.toHaveBeenCalled();
-      expect(await response.text()).not.toContain(planToken);
     },
   );
+
+  it.each([
+    [
+      'batch_operation',
+      JobType.BATCH_OPERATION,
+      { planToken: 'active-token-00000000000000000001' },
+    ],
+    ['duplicate_restore', JobType.DUPLICATE_RESTORE, { planId: 'plan-1' }],
+  ])(
+    'maps a conflicting %s job to 409 JOB_ALREADY_RUNNING without dispatching another worker',
+    async (_label, activeJobType, activeTaskData) => {
+      const existing = runtime.enqueueManual('duplicate_delete', activeJobType, activeTaskData);
+      const preview = createDuplicateDeletionPlan(db, ['group-1']);
+
+      const response = await POST({
+        request: {
+          json: vi.fn().mockResolvedValue({ planToken: preview.token, confirm: true }),
+        },
+        locals: {
+          db,
+          config: { PAPERLESS_READ_ONLY: false, DATABASE_URL: ':memory:' },
+        },
+      } as never);
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: {
+          code: 'JOB_ALREADY_RUNNING',
+          operation: 'batch_delete_non_primary',
+          retryable: true,
+        },
+      });
+      expect(sqlite.prepare('SELECT id FROM job').all()).toEqual([{ id: existing.jobId }]);
+      expect(sqlite.prepare('SELECT id FROM dispatch_intent').all()).toEqual([{ id: existing.id }]);
+      expect(mocks.launchWorker).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the durable intent pending and returns 503 if shutdown wins during dispatch', async () => {
+    const preview = createDuplicateDeletionPlan(db, ['group-1']);
+    const dispatchPending = vi
+      .spyOn(runtime, 'dispatchPending')
+      .mockImplementationOnce(async () => {
+        runtime.acceptingGate.stopAccepting();
+        runtime.acceptingGate.assertAccepting();
+        return { dispatched: 0, retried: 0, deadLettered: 0 };
+      });
+
+    const response = await POST({
+      request: {
+        json: vi.fn().mockResolvedValue({ planToken: preview.token, confirm: true }),
+      },
+      locals: {
+        db,
+        config: { PAPERLESS_READ_ONLY: false, DATABASE_URL: ':memory:' },
+      },
+    } as never);
+
+    expect(response.status).toBe(503);
+    expect(dispatchPending).toHaveBeenCalledOnce();
+    expect(sqlite.prepare('SELECT status FROM dispatch_intent').all()).toEqual([
+      { status: 'pending' },
+    ]);
+    expect(mocks.launchWorker).not.toHaveBeenCalled();
+  });
 });

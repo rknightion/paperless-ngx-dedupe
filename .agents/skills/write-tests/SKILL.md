@@ -17,18 +17,10 @@ which existing tests can go, use [audit-tests](../audit-tests/SKILL.md).
 
 ## Workflow: tracer bullets, not a batch
 
-1. **Write ONE test at a time.** Assert first, watch it go red on the un-fixed
-   code, make the code earn green, learn, then write the next. Never a batch up
-   front: a batch written against *imagined* behavior pins what you guessed —
-   those tests pass when the mechanism breaks and fail when it's fine. Each
-   green cycle tells you what the next test should actually assert.
-2. **Iterate on the fastest focused runner** (one file, one test name), and run
-   the full suite only as a final gate before handing off. Check the exit code,
-   not just the output — a runner that prints nothing and a green run look the
-   same. On failures, read EVERY red test before fixing one; they often share a
-   root cause.
-3. **Before calling it done**, prove the test can fail (below) and walk the
-   review checklist.
+1. Choose the smallest real entry point that shows the intended outcome. Test order is flexible.
+2. Run the fastest relevant check and inspect its output. Leave the full suite to the required gate.
+3. For a regression, show that the check fails on the base for the right reason and passes on the fix.
+   Follow the repository's proof rules for other changes.
 
 ## What to assert
 
@@ -135,12 +127,9 @@ needs, it takes the least intrusive form of it:
 
 ## Prove the test can fail
 
-A test you never saw fail is decoration. For any regression test — especially
-one written *after* the fix — falsify it once: revert or break the production
-code the way the bug would, confirm red *for the expected reason*, restore,
-confirm green. Verify the revert actually took: a stash or checkout with a
-wrong pathspec reverts nothing, silently, and the "red" run quietly tests the
-fixed code. The tell: the "red" numbers equal the green numbers.
+For a later regression test, replay it against a verified, isolated base revision or in CI.
+Leave the shared working tree and index intact. For a new feature show the real outcome.
+For a refactor compare equivalent inputs before and after.
 
 For a screenshot test, confirm the capture differs before and after at the
 state you changed. A screenshot taken in a different state than the one you
@@ -163,7 +152,7 @@ tests, stop poking — the control surface is wrong; find the mechanism.
 
 ## Review checklist
 
-Walk this on any test diff, apply fixes in the same pass, re-run the suite:
+Apply relevant fixes together and rerun the affected checks.
 
 1. Does an assertion restate a type guarantee? → delete it.
 2. Would it break on a config edit with no logic change, or is it
@@ -176,7 +165,7 @@ Walk this on any test diff, apply fixes in the same pass, re-run the suite:
    the value assertion.
 6. Is the function under test still called in production? → if the only
    callers are tests, delete the function and the test together.
-7. Can it fail for the right reason? → falsify once to confirm.
+7. Does the check distinguish the intended result from a plausible error?
 8. Does it take focus, move the pointer, play sound, or write the person's real
    config, library or applications? → drive the model and a scratch location
    instead, and capture windows offscreen.

@@ -1,6 +1,8 @@
 ---
 title: FAQ
 description: Frequently asked questions about deduplication, AI metadata, deployment, and safety in Paperless NGX Dedupe.
+kind: reference
+reader: operator
 ---
 
 # Frequently Asked Questions

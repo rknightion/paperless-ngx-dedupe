@@ -97,11 +97,27 @@
     >
       <ArrowSquareOutIcon class="h-4 w-4" />
     </a>
-    <button onclick={onpreview} class="text-muted hover:text-accent shrink-0" title="Quick preview">
-      <EyeIcon class="h-4 w-4" />
+    <button
+      type="button"
+      onclick={onpreview}
+      class="text-muted hover:text-accent shrink-0"
+      aria-label="Quick preview"
+      title="Quick preview"
+    >
+      <EyeIcon class="h-4 w-4" aria-hidden="true" />
     </button>
     <RichTooltip position="left">
-      <ConfidenceBadge score={group.confidenceScore} />
+      {#snippet children({ describedBy, onTriggerClick, onTriggerKeyDown })}
+        <button
+          type="button"
+          class="inline-flex cursor-help items-center rounded-sm"
+          aria-describedby={describedBy}
+          onclick={onTriggerClick}
+          onkeydown={onTriggerKeyDown}
+        >
+          <ConfidenceBadge score={group.confidenceScore} />
+        </button>
+      {/snippet}
       {#snippet content()}
         <ConfidenceTooltipContent
           jaccardSimilarity={group.jaccardSimilarity}

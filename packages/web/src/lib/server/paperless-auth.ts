@@ -125,5 +125,8 @@ export function requirePaperlessAuthorization(
     return null;
   }
 
-  return apiError(ErrorCode.UNAUTHORIZED, 'Unauthorized');
+  return apiError(ErrorCode.UNAUTHORIZED, {
+    operation: 'authorize_paperless_media',
+    retryable: false,
+  });
 }

@@ -266,17 +266,18 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByText('1 selected')).toBeVisible();
     await firstCheckbox.uncheck();
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
 
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.get('limit')).toBe('2');
-      expect(url.searchParams.has('queue')).toBe(false);
-      expect(url.searchParams.has('correspondent')).toBe(false);
-      expect(url.searchParams.has('cursor')).toBe(false);
-      expect(url.searchParams.has('offset')).toBe(false);
-      return true;
-    });
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.get('limit')).toBe('2');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
+    expect(legacyUrl.searchParams.has('correspondent')).toBe(false);
+    expect(legacyUrl.searchParams.has('cursor')).toBe(false);
+    expect(legacyUrl.searchParams.has('offset')).toBe(false);
     await expect(rows).toHaveCount(2);
     expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(firstPageTitles);
     await expect(rows.locator('td:nth-child(5)')).toHaveText(['pending', 'pending']);
@@ -775,13 +776,357 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByLabel('Review queue')).toHaveValue('pending');
     await expect(page.locator('#status-filter')).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Use legacy list' }).click();
-    await expect(page).toHaveURL((url) => {
-      expect(url.searchParams.get('status')).toBe('pending');
-      expect(url.searchParams.has('queue')).toBe(false);
-      return true;
-    });
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    const legacyUrl = new URL(page.url());
+    expect(legacyUrl.searchParams.get('status')).toBe('pending');
+    expect(legacyUrl.searchParams.has('queue')).toBe(false);
     await expect(page.locator('#status-filter')).toHaveValue('pending');
     await expect(page.getByLabel('Review queue')).toHaveCount(0);
+  });
+
+  test('selecting All in the legacy list keeps status=all and shows multiple statuses', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        `INSERT INTO document (id, paperless_id, title, processing_status, synced_at)
+         VALUES ('fp-doc-1', 20001, 'False Positive Doc 1', 'completed', '2024-01-15T00:00:00Z'),
+                ('fp-doc-2', 20002, 'False Positive Doc 2', 'completed', '2024-01-15T00:00:00Z')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO duplicate_group (id, confidence_score, algorithm_version, status, created_at, updated_at)
+         VALUES ('fp-group-1', 0.88, 'v1', 'false_positive', '2024-01-15T00:00:00Z', '2024-01-15T00:00:00Z')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO duplicate_member (id, group_id, document_id, is_primary)
+         VALUES ('fp-member-1', 'fp-group-1', 'fp-doc-1', 1),
+                ('fp-member-2', 'fp-group-1', 'fp-doc-2', 0)`,
+      ).run();
+    } finally {
+      db.close();
+    }
+
+    await page.goto('/duplicates');
+    await expect(page.getByLabel('Review queue')).toHaveValue('pending');
+
+    await page.getByRole('link', { name: 'Use legacy list' }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('status') === 'pending');
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText(['pending']);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          !url.searchParams.has('queue') &&
+          !url.searchParams.has('cursor') &&
+          !url.searchParams.has('offset'),
+      ),
+      page.locator('#status-filter').selectOption('all'),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+    ]);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          url.searchParams.get('includeDeleted') === 'true',
+      ),
+      page.getByLabel('Show deleted').check(),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+      'deleted',
+    ]);
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' && !url.searchParams.has('includeDeleted'),
+      ),
+      page.getByLabel('Show deleted').uncheck(),
+    ]);
+
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.getByLabel('Review queue')).toHaveCount(0);
+    await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText([
+      'pending',
+      'False Positive',
+      'ignored',
+    ]);
+  });
+
+  test('clamps out-of-range confidence inputs before navigation without 400 error', async ({
+    page,
+  }) => {
+    await page.goto('/duplicates');
+
+    const minNavigation = page.waitForURL((url) => url.searchParams.get('minConfidence') === '1');
+    await page.locator('#min-confidence').fill('8081');
+    await page.locator('#min-confidence').blur();
+    await minNavigation;
+    await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeVisible();
+
+    const maxNavigation = page.waitForURL(
+      (url) =>
+        url.searchParams.get('maxConfidence') === '0' && !url.searchParams.has('minConfidence'),
+    );
+    await page.locator('#max-confidence').fill('-15');
+    await page.locator('#max-confidence').blur();
+    await maxNavigation;
+    await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeVisible();
+  });
+
+  test('bulk delete review displays human-readable document details from the server plan and submits that exact frozen token', async ({
+    page,
+  }) => {
+    const submittedPayloads: Array<{ planToken: string; confirm: boolean }> = [];
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      submittedPayloads.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: {} }),
+      });
+    });
+
+    await page.goto('/duplicates');
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+
+    const previewResponsePromise = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/batch/delete-non-primary/preview' &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+    const previewResponse = await previewResponsePromise;
+    expect(previewResponse.status()).toBe(200);
+    const previewBody = await previewResponse.json();
+    const expectedToken: string = previewBody.data.planToken;
+
+    const dialog = page.getByRole('dialog', { name: 'Review documents to delete' });
+    await expect(dialog).toContainText('Primary kept: Test Document 1');
+    await expect(dialog).toContainText('Alice Corp');
+    await expect(dialog).toContainText('2024-01-01');
+    await expect(dialog).toContainText('Test Document 2');
+    await expect(dialog).toContainText('Bob Industries');
+    await expect(dialog).toContainText('2024-02-01');
+    expect(submittedPayloads).toEqual([]);
+
+    // Confirm the stored plan row in SQLite remains compact (no display metadata persisted).
+    const db = new Database(DB_PATH);
+    try {
+      const rows = db.prepare('SELECT payload_json FROM reviewed_mutation_plan').all() as Array<{
+        payload_json: string;
+      }>;
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      for (const row of rows) {
+        expect(row.payload_json).not.toContain('Test Document 1');
+        expect(row.payload_json).not.toContain('Alice Corp');
+      }
+    } finally {
+      db.close();
+    }
+
+    await dialog.getByLabel('I reviewed this exact deletion list').check();
+    await dialog.getByRole('button', { name: 'Delete 1 document' }).click();
+    await page
+      .getByRole('dialog', { name: 'Confirm deletion of reviewed documents' })
+      .getByRole('button', { name: 'Move documents to recycle bin' })
+      .click();
+
+    await expect
+      .poll(() => submittedPayloads)
+      .toEqual([{ planToken: expectedToken, confirm: true }]);
+  });
+
+  test('bulk delete review paginates large plans and refreshes expired plans before deleting', async ({
+    page,
+  }) => {
+    let previewCalls = 0;
+    const submittedPayloads: Array<{ planToken: string; confirm: boolean }> = [];
+    const buildGroups = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        groupId: `paged-group-${index + 1}`,
+        updatedAt: '2026-07-24T10:00:00.000Z',
+        primaryDocumentId: `paged-primary-${index + 1}`,
+        primaryPaperlessId: 1000 + index + 1,
+        primaryDocument: {
+          documentId: `paged-primary-${index + 1}`,
+          paperlessId: 1000 + index + 1,
+          title: `Synthetic Kept Document ${index + 1}`,
+          correspondent: 'Synthetic Vendor',
+          createdDate: '2026-05-01T00:00:00Z',
+        },
+        nonPrimaryDocuments: [
+          {
+            documentId: `paged-dup-${index + 1}`,
+            paperlessId: 2000 + index + 1,
+            title: `Synthetic Duplicate Document ${index + 1}`,
+            correspondent: 'Synthetic Vendor',
+            createdDate: '2026-05-02T00:00:00Z',
+          },
+        ],
+      }));
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      previewCalls += 1;
+      const isExpiredFirstCall = previewCalls === 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            planToken: isExpiredFirstCall
+              ? 'expired-paged-preview-token-000000000001'
+              : 'refreshed-paged-preview-token-0000000002',
+            expiresAt: isExpiredFirstCall
+              ? new Date(Date.now() - 1_000).toISOString()
+              : '2099-07-24T12:15:00.000Z',
+            groupCount: 25,
+            documentCount: 25,
+            groups: buildGroups(25),
+          },
+        }),
+      });
+    });
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      submittedPayloads.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: {} }),
+      });
+    });
+
+    await page.goto('/duplicates');
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Review documents to delete' });
+    await expect(dialog).toContainText('Showing 1-20 of 25 groups');
+    await expect(dialog).toContainText('Synthetic Kept Document 1');
+    await expect(dialog).not.toContainText('Synthetic Kept Document 25');
+
+    const pager = dialog.getByRole('navigation', { name: 'Deletion preview pages' });
+    await pager.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog).toContainText('Showing 21-25 of 25 groups');
+    await expect(dialog).toContainText('Synthetic Kept Document 25');
+    await pager.getByRole('button', { name: 'Previous' }).click();
+    await expect(dialog).toContainText('Synthetic Kept Document 1');
+
+    // First plan is expired: alert is shown, Delete stays disabled, Refresh preview loads a fresh token.
+    await expect(dialog.getByRole('alert')).toContainText('expired');
+    await expect(dialog.getByRole('button', { name: 'Delete 25 documents' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Refresh preview' }).click();
+    await expect.poll(() => previewCalls).toBe(2);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+    await dialog.getByLabel('I reviewed this exact deletion list').check();
+    await dialog.getByRole('button', { name: 'Delete 25 documents' }).click();
+    await page
+      .getByRole('dialog', { name: 'Confirm deletion of reviewed documents' })
+      .getByRole('button', { name: 'Move documents to recycle bin' })
+      .click();
+    await expect
+      .poll(() => submittedPayloads)
+      .toEqual([{ planToken: 'refreshed-paged-preview-token-0000000002', confirm: true }]);
+  });
+
+  test('filter changes navigate client-side, preserve status=all bookmarks, and reset selection', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    await page.goto('/duplicates');
+    await page.evaluate(() => {
+      (window as Window & { __clientNavMarker?: string }).__clientNavMarker = 'alive';
+    });
+
+    // Select a row before changing inbox filters
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('queue') === 'high-confidence'),
+      page.locator('#review-queue').selectOption('high-confidence'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Re-select and filter by correspondent via client-side navigation
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await page.locator('#correspondent-filter').fill('Alice Corp');
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('queue') === 'high-confidence' &&
+          url.searchParams.get('correspondent') === 'Alice Corp',
+      ),
+      page.locator('#correspondent-filter').press('Enter'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Switch to legacy mode client-side and verify status=all bookmark + confidence/sort filters
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'pending'),
+      page.getByRole('link', { name: 'Use legacy list' }).click(),
+    ]);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get('status') === 'all'),
+      page.locator('#status-filter').selectOption('all'),
+    ]);
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText('1 selected')).toBeVisible();
+
+    await Promise.all([
+      page.waitForURL(
+        (url) =>
+          url.searchParams.get('status') === 'all' &&
+          url.searchParams.get('sortBy') === 'created_at',
+      ),
+      page.locator('#sort-by').selectOption('created_at'),
+    ]);
+    await expect(page.getByText('1 selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __clientNavMarker?: string }).__clientNavMarker,
+      ),
+    ).toBe('alive');
+
+    // Reloading the bookmarked status=all URL preserves status=all and sortBy=created_at
+    await page.reload();
+    await expect(page.locator('#status-filter')).toHaveValue('all');
+    await expect(page.locator('#sort-by')).toHaveValue('created_at');
   });
 });

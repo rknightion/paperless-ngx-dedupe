@@ -1,6 +1,8 @@
 ---
 title: Upgrading Paperless NGX Dedupe
 description: Safe upgrade steps for Paperless NGX Dedupe, including backups and post-upgrade checks
+kind: guide
+reader: operator
 ---
 
 # Upgrading Paperless NGX Dedupe
@@ -14,6 +16,12 @@ change Paperless documents during an upgrade.
 2. Read the release notes for any configuration changes.
 3. Keep the existing `.env` file. Connection credentials remain environment-owned and are not stored
    in the browser or the database backup.
+
+If your automation sends `flexProcessing` in AI configuration, remove it. The application ignores
+the old setting and sends OpenAI requests at the default service tier. Review AI budgets and cost
+estimates for standard rates before processing. Batch requests to a custom endpoint now default to
+900000ms per attempt; set `AI_OPENAI_TIMEOUT_MS` if you need a different timeout. The override also
+applies to single-result reprocessing. See [AI processing](ai-processing.md#cost-tracking).
 
 ## Docker Compose
 

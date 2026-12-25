@@ -19,7 +19,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     ? rejectAiResultWithReason(locals.db, params.id, reason)
     : rejectAiResult(locals.db, params.id);
   if (outcome === 'not_rejectable') {
-    return apiError(ErrorCode.CONFLICT, 'AI result is not awaiting review');
+    return apiError(ErrorCode.CONFLICT, { operation: 'ai_reject', retryable: false });
   }
 
   return apiSuccess({ rejected: true });

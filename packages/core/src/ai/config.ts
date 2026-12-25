@@ -3,7 +3,7 @@ import { coerceConfigBatch } from '../config/registry.js';
 import { appConfig } from '../schema/sqlite/app.js';
 import type { AppDatabase } from '../db/client.js';
 import { aiConfigSchema, AI_CONFIG_PREFIX, DEFAULT_AI_CONFIG } from './types.js';
-import type { AiConfig } from './types.js';
+import type { AiConfig, AiConfigUpdate } from './types.js';
 import { assertCustomFieldPolicyInvariant } from './custom-field-policy.js';
 
 function parseConfigValue(key: string, value: string): unknown {
@@ -18,8 +18,8 @@ function parseConfigValue(key: string, value: string): unknown {
     shortKey === 'extractCorrespondent' ||
     shortKey === 'extractDocumentType' ||
     shortKey === 'extractTags' ||
+    shortKey === 'extractCreated' ||
     shortKey === 'extractCustomFields' ||
-    shortKey === 'flexProcessing' ||
     shortKey === 'tagAliasesEnabled'
   ) {
     return value === 'true';
@@ -63,14 +63,28 @@ export function getAiConfig(db: AppDatabase): AiConfig {
   return aiConfigSchema.parse(raw) as AiConfig;
 }
 
-export function setAiConfig(db: AppDatabase, config: Partial<AiConfig>): AiConfig {
+const RESETTABLE_AI_DEFAULT_KEYS = new Set<keyof AiConfig>(['promptTemplate', 'tagAliasMap']);
+
+export function setAiConfig(db: AppDatabase, config: AiConfigUpdate): AiConfig {
+  // Accept and ignore retired ai.flexProcessing from legacy callers.
+  // Explicit null on resettable fields restores the built-in default; omitted/undefined keys stay unchanged.
+  const normalizedEntries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(config)) {
+    if (key === 'flexProcessing' || value === undefined) continue;
+    if (value === null && RESETTABLE_AI_DEFAULT_KEYS.has(key as keyof AiConfig)) {
+      normalizedEntries.push([key, DEFAULT_AI_CONFIG[key as keyof AiConfig]]);
+    } else {
+      normalizedEntries.push([key, value]);
+    }
+  }
+  const filteredConfig = Object.fromEntries(normalizedEntries) as Partial<AiConfig>;
   coerceConfigBatch(
     Object.fromEntries(
-      Object.entries(config).map(([key, value]) => [`${AI_CONFIG_PREFIX}${key}`, value]),
+      Object.entries(filteredConfig).map(([key, value]) => [`${AI_CONFIG_PREFIX}${key}`, value]),
     ),
   );
   const existing = getAiConfig(db);
-  const merged = { ...existing, ...config };
+  const merged = { ...existing, ...filteredConfig };
   const validated = aiConfigSchema.parse(merged) as AiConfig;
   const now = new Date().toISOString();
 

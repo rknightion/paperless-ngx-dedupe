@@ -11,6 +11,7 @@ export async function createAiProvider(
 }
 
 export const INTERACTIVE_MAX_RETRIES = 2;
+export const INTERACTIVE_TIMEOUT_MS = 60_000;
 
 export async function createInteractiveAiProvider(
   apiKey: string | undefined,
@@ -20,6 +21,6 @@ export async function createInteractiveAiProvider(
   return OpenAiProvider.create(apiKey, model, {
     ...options,
     maxRetries: Math.min(options.maxRetries ?? 3, INTERACTIVE_MAX_RETRIES),
-    flexProcessing: false,
+    timeoutMs: options.timeoutMs ?? INTERACTIVE_TIMEOUT_MS,
   });
 }

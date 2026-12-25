@@ -38,6 +38,7 @@ interface FieldCodeSource {
   suggestedCorrespondent: string | null;
   suggestedDocumentType: string | null;
   suggestedTags: string[];
+  suggestedCreated?: string | null;
   suggestedCustomFields: unknown[];
 }
 
@@ -48,6 +49,7 @@ export function proposedFieldCodes(result: FieldCodeSource): string[] {
   if (result.suggestedCorrespondent) codes.push('CO');
   if (result.suggestedDocumentType) codes.push('TY');
   if (result.suggestedTags.length > 0) codes.push('TG');
+  if (result.suggestedCreated) codes.push('DT');
   if (result.suggestedCustomFields.length > 0) codes.push('CF');
   return codes;
 }
@@ -59,6 +61,7 @@ interface ConfidenceSource extends FieldCodeSource {
     correspondent: number;
     documentType: number;
     tags: number;
+    created?: number;
   } | null;
 }
 
@@ -74,6 +77,9 @@ export function weakestConfidence(
       candidates.push({ score: c.correspondent, field: 'correspondent' });
     if (result.suggestedDocumentType) candidates.push({ score: c.documentType, field: 'type' });
     if (result.suggestedTags.length > 0) candidates.push({ score: c.tags, field: 'tags' });
+    if (result.suggestedCreated && typeof c.created === 'number') {
+      candidates.push({ score: c.created, field: 'date' });
+    }
   }
   for (const field of result.suggestedCustomFields) {
     if (Number.isFinite(field.confidence)) {

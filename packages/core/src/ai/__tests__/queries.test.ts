@@ -791,17 +791,16 @@ describe('getAiResults - filters', () => {
   });
 
   it('filters by minConfidence', () => {
-    // r1 avg: (0.9+0.95+0.8)/3 = 0.883, r2 avg: (0.85+0.9+0.7)/3 = 0.817
-    // r3 has null confidence and should be excluded
-    const { items } = getAiResults(db, { minConfidence: 0.85 });
+    // 4-field inbox formula (missing title = 0): r1 = 0.6625, r2 = 0.6125, r3 = 0
+    const { items } = getAiResults(db, { minConfidence: 0.65 });
     expect(items).toHaveLength(1);
     expect(items[0].documentId).toBe('doc-1');
   });
 
   it('filters by maxConfidence', () => {
-    const { items } = getAiResults(db, { maxConfidence: 0.85 });
-    expect(items).toHaveLength(1);
-    expect(items[0].documentId).toBe('doc-2');
+    // 4-field inbox formula (missing/null = 0): r2 = 0.6125 and r3 = 0 are <= 0.65, r1 = 0.6625 is excluded
+    const { items } = getAiResults(db, { maxConfidence: 0.65 });
+    expect(items.map((i) => i.documentId).sort()).toEqual(['doc-2', 'doc-3']);
   });
 });
 

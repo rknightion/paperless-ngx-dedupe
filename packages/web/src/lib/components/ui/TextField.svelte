@@ -10,7 +10,7 @@
     placeholder?: string;
     type?: HTMLInputTypeAttribute;
     disabled?: boolean;
-    /** Machine text — IDs, tokens, env vars — sets JetBrains Mono. */
+    /** Machine text — IDs, tokens, env vars — uses tabular digits. */
     mono?: boolean;
     id?: string;
     name?: string;
@@ -114,11 +114,11 @@
     aria-label={ariaLabel}
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={describedBy}
-    class="placeholder:text-disabled disabled:text-disabled h-7 w-full rounded-md border px-2 text-base disabled:cursor-not-allowed disabled:bg-transparent {readonly
+    class="placeholder:text-muted disabled:text-disabled h-8 w-full rounded-md border px-2 text-base disabled:cursor-not-allowed disabled:bg-transparent {readonly
       ? 'bg-canvas text-ink-light'
       : 'bg-surface-raised text-ink'} {mono ? 'font-mono tabular-nums' : ''} {error
       ? 'border-ember'
-      : 'border-border'}"
+      : 'border-border-hover'}"
   />
 
   {#if hint}

@@ -613,20 +613,16 @@ export function getDocumentStats(db: AppDatabase): DocumentStats {
   // 1. Total document count
   const [{ value: totalDocuments }] = db.select({ value: count() }).from(document).all();
 
-  // 2. OCR coverage: count documents with/without content
+  // 2. OCR coverage: count documents with non-null full_text in one pass;
+  // document_content.document_id is unique, so withoutContent is totalDocuments - withContent.
   const [{ withContent }] = db
     .select({ withContent: count() })
     .from(document)
-    .leftJoin(documentContent, eq(document.id, documentContent.documentId))
+    .innerJoin(documentContent, eq(document.id, documentContent.documentId))
     .where(isNotNull(documentContent.fullText))
     .all();
 
-  const [{ withoutContent }] = db
-    .select({ withoutContent: count() })
-    .from(document)
-    .leftJoin(documentContent, eq(document.id, documentContent.documentId))
-    .where(isNull(documentContent.fullText))
-    .all();
+  const withoutContent = totalDocuments - withContent;
 
   const ocrPercentage = totalDocuments > 0 ? Math.round((withContent / totalDocuments) * 100) : 0;
 

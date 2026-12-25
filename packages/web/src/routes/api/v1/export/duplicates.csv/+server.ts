@@ -16,11 +16,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   });
 
   if (!filtersResult.success) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'Invalid filter parameters',
-      filtersResult.error.issues,
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'export_duplicates_csv',
+      retryable: false,
+      validationIssues: filtersResult.error.issues,
+    });
   }
 
   const rows = getDuplicateGroupsForExport(locals.db, filtersResult.data);

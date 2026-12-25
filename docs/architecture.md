@@ -1,61 +1,13 @@
 ---
 title: Architecture
-description: Technical architecture of the Paperless NGX Dedupe monorepo — packages, data flow, database schema, and worker threads
+description: How Paperless NGX Dedupe moves data through sync, analysis, review and background jobs, and the technical choices behind it
+kind: explanation
+reader: operator
 ---
 
 # Architecture
 
-Paperless NGX Dedupe is a pnpm monorepo with two packages that separate concerns cleanly between business logic and the web interface.
-
-## Monorepo Overview
-
-```mermaid
-graph TD
-    subgraph "packages/"
-        Core["core<br/><small>Business logic, algorithms, DB</small>"]
-        Web["web<br/><small>SvelteKit 3 app (UI + API)</small>"]
-    end
-
-    Web -->|"imports"| Core
-
-    Paperless["Paperless-NGX"]
-    Browser["Browser"]
-
-    Browser -->|"HTTP"| Web
-    Core -->|"REST API"| Paperless
-
-    style Core fill:#e8eaf6,stroke:#3f51b5
-    style Web fill:#e8f5e9,stroke:#4caf50
-```
-
-### packages/core
-
-Framework-agnostic TypeScript library containing all business logic. No web framework dependencies.
-
-**Key modules:**
-
-- `dedup/` -- MinHash signatures, LSH indexing, fuzzy matching, discriminative scoring, union-find clustering
-- `sync/` -- Document sync from Paperless-NGX, text normalization, fingerprinting
-- `jobs/` -- Worker thread launcher and job queue manager
-- `queries/` -- Database queries via Drizzle ORM (documents, duplicates, dashboard, config)
-- `schema/` -- Drizzle ORM table definitions and relations
-- `paperless/` -- Paperless-NGX REST API client with Zod schema validation
-- `ai/`: AI-powered metadata extraction (OpenAI), cost tracking, feedback
-- `export/` -- CSV and JSON export utilities
-- `telemetry/` -- OpenTelemetry tracing and metrics instrumentation
-- `config.ts` -- Zod-validated environment configuration
-
-### packages/web
-
-SvelteKit 3 application (Svelte 5 runes) that serves both the web UI and the REST API. Uses `adapter-node` for Docker deployment.
-
-**Key areas:**
-
-- `routes/api/v1/` -- REST API endpoints matching the [API Reference](api-reference.md)
-- `routes/` -- UI pages: dashboard, documents, duplicates (detail, graph, wizard), AI processing (queue, review, history), settings
-- `lib/components/` -- Reusable Svelte components (DocumentCompare, TextDiff, etc.)
-- `lib/server/` -- Server-side utilities (database connection, API helpers)
-- `hooks.server.ts` -- SvelteKit server hooks for request processing
+Paperless NGX Dedupe is one web application with its own SQLite database. This page covers the technical choices behind it, how data moves through sync, analysis and review, and how background jobs behave. For the code layout and database schema, see the [development guide](https://github.com/rknightion/paperless-ngx-dedupe/blob/main/DEVELOPMENT.md).
 
 ## Key Technical Choices
 
@@ -144,142 +96,17 @@ flowchart LR
     Primary --> Batch["Batch Delete<br/><small>remove non-primary</small>"]
     Batch --> Paperless["Paperless-NGX<br/><small>documents deleted</small>"]
 
-    style Batch fill:#ffcdd2,stroke:#f44336
-    style Paperless fill:#ffcdd2,stroke:#f44336
+    style Batch fill:#ffcdd2,stroke:#f44336,color:#102e2e
+    style Paperless fill:#ffcdd2,stroke:#f44336,color:#102e2e
 ```
 
-## Database Schema
+## Background jobs
 
-The schema is defined in `packages/core/src/schema/sqlite/`, with one file per area; that directory is the source of truth. The diagram below shows the core tables.
+Sync, analysis and other long tasks run off the main event loop:
 
-```mermaid
-erDiagram
-    document ||--o| documentContent : "has content"
-    document ||--o| documentSignature : "has signature"
-    document ||--o{ duplicateMember : "belongs to groups"
-    document ||--o| aiProcessingResult : "has AI result"
-    duplicateGroup ||--|{ duplicateMember : "contains members"
-
-    document {
-        text id PK
-        int paperlessId UK
-        text title
-        text fingerprint
-        text correspondent
-        text documentType
-        text tagsJson
-        text createdDate
-        text addedDate
-        text modifiedDate
-        text processingStatus
-        text syncedAt
-    }
-
-    documentContent {
-        text id PK
-        text documentId FK_UK
-        text fullText
-        text normalizedText
-        int wordCount
-        text contentHash
-    }
-
-    documentSignature {
-        text id PK
-        text documentId FK_UK
-        blob minhashSignature
-        text algorithmVersion
-        int numPermutations
-        text createdAt
-    }
-
-    duplicateGroup {
-        text id PK
-        real confidenceScore
-        real jaccardSimilarity
-        real fuzzyTextRatio
-        real discriminativeScore
-        text algorithmVersion
-        text status
-        text createdAt
-        text updatedAt
-    }
-
-    duplicateMember {
-        text id PK
-        text groupId FK
-        text documentId FK
-        int isPrimary
-    }
-
-    job {
-        text id PK
-        text type
-        text status
-        real progress
-        real phaseProgress
-        text progressMessage
-        text startedAt
-        text completedAt
-        text errorMessage
-        text resultJson
-        text createdAt
-    }
-
-    appConfig {
-        text key PK
-        text value
-        text updatedAt
-    }
-
-    syncState {
-        text id PK
-        text lastSyncAt
-        int lastSyncDocumentCount
-        text lastAnalysisAt
-        int totalDocuments
-        int totalDuplicateGroups
-        int cumulativeGroupsActioned
-        int cumulativeDocumentsDeleted
-    }
-
-    aiProcessingResult {
-        text id PK
-        text documentId FK_UK
-        int paperlessId
-        text provider
-        text model
-        text suggestedCorrespondent
-        text suggestedDocumentType
-        text suggestedTagsJson
-        text confidenceJson
-        text appliedStatus
-        text appliedAt
-        text evidence
-        text failureType
-        int promptTokens
-        int completionTokens
-        real estimatedCostUsd
-        text createdAt
-    }
-
-```
-
-## Worker Thread Architecture
-
-Background jobs run in Node.js `worker_threads` to avoid blocking the main event loop:
-
-- **Job Manager** (`packages/core/src/jobs/manager.ts`): Creates job records in SQLite, spawns worker threads, monitors completion
-- **Worker Launcher** (`packages/core/src/jobs/worker-launcher.ts`): Generic worker spawning and crash handling
-- **Worker Paths** (`packages/core/src/jobs/worker-paths.ts`): Resolves worker module paths across dev, built, and Docker environments
-- **Workers** (`packages/core/src/jobs/workers/`): Run background tasks off the main event loop; this directory is the source of truth for available workers.
-
-**Constraints:**
-
-- Only **one job per type** can run at a time (enforced by the job queue)
-- Workers persist progress to the `job` table
-- The API polls that job state and streams it via SSE at `/api/v1/jobs/:jobId/progress`
-- Stale jobs (from crashed workers) are recovered on startup
+- Only **one job per type** can run at a time.
+- Job progress is saved in the database and streamed to the UI over SSE at `/api/v1/jobs/:jobId/progress`.
+- Stale jobs left by a crashed worker are recovered on startup.
 
 ## API Layer
 

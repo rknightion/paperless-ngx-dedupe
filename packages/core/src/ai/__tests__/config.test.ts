@@ -30,7 +30,32 @@ describe('getAiConfig', () => {
     expect(config.reasoningEffort).toBe('low');
     expect(config.maxRetries).toBe(10);
     expect(config.maxOutputTokens).toBe(1000);
+    expect(config.extractCreated).toBe(true);
+    expect(config.confidenceThresholdCreated).toBe(0);
     expect(config.extractCustomFields).toBe(false);
+    expect(config).not.toHaveProperty('flexProcessing');
+  });
+
+  it('starts and loads AI settings when a stored ai.flexProcessing value exists', async () => {
+    const now = new Date().toISOString();
+    for (const storedValue of ['true', 'false']) {
+      db.$client
+        .prepare(
+          'INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        )
+        .run('ai.flexProcessing', storedValue, now);
+      db.$client
+        .prepare(
+          'INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        )
+        .run('ai.model', 'gpt-6.2-sol', now);
+
+      await migrateDatabase(db.$client);
+
+      const config = getAiConfig(db);
+      expect(config.model).toBe('gpt-6.2-sol');
+      expect(config).not.toHaveProperty('flexProcessing');
+    }
   });
 });
 
@@ -44,10 +69,26 @@ describe('setAiConfig', () => {
   });
 
   it('persists and retrieves config', () => {
-    setAiConfig(db, { provider: 'openai', model: 'gpt-5.4' });
+    setAiConfig(db, {
+      provider: 'openai',
+      model: 'gpt-5.4',
+      extractCreated: false,
+      confidenceThresholdCreated: 0.75,
+    });
     const config = getAiConfig(db);
     expect(config.provider).toBe('openai');
     expect(config.model).toBe('gpt-5.4');
+    expect(config.extractCreated).toBe(false);
+    expect(config.confidenceThresholdCreated).toBe(0.75);
+  });
+
+  it('persists free-text custom model IDs and rejects empty or whitespace-only model IDs', () => {
+    const updated = setAiConfig(db, { model: '  anthropic/claude-sonnet-4:free  ' });
+    expect(updated.model).toBe('anthropic/claude-sonnet-4:free');
+    expect(getAiConfig(db).model).toBe('anthropic/claude-sonnet-4:free');
+
+    expect(() => setAiConfig(db, { model: '' })).toThrow();
+    expect(() => setAiConfig(db, { model: '   ' })).toThrow();
   });
 
   it('merges partial updates with existing config', () => {
@@ -60,6 +101,60 @@ describe('setAiConfig', () => {
     // Other defaults should remain
     expect(config.maxContentLength).toBe(8000);
     expect(config.batchSize).toBe(100);
+  });
+
+  it('resets promptTemplate to default when null is passed while leaving other fields intact', () => {
+    setAiConfig(db, {
+      model: 'gpt-5.4',
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    const updated = setAiConfig(db, { promptTemplate: null });
+    expect(updated.promptTemplate).toBe(DEFAULT_AI_CONFIG.promptTemplate);
+    expect(updated.model).toBe('gpt-5.4');
+    expect(updated.tagAliasMap).toBe('utilities: [energy-bill]');
+
+    const persisted = getAiConfig(db);
+    expect(persisted.promptTemplate).toBe(DEFAULT_AI_CONFIG.promptTemplate);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.tagAliasMap).toBe('utilities: [energy-bill]');
+  });
+
+  it('resets tagAliasMap to default when null is passed while leaving other fields intact', () => {
+    setAiConfig(db, {
+      model: 'gpt-5.4',
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    const updated = setAiConfig(db, { tagAliasMap: null });
+    expect(updated.tagAliasMap).toBe(DEFAULT_AI_CONFIG.tagAliasMap);
+    expect(updated.model).toBe('gpt-5.4');
+    expect(updated.promptTemplate).toBe('Custom extraction prompt');
+
+    const persisted = getAiConfig(db);
+    expect(persisted.tagAliasMap).toBe(DEFAULT_AI_CONFIG.tagAliasMap);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.promptTemplate).toBe('Custom extraction prompt');
+  });
+
+  it('leaves promptTemplate and tagAliasMap unchanged when omitted or undefined', () => {
+    setAiConfig(db, {
+      promptTemplate: 'Custom extraction prompt',
+      tagAliasMap: 'utilities: [energy-bill]',
+    });
+
+    setAiConfig(db, { model: 'gpt-5.4', promptTemplate: undefined });
+
+    const persisted = getAiConfig(db);
+    expect(persisted.model).toBe('gpt-5.4');
+    expect(persisted.promptTemplate).toBe('Custom extraction prompt');
+    expect(persisted.tagAliasMap).toBe('utilities: [energy-bill]');
+  });
+
+  it('rejects null for non-resettable AI config keys', () => {
+    expect(() => setAiConfig(db, { model: null as unknown as string })).toThrow();
   });
 
   it('parses boolean values correctly', () => {
@@ -159,6 +254,19 @@ describe('setAiConfig', () => {
     const config = getAiConfig(db);
     expect(config.protectedTagsEnabled).toBe(false);
     expect(config.protectedTagNames).toEqual(['email']);
+  });
+
+  it('accepts and ignores retired flexProcessing updates without persisting them', () => {
+    const updated = setAiConfig(db, {
+      model: 'gpt-6.2-sol',
+      flexProcessing: true,
+    } as unknown as Parameters<typeof setAiConfig>[1]);
+
+    expect(updated.model).toBe('gpt-6.2-sol');
+    expect(updated).not.toHaveProperty('flexProcessing');
+    expect(
+      db.$client.prepare("SELECT value FROM app_config WHERE key = 'ai.flexProcessing'").get(),
+    ).toBeUndefined();
   });
 
   it('removes retired auto-apply settings during migration and ignores them in config reads', async () => {

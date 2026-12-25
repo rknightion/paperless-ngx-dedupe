@@ -114,6 +114,43 @@
     ],
     grid: { left: 50, right: 20, top: 30, bottom: 40 },
   });
+
+  const documentsOverTimeTable = $derived({
+    caption: 'Documents over time by month',
+    columns: ['Month', 'Documents'],
+    rows: data.stats.documentsOverTime.map((d) => [d.month, d.count]),
+  });
+
+  const wordCountTable = $derived({
+    caption: 'Word count distribution',
+    columns: ['Word count range', 'Documents'],
+    rows: data.stats.wordCountDistribution.map((d) => [d.bucket, d.count]),
+  });
+
+  const correspondentTable = $derived({
+    caption: 'Top correspondents by document count',
+    columns: ['Correspondent', 'Documents'],
+    rows: data.stats.correspondentDistribution.map((c) => [c.name, c.count]),
+  });
+
+  const docTypeTotal = $derived(
+    data.stats.documentTypeDistribution.reduce((sum, item) => sum + item.count, 0),
+  );
+  const docTypeTable = $derived({
+    caption: 'Document types distribution',
+    columns: ['Document type', 'Documents', 'Share'],
+    rows: data.stats.documentTypeDistribution.map((d) => [
+      d.name,
+      d.count,
+      docTypeTotal > 0 ? `${((d.count / docTypeTotal) * 100).toFixed(1)}%` : '0.0%',
+    ]),
+  });
+
+  const tagTable = $derived({
+    caption: 'Tag frequency by document count',
+    columns: ['Tag', 'Documents'],
+    rows: data.stats.tagDistribution.map((t) => [t.name, t.count]),
+  });
 </script>
 
 <svelte:head>
@@ -156,8 +193,8 @@
   {@render sectionLabel('Overview')}
 
   <!-- Stat strip: divided cells, mono label, 24px figure, mono note. -->
-  <div class="border-border bg-surface flex flex-wrap border-t border-l">
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+  <div class="border-border bg-border flex flex-wrap gap-px overflow-hidden rounded-xl border">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Total Documents</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.totalDocuments.toLocaleString()}
@@ -166,7 +203,7 @@
         Avg Word Count: {data.stats.averageWordCount.toLocaleString()}
       </p>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">OCR Coverage</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.ocrCoverage.percentage}%
@@ -175,11 +212,12 @@
         <ProgressBar
           progress={data.stats.ocrCoverage.percentage / 100}
           message="{data.stats.ocrCoverage.withContent} of {data.stats.totalDocuments} documents"
+          ariaLabel="OCR Coverage"
           animated={false}
         />
       </div>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Processing</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.processingStatus.completed} / {data.stats.totalDocuments}
@@ -188,7 +226,7 @@
         {data.stats.processingStatus.pending} pending
       </p>
     </div>
-    <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+    <div class="bg-surface min-w-44 flex-1 px-5 py-3">
       <p class="label-micro">Duplicate Involvement</p>
       <p class="text-ink text-2xl font-semibold tabular-nums">
         {data.stats.duplicateInvolvement.percentage}%
@@ -206,14 +244,14 @@
         <h2 class="text-ink text-lg font-semibold">Deduplication activity</h2>
         <p class="text-muted mt-1 text-sm">Cumulative totals across all deduplication sessions.</p>
       </div>
-      <div class="border-border bg-surface flex flex-wrap border-t border-l">
-        <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+      <div class="border-border bg-border flex flex-wrap gap-px overflow-hidden rounded-xl border">
+        <div class="bg-surface min-w-44 flex-1 px-5 py-3">
           <p class="label-micro">Groups Actioned</p>
           <p class="text-ink text-2xl font-semibold tabular-nums">
             {data.stats.usageStats.cumulativeGroupsActioned.toLocaleString()}
           </p>
         </div>
-        <div class="border-border min-w-44 flex-1 border-r border-b px-6 py-3">
+        <div class="bg-surface min-w-44 flex-1 px-5 py-3">
           <p class="label-micro">Documents Deleted</p>
           <p class="text-ink text-2xl font-semibold tabular-nums">
             {data.stats.usageStats.cumulativeDocumentsDeleted.toLocaleString()}
@@ -230,7 +268,12 @@
   {#if data.stats.documentsOverTime.length > 0}
     <div class="panel">
       <h2 class="text-ink mb-4 text-lg font-semibold">Documents over time</h2>
-      <EChart option={documentsOverTimeOption} height="300px" />
+      <EChart
+        option={documentsOverTimeOption}
+        height="300px"
+        ariaLabel="Documents over time line chart"
+        tableData={documentsOverTimeTable}
+      />
     </div>
   {/if}
 
@@ -238,7 +281,12 @@
   {#if data.stats.wordCountDistribution.some((d) => d.count > 0)}
     <div class="panel">
       <h2 class="text-ink mb-4 text-lg font-semibold">Word count distribution</h2>
-      <EChart option={wordCountOption} height="250px" />
+      <EChart
+        option={wordCountOption}
+        height="250px"
+        ariaLabel="Word count distribution bar chart"
+        tableData={wordCountTable}
+      />
     </div>
   {/if}
 
@@ -250,6 +298,8 @@
         <EChart
           option={correspondentOption}
           height={`${Math.max(250, data.stats.correspondentDistribution.length * 28)}px`}
+          ariaLabel="Top correspondents bar chart"
+          tableData={correspondentTable}
         />
       </div>
     {/if}
@@ -257,7 +307,12 @@
     {#if data.stats.documentTypeDistribution.length > 0}
       <div class="panel">
         <h2 class="text-ink mb-4 text-lg font-semibold">Document types</h2>
-        <EChart option={docTypeOption} height="300px" />
+        <EChart
+          option={docTypeOption}
+          height="300px"
+          ariaLabel="Document types donut chart"
+          tableData={docTypeTable}
+        />
       </div>
     {/if}
   </div>
@@ -266,7 +321,12 @@
   {#if data.stats.tagDistribution.length > 0}
     <div class="panel">
       <h2 class="text-ink mb-4 text-lg font-semibold">Tag frequency</h2>
-      <EChart option={tagOption} height="350px" />
+      <EChart
+        option={tagOption}
+        height="350px"
+        ariaLabel="Tag frequency treemap chart"
+        tableData={tagTable}
+      />
     </div>
   {/if}
 

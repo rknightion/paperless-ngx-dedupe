@@ -18,6 +18,17 @@
   let busy = $state(false);
   let status = $state<{ ok: boolean; message: string } | null>(null);
 
+  let syncedSettings = initial;
+  $effect(() => {
+    const next = settings;
+    if (next !== syncedSettings) {
+      syncedSettings = next;
+      enabled = next.enabled;
+      quietSeconds = next.quietSeconds;
+      status = null;
+    }
+  });
+
   async function save() {
     if (busy) return;
     busy = true;

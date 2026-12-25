@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
+  createRetryApplySelection,
+  createRevertSelectionFromAppliedFields,
   fieldSelections,
   initializeFieldSelection,
   resetStore,
@@ -18,6 +21,7 @@ describe('AI field selection', () => {
     suggestedCorrespondent: 'Alice',
     suggestedDocumentType: null,
     suggestedTags: ['finance'],
+    suggestedCreated: '2024-03-15',
     suggestedCustomFields: [
       { fieldId: 9, fieldName: 'Invoice number', value: 'INV-1', confidence: 0.9 },
       { fieldId: 3, fieldName: 'Amount', value: 10, confidence: 0.8 },
@@ -31,6 +35,7 @@ describe('AI field selection', () => {
         correspondent: true,
         documentType: true,
         tags: true,
+        created: true,
         customFields: true,
         processedTag: true,
       }),
@@ -39,7 +44,79 @@ describe('AI field selection', () => {
       correspondent: true,
       documentType: false,
       tags: true,
+      created: true,
       processedTag: false,
+      customFieldIds: [3, 9],
+    });
+  });
+
+  it('never preselects document date in bulk apply defaults and respects extractEnabled.created', () => {
+    expect(createDefaultBatchFieldSelection()).toEqual({
+      title: false,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: false,
+      processedTag: false,
+      customFieldIds: [],
+    });
+
+    const disabled = createDefaultFieldSelection(result, {
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: false,
+      customFields: true,
+    });
+    expect(disabled.created).toBe(false);
+
+    const toggled = toggleAiFieldSelection(disabled, 'created');
+    expect(toggled.created).toBe(true);
+  });
+
+  it('builds a safe history retry-apply selection without preselecting document date', () => {
+    expect(createRetryApplySelection()).toEqual({
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: false,
+      processedTag: false,
+      customFieldIds: [],
+    });
+  });
+
+  it('derives reviewed revert field selections from audited appliedFields', () => {
+    expect(createRevertSelectionFromAppliedFields(null)).toBeNull();
+    expect(createRevertSelectionFromAppliedFields([])).toBeNull();
+    expect(createRevertSelectionFromAppliedFields(['unknownField'])).toBeNull();
+
+    expect(createRevertSelectionFromAppliedFields(['created'])).toEqual({
+      title: false,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: true,
+      processedTag: false,
+      customFieldIds: [],
+    });
+
+    expect(
+      createRevertSelectionFromAppliedFields([
+        'title',
+        'created',
+        'processedTag:12',
+        'customField:9',
+        'customField:3',
+      ]),
+    ).toEqual({
+      title: true,
+      correspondent: false,
+      documentType: false,
+      tags: false,
+      created: true,
+      processedTag: true,
       customFieldIds: [3, 9],
     });
   });

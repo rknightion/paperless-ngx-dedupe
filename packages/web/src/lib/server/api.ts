@@ -43,41 +43,13 @@ const ERROR_STATUS_MAP: Record<ErrorCodeType, number> = {
   SERVICE_UNAVAILABLE: 503,
 };
 
-function isApiErrorContext(value: unknown): value is ApiErrorContext {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function apiSuccess<T>(data: T, meta?: Record<string, unknown>, status = 200) {
   return json({ data, ...(meta ? { meta } : {}) }, { status });
 }
 
-export function apiError(
-  code: ErrorCodeType,
-  context?: ApiErrorContext,
-  status?: number,
-): ReturnType<typeof json>;
-export function apiError(
-  code: ErrorCodeType,
-  legacyMessage?: string,
-  legacyDetails?: readonly unknown[],
-  status?: number,
-): ReturnType<typeof json>;
-export function apiError(
-  code: ErrorCodeType,
-  contextOrMessage: ApiErrorContext | string = {},
-  detailsOrStatus?: readonly unknown[] | number,
-  legacyStatus?: number,
-) {
-  const context = isApiErrorContext(contextOrMessage) ? contextOrMessage : {};
-  const validationIssueInput = isApiErrorContext(contextOrMessage)
-    ? context.validationIssues
-    : detailsOrStatus;
-  const suppliedStatus = isApiErrorContext(contextOrMessage) ? detailsOrStatus : legacyStatus;
-  const httpStatus =
-    (typeof suppliedStatus === 'number' ? suppliedStatus : undefined) ??
-    ERROR_STATUS_MAP[code] ??
-    500;
-  const validationIssues = sanitizeValidationIssues(validationIssueInput, context.secrets);
+export function apiError(code: ErrorCodeType, context: ApiErrorContext = {}, status?: number) {
+  const httpStatus = status ?? ERROR_STATUS_MAP[code] ?? 500;
+  const validationIssues = sanitizeValidationIssues(context.validationIssues, context.secrets);
   const correlationId = sanitizeCorrelationId(context.correlationId);
   return json(
     {

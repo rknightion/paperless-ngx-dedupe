@@ -14,13 +14,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     runtime.acceptingGate.assertAccepting();
 
     if (!locals.config.AI_ENABLED) {
-      return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+      return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_batch_apply', retryable: false });
     }
 
     const body = await request.json();
     const planToken = body?.planToken;
     if (typeof planToken !== 'string' || planToken.length < 16) {
-      return apiError(ErrorCode.BAD_REQUEST, 'A reviewed AI apply plan token is required');
+      return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_batch_apply', retryable: false });
     }
 
     return runtime.acceptingGate.run(async () => {
@@ -37,7 +37,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       );
     }
     if (error instanceof JobAlreadyRunningError) {
-      return apiError(ErrorCode.JOB_ALREADY_RUNNING, error.message);
+      return apiError(ErrorCode.JOB_ALREADY_RUNNING, {
+        operation: 'ai_batch_apply',
+        retryable: false,
+      });
     }
     throw error;
   }

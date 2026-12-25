@@ -42,10 +42,21 @@ type MergePreviewOptions = {
   customFieldNames: ReadonlyMap<number, string>;
 };
 
+export type DuplicateDeletionPreviewDocument = FrozenDuplicateDocument & {
+  title: string;
+  correspondent: string | null;
+  createdDate: string | null;
+};
+
+export type DuplicateDeletionPreviewGroup = Omit<FrozenDuplicateGroup, 'nonPrimaryDocuments'> & {
+  primaryDocument: DuplicateDeletionPreviewDocument;
+  nonPrimaryDocuments: DuplicateDeletionPreviewDocument[];
+};
+
 export type DuplicateDeletionPlanPreview = {
   token: string;
   expiresAt: string;
-  groups: FrozenDuplicateGroup[];
+  groups: DuplicateDeletionPreviewGroup[];
 };
 
 export type DuplicateGroupRevalidation =
@@ -294,6 +305,63 @@ function freezeDuplicateGroups(
   });
 }
 
+function hydratePreviewGroups(
+  db: Pick<AppDatabase, 'select'>,
+  frozenGroups: readonly FrozenDuplicateGroup[],
+): DuplicateDeletionPreviewGroup[] {
+  const uniqueDocIds = new Set<string>();
+  for (const group of frozenGroups) {
+    uniqueDocIds.add(group.primaryDocumentId);
+    for (const doc of group.nonPrimaryDocuments) {
+      uniqueDocIds.add(doc.documentId);
+    }
+  }
+
+  const metadataById = new Map<
+    string,
+    { title: string; correspondent: string | null; createdDate: string | null }
+  >();
+  for (const docIds of chunks([...uniqueDocIds], GROUP_QUERY_CHUNK_SIZE)) {
+    const rows = db
+      .select({
+        id: document.id,
+        title: document.title,
+        correspondent: document.correspondent,
+        createdDate: document.createdDate,
+      })
+      .from(document)
+      .where(inArray(document.id, docIds))
+      .all();
+    for (const row of rows) {
+      metadataById.set(row.id, {
+        title: row.title,
+        correspondent: row.correspondent,
+        createdDate: row.createdDate,
+      });
+    }
+  }
+
+  const toPreviewDocument = (doc: FrozenDuplicateDocument): DuplicateDeletionPreviewDocument => {
+    const metadata = metadataById.get(doc.documentId);
+    return {
+      documentId: doc.documentId,
+      paperlessId: doc.paperlessId,
+      title: metadata?.title ?? '',
+      correspondent: metadata?.correspondent ?? null,
+      createdDate: metadata?.createdDate ?? null,
+    };
+  };
+
+  return frozenGroups.map((group) => ({
+    ...group,
+    primaryDocument: toPreviewDocument({
+      documentId: group.primaryDocumentId,
+      paperlessId: group.primaryPaperlessId,
+    }),
+    nonPrimaryDocuments: group.nonPrimaryDocuments.map(toPreviewDocument),
+  }));
+}
+
 /**
  * Freeze a deletion selection, optionally extending an unclaimed preview without changing it.
  * The combined token retains the earlier expiry and is claimed by one deletion job.
@@ -353,7 +421,7 @@ export function createDuplicateDeletionPlan(
         })
         .run();
 
-      return { token, expiresAt, groups };
+      return { token, expiresAt, groups: hydratePreviewGroups(tx, groups) };
     },
     { behavior: 'immediate' },
   );
@@ -410,9 +478,9 @@ export function revalidateFrozenDuplicateGroup(
         primary.paperlessId !== frozen.primaryPaperlessId ||
         JSON.stringify(nonPrimaryDocuments) !==
           JSON.stringify(
-            frozen.nonPrimaryDocuments.filter(
-              ({ documentId }) => !hooks.reconciledDocumentIds?.has(documentId),
-            ),
+            frozen.nonPrimaryDocuments
+              .filter(({ documentId }) => !hooks.reconciledDocumentIds?.has(documentId))
+              .map(({ documentId, paperlessId }) => ({ documentId, paperlessId })),
           );
       return changed ? { ok: false, reason: 'changed' } : { ok: true };
     },
@@ -544,9 +612,6 @@ export function claimDuplicateDeletionPlan(
     throw error;
   }
 }
-
-/** @deprecated Use claimDuplicateDeletionPlan with the durable job identity. */
-export const consumeDuplicateDeletionPlan = claimDuplicateDeletionPlan;
 
 export function getDuplicateDeletionCheckpointState(
   sqlite: Database.Database,

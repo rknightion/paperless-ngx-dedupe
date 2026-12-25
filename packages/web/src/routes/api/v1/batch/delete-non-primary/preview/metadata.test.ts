@@ -36,6 +36,7 @@ async function preview(mergeMetadata: unknown, responseStatus = 200) {
           id: 'keeper',
           paperlessId: 101,
           title: 'Synthetic keeper',
+          createdDate: '2026-07-01T00:00:00Z',
           syncedAt: '2026-07-24T12:00:00Z',
           tagsJson: '["Retained"]',
         },
@@ -46,6 +47,7 @@ async function preview(mergeMetadata: unknown, responseStatus = 200) {
           syncedAt: '2026-07-24T12:00:00Z',
           tagsJson: '["Inbox","Added"]',
           correspondent: 'Synthetic supplier',
+          createdDate: '2026-07-02T00:00:00Z',
           customFieldsJson: '[{"field":7,"value":"synthetic reference"}]',
         },
       ])
@@ -179,7 +181,31 @@ it('extends an existing preview through the HTTP contract and refuses unusable t
       'first-group',
       'second-group',
     ]);
+    for (const group of nextBody.data.groups) {
+      expect(group.primaryDocument.title).toBe('Synthetic keeper');
+      expect(group.nonPrimaryDocuments[0].title).toBe('Synthetic copy');
+    }
+    const storedCombined = getReviewedMutationPlan(
+      handle.db,
+      nextBody.data.planToken,
+      'duplicate_delete',
+    ).payloadJson;
+    expect(storedCombined).not.toContain('Synthetic keeper');
+    const parsedStoredCombined = JSON.parse(storedCombined) as {
+      groups: Array<Record<string, unknown>>;
+    };
+    for (const storedGroup of parsedStoredCombined.groups) {
+      expect(storedGroup).not.toHaveProperty('primaryDocument');
+    }
     expect(nextBody.data.planToken).not.toBe(firstBody.data.planToken);
+
+    handle.sqlite
+      .prepare('UPDATE reviewed_mutation_plan SET expires_at = ?')
+      .run('2020-01-01T00:00:00.000Z');
+    const expired = await post({ groupIds: ['second-group'], planToken: firstBody.data.planToken });
+    expect(expired.status).toBe(409);
+    expect((await expired.json()).error.code).toBe('CONFLICT');
+
     const invalid = await post({
       groupIds: ['second-group'],
       planToken: 'unknown-synthetic-token-00000000000000000000',
@@ -195,13 +221,54 @@ it('extends an existing preview through the HTTP contract and refuses unusable t
 it('previews local additions with live inbox and custom-field names and freezes the enabled option', async () => {
   const result = await preview(true);
   expect(result.status).toBe(200);
-  expect(result.body.data.groups[0].merge).toEqual({
-    addTags: ['Added'],
-    setCorrespondent: 'Synthetic supplier',
-    setDocumentType: null,
-    addCustomFieldNames: ['Reference'],
+  expect(result.body.data.groups[0]).toMatchObject({
+    groupId: 'group',
+    primaryDocumentId: 'keeper',
+    primaryPaperlessId: 101,
+    primaryDocument: {
+      documentId: 'keeper',
+      paperlessId: 101,
+      title: 'Synthetic keeper',
+      correspondent: null,
+      createdDate: '2026-07-01T00:00:00Z',
+    },
+    nonPrimaryDocuments: [
+      {
+        documentId: 'copy',
+        paperlessId: 102,
+        title: 'Synthetic copy',
+        correspondent: 'Synthetic supplier',
+        createdDate: '2026-07-02T00:00:00Z',
+      },
+    ],
+    merge: {
+      addTags: ['Added'],
+      setCorrespondent: 'Synthetic supplier',
+      setDocumentType: null,
+      addCustomFieldNames: ['Reference'],
+    },
   });
-  expect(result.payload).toEqual({ groups: result.body.data.groups, mergeMetadata: true });
+  expect(result.payload).toEqual({
+    groups: [
+      {
+        groupId: 'group',
+        updatedAt: '2026-07-24T12:00:00Z',
+        primaryDocumentId: 'keeper',
+        primaryPaperlessId: 101,
+        nonPrimaryDocuments: [{ documentId: 'copy', paperlessId: 102 }],
+        merge: {
+          addTags: ['Added'],
+          setCorrespondent: 'Synthetic supplier',
+          setDocumentType: null,
+          addCustomFieldNames: ['Reference'],
+        },
+      },
+    ],
+    mergeMetadata: true,
+  });
+  expect(result.payload.groups[0]).not.toHaveProperty('primaryDocument');
+  expect(JSON.stringify(result.payload)).not.toContain('Synthetic keeper');
+  expect(JSON.stringify(result.payload)).not.toContain('2026-07-01T00:00:00Z');
   expect(result.requests.sort()).toEqual(['/api/custom_fields/', '/api/tags/']);
   expect(JSON.stringify(result.body)).not.toContain('synthetic reference');
 });
@@ -214,8 +281,20 @@ it('keeps omitted and false options identical and makes no metadata requests', a
   expect(disabled.body.data.groups).toEqual(omitted.body.data.groups);
   for (const result of [omitted, disabled]) {
     expect(result.requests).toEqual([]);
-    expect(result.payload).toEqual({ groups: result.body.data.groups });
+    expect(result.payload).toEqual({
+      groups: [
+        {
+          groupId: 'group',
+          updatedAt: '2026-07-24T12:00:00Z',
+          primaryDocumentId: 'keeper',
+          primaryPaperlessId: 101,
+          nonPrimaryDocuments: [{ documentId: 'copy', paperlessId: 102 }],
+        },
+      ],
+    });
     expect(result.body.data.groups[0]).not.toHaveProperty('merge');
+    expect(result.body.data.groups[0].primaryDocument.title).toBe('Synthetic keeper');
+    expect(result.body.data.groups[0].nonPrimaryDocuments[0].title).toBe('Synthetic copy');
   }
 });
 

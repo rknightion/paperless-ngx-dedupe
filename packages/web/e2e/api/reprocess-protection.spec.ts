@@ -50,10 +50,7 @@ for (const theme of ['Light', 'Dark']) {
         .run(seed.documentIds[0], new Date().toISOString());
       await page.goto('/ai-processing/history');
       await page.getByRole('radio', { name: theme, exact: true }).click();
-      await page
-        .locator('tr[role="button"]')
-        .filter({ hasText: 'Protected synthetic result' })
-        .click();
+      await page.getByRole('button', { name: 'Protected synthetic result', exact: true }).click();
       await expect(
         page.getByRole('button', { name: 'Retry Extraction', exact: true }),
       ).toBeVisible();

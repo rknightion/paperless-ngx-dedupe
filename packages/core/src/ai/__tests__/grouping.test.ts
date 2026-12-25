@@ -143,12 +143,12 @@ describe('getAiResultGroups', () => {
     const result = getAiResultGroups(db, 'confidenceBand');
     expect(result.groups.length).toBeGreaterThanOrEqual(1);
 
-    // res-1 and res-2 have high confidence (avg > 0.8)
-    const highGroup = result.groups.find((g) => g.key.includes('High'));
-    expect(highGroup).toBeDefined();
-    expect(highGroup!.count).toBe(2);
+    // res-1 (0.675) and res-2 (0.6125) omit title, which counts as 0 under the 4-field inbox formula
+    const mediumGroup = result.groups.find((g) => g.key.includes('Medium'));
+    expect(mediumGroup).toBeDefined();
+    expect(mediumGroup!.count).toBe(2);
 
-    // res-3 has low confidence (avg ~0.3) and res-4 has null confidence (also low)
+    // res-3 has low confidence (0.225) and res-4 has null confidence (0 -> low)
     const lowGroup = result.groups.find((g) => g.key.includes('Low'));
     expect(lowGroup).toBeDefined();
     expect(lowGroup!.count).toBe(2);

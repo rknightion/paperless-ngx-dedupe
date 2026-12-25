@@ -81,9 +81,14 @@
   <div class="flex max-h-[80vh] flex-col">
     {#if loading}
       <!-- Loading state -->
-      <div class="flex flex-col items-center justify-center px-6 py-16">
-        <CircleNotchIcon class="text-accent mb-3 h-4 w-4 animate-spin" />
-        <p class="text-muted text-sm">Computing preflight summary...</p>
+      <div class="border-border border-b px-6 py-4">
+        <h2 id="preflight-title" class="text-ink text-lg font-semibold">
+          Computing preflight summary
+        </h2>
+      </div>
+      <div class="flex flex-col items-center justify-center px-6 py-12" role="status">
+        <CircleNotchIcon class="text-accent mb-3 h-4 w-4 animate-spin" aria-hidden="true" />
+        <p class="text-muted text-sm">Reviewing affected documents and fields...</p>
       </div>
     {:else if preflight}
       <!-- Header -->
@@ -119,6 +124,12 @@
             <div class="flex items-center justify-between text-sm">
               <span class="text-muted">Tags</span>
               <span class="text-ink font-mono tabular-nums">{preflight.fieldsChanged.tags}</span>
+            </div>
+            <div class="flex items-center justify-between text-sm">
+              <span class="text-muted">Document date</span>
+              <span class="text-ink font-mono tabular-nums">
+                {preflight.fieldsChanged.created}
+              </span>
             </div>
             <div class="flex items-center justify-between text-sm">
               <span class="text-muted">Custom fields</span>
@@ -186,45 +197,49 @@
                     {totalNewEntities} new entit{totalNewEntities === 1 ? 'y' : 'ies'} will be created
                   </span>
                   <button
+                    type="button"
                     onclick={() => (showNewEntities = !showNewEntities)}
+                    aria-expanded={showNewEntities}
+                    aria-controls="preflight-new-entities"
                     class="text-accent flex shrink-0 items-center gap-1 text-xs font-medium"
                   >
                     {showNewEntities ? 'Hide' : 'Show'}
                     {#if showNewEntities}
-                      <CaretUpIcon class="h-3 w-3" />
+                      <CaretUpIcon class="h-3 w-3" aria-hidden="true" />
                     {:else}
-                      <CaretDownIcon class="h-3 w-3" />
+                      <CaretDownIcon class="h-3 w-3" aria-hidden="true" />
                     {/if}
                   </button>
                 </li>
-                {#if showNewEntities}
-                  <li class="border-border-hover ml-2 border-l pl-3">
-                    {#if preflight.newEntitiesCreated.correspondents.length > 0}
-                      <div class="mb-1">
-                        <span class="text-ink text-xs font-medium">Correspondents:</span>
-                        <span class="text-muted text-xs">
-                          {preflight.newEntitiesCreated.correspondents.join(', ')}
-                        </span>
-                      </div>
-                    {/if}
-                    {#if preflight.newEntitiesCreated.documentTypes.length > 0}
-                      <div class="mb-1">
-                        <span class="text-ink text-xs font-medium">Document types:</span>
-                        <span class="text-muted text-xs">
-                          {preflight.newEntitiesCreated.documentTypes.join(', ')}
-                        </span>
-                      </div>
-                    {/if}
-                    {#if preflight.newEntitiesCreated.tags.length > 0}
-                      <div>
-                        <span class="text-ink text-xs font-medium">Tags:</span>
-                        <span class="text-muted text-xs">
-                          {preflight.newEntitiesCreated.tags.join(', ')}
-                        </span>
-                      </div>
-                    {/if}
-                  </li>
-                {/if}
+                <li
+                  id="preflight-new-entities"
+                  class="border-border-hover ml-2 border-l pl-3 {showNewEntities ? '' : 'hidden'}"
+                >
+                  {#if preflight.newEntitiesCreated.correspondents.length > 0}
+                    <div class="mb-1">
+                      <span class="text-ink text-xs font-medium">Correspondents:</span>
+                      <span class="text-muted text-xs">
+                        {preflight.newEntitiesCreated.correspondents.join(', ')}
+                      </span>
+                    </div>
+                  {/if}
+                  {#if preflight.newEntitiesCreated.documentTypes.length > 0}
+                    <div class="mb-1">
+                      <span class="text-ink text-xs font-medium">Document types:</span>
+                      <span class="text-muted text-xs">
+                        {preflight.newEntitiesCreated.documentTypes.join(', ')}
+                      </span>
+                    </div>
+                  {/if}
+                  {#if preflight.newEntitiesCreated.tags.length > 0}
+                    <div>
+                      <span class="text-ink text-xs font-medium">Tags:</span>
+                      <span class="text-muted text-xs">
+                        {preflight.newEntitiesCreated.tags.join(', ')}
+                      </span>
+                    </div>
+                  {/if}
+                </li>
               {/if}
               {#if preflight.lowConfidenceCount > 0}
                 <li>
@@ -267,12 +282,14 @@
       <!-- Footer -->
       <div class="border-border flex items-center justify-end gap-3 border-t px-6 py-4">
         <button
+          type="button"
           onclick={oncancel}
           class="border-border text-ink hover:bg-canvas-deep h-7 rounded-sm border px-3 text-sm font-medium"
         >
           Cancel
         </button>
         <button
+          type="button"
           onclick={onconfirm}
           disabled={readOnly}
           title={readOnly ? 'Paperless is read-only' : undefined}

@@ -1,14 +1,21 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import {
+    buildConfidenceFilterUpdates,
+    formatConfidencePercentInput,
+    type ConfidenceParamKey,
+  } from '$lib/duplicates/confidence-filter';
   import ArrowDownIcon from 'phosphor-svelte/lib/ArrowDownIcon';
   import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUpIcon';
 
   interface Props {
     paginationMode: 'inbox' | 'legacy';
     queue?: string;
+    onfilterchange?: () => void;
   }
 
-  let { paginationMode, queue = 'pending' }: Props = $props();
+  let { paginationMode, queue = 'pending', onfilterchange }: Props = $props();
   let correspondent = $derived(page.url.searchParams.get('correspondent') ?? '');
   let sortOrder = $derived(page.url.searchParams.get('sortOrder') ?? 'desc');
 
@@ -26,15 +33,28 @@
     } else {
       params.delete('queue');
       params.delete('correspondent');
+      params.set('status', params.get('status') ?? 'all');
     }
     params.delete('cursor');
     params.delete('offset');
-    window.location.assign(`?${params.toString()}`);
+    onfilterchange?.();
+    const query = params.toString();
+    void goto(query ? `${page.url.pathname}?${query}` : page.url.pathname);
   }
 
-  function confidenceValue(key: string): string {
-    const value = page.url.searchParams.get(key);
-    return value ? String(Math.round(Number(value) * 100)) : '';
+  function confidenceValue(key: ConfidenceParamKey): string {
+    return formatConfidencePercentInput(page.url.searchParams.get(key));
+  }
+
+  function handleConfidenceChange(keyName: ConfidenceParamKey, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const { updates, displayValue } = buildConfidenceFilterUpdates(
+      keyName,
+      input.value,
+      page.url.searchParams,
+    );
+    input.value = displayValue;
+    navigate(updates, paginationMode);
   }
 
   function modeSwitchHref(mode: 'inbox' | 'legacy'): string {
@@ -68,7 +88,7 @@
       </div>
       <a
         href={modeSwitchHref('legacy')}
-        data-sveltekit-reload
+        onclick={() => onfilterchange?.()}
         class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
       >
         Use legacy list
@@ -120,7 +140,7 @@
       </div>
       <a
         href={modeSwitchHref('inbox')}
-        data-sveltekit-reload
+        onclick={() => onfilterchange?.()}
         class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
       >
         Use review inbox
@@ -134,7 +154,7 @@
           value={page.url.searchParams.get('status') ?? 'all'}
           onchange={(event) => {
             const value = (event.target as HTMLSelectElement).value;
-            navigate({ status: value === 'all' ? '' : value }, 'legacy');
+            navigate({ status: value }, 'legacy');
           }}
           class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
         >
@@ -190,7 +210,7 @@
   {/if}
 </section>
 
-{#snippet ConfidenceInput(id: string, label: string, keyName: string)}
+{#snippet ConfidenceInput(id: string, label: string, keyName: ConfidenceParamKey)}
   <div>
     <label for={id} class="text-ink block text-sm font-medium">{label}</label>
     <input
@@ -200,10 +220,7 @@
       max="100"
       placeholder={keyName === 'minConfidence' ? '0' : '100'}
       value={confidenceValue(keyName)}
-      onchange={(event) => {
-        const value = (event.target as HTMLInputElement).value;
-        navigate({ [keyName]: value ? String(Number(value) / 100) : '' }, paginationMode);
-      }}
+      onchange={(event) => handleConfidenceChange(keyName, event)}
       class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
     />
   </div>

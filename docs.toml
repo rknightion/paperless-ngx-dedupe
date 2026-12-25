@@ -50,12 +50,6 @@ Reference = [
 ]
 
 [[site.nav]]
-Development = [
-    "development.md",
-    { Contributing = "contributing.md" },
-]
-
-[[site.nav]]
 Support = [
     { FAQ = "faq.md" },
     { Troubleshooting = "troubleshooting.md" },
@@ -69,9 +63,6 @@ social_image = "assets/social-card.png"
 social_image_alt = "Paperless NGX Dedupe documentation social preview card"
 extra_css = [
     "stylesheets/project.css",
-]
-extra_javascript = [
-    "javascripts/extra.js",
 ]
 
 [[social]]

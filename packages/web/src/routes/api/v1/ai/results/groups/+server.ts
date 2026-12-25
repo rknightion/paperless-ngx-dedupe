@@ -12,12 +12,18 @@ const VALID_GROUP_BY: GroupByField[] = [
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'list_ai_result_groups',
+      retryable: false,
+    });
   }
 
   const groupBy = url.searchParams.get('groupBy') as GroupByField | null;
   if (!groupBy || !VALID_GROUP_BY.includes(groupBy)) {
-    return apiError(ErrorCode.BAD_REQUEST, `groupBy must be one of: ${VALID_GROUP_BY.join(', ')}`);
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'list_ai_result_groups',
+      retryable: false,
+    });
   }
 
   const filters: AiResultFilters = {};

@@ -9,7 +9,10 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ params, locals, request }) => {
   const paperlessId = Number(params.paperlessId);
   if (isNaN(paperlessId) || paperlessId <= 0) {
-    return apiError(ErrorCode.BAD_REQUEST, 'Invalid paperless document ID');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'get_paperless_document_preview',
+      retryable: false,
+    });
   }
 
   const config = locals.config;
@@ -30,7 +33,10 @@ export const GET: RequestHandler = async ({ params, locals, request }) => {
     });
 
     if (!upstream.ok) {
-      return apiError(ErrorCode.BAD_GATEWAY, `Paperless returned ${upstream.status}`);
+      return apiError(ErrorCode.BAD_GATEWAY, {
+        operation: 'get_paperless_document_preview',
+        retryable: true,
+      });
     }
 
     const contentType = safeProxyContentType(upstream.headers.get('Content-Type'), 'preview');
@@ -46,6 +52,9 @@ export const GET: RequestHandler = async ({ params, locals, request }) => {
       },
     });
   } catch {
-    return apiError(ErrorCode.BAD_GATEWAY, 'Failed to connect to Paperless-NGX');
+    return apiError(ErrorCode.BAD_GATEWAY, {
+      operation: 'get_paperless_document_preview',
+      retryable: true,
+    });
   }
 };

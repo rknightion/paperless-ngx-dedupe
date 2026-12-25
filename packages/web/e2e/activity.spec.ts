@@ -101,6 +101,96 @@ test.describe('Global activity', () => {
     await page.waitForTimeout(2_250);
     await expect(activity).toBeHidden();
   });
+
+  test('supports pause, resume, and confirmed cancel controls on active jobs', async ({ page }) => {
+    const jobId = nanoid();
+    let status: 'running' | 'paused' | 'cancelled' = 'running';
+
+    await page.route('**/api/v1/jobs**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== '/api/v1/jobs') return route.continue();
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data:
+            status === 'cancelled'
+              ? []
+              : [
+                  {
+                    id: jobId,
+                    type: 'sync',
+                    status,
+                    progress: 0.4,
+                    progressMessage: 'Synchronising documents',
+                  },
+                ],
+        }),
+      });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}`, async (route) => {
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            id: jobId,
+            type: 'sync',
+            status,
+            progress: 0.4,
+            progressMessage: 'Synchronising documents',
+          },
+        }),
+      });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/progress`, async (route) => {
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: progress\ndata: {"progress":0.4,"status":"${status}"}\n\n`,
+      });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/pause`, async (route) => {
+      status = 'paused';
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { jobId, status: 'paused' } }),
+      });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/resume`, async (route) => {
+      status = 'running';
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { jobId, status: 'running' } }),
+      });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/cancel`, async (route) => {
+      status = 'cancelled';
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { jobId, status: 'cancelled' } }),
+      });
+    });
+
+    await page.goto('/documents');
+
+    const activityItem = page.getByTestId(`activity-job-${jobId}`);
+    await expect(activityItem).toHaveAttribute('data-job-state', 'running');
+    await expect(activityItem.getByRole('button', { name: 'Pause sync job' })).toBeVisible();
+    await expect(activityItem.getByRole('button', { name: 'Cancel sync job' })).toBeVisible();
+    await expect(activityItem.getByRole('button', { name: 'Resume sync job' })).toHaveCount(0);
+
+    await activityItem.getByRole('button', { name: 'Pause sync job' }).click();
+    await expect(activityItem).toHaveAttribute('data-job-state', 'paused');
+    await expect(activityItem.getByRole('button', { name: 'Resume sync job' })).toBeVisible();
+    await expect(activityItem.getByRole('button', { name: 'Pause sync job' })).toHaveCount(0);
+
+    await activityItem.getByRole('button', { name: 'Resume sync job' }).click();
+    await expect(activityItem).toHaveAttribute('data-job-state', 'running');
+    await expect(activityItem.getByRole('button', { name: 'Pause sync job' })).toBeVisible();
+
+    await activityItem.getByRole('button', { name: 'Cancel sync job' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel job', exact: true }).click();
+    await expect(activityItem).toHaveAttribute('data-job-state', 'cancelled');
+    await expect(activityItem.getByRole('button', { name: /Pause|Resume|Cancel/ })).toHaveCount(0);
+  });
 });
 
 async function mockActivityJob(page: Page, jobId: string, include = () => true) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { duplicateGroup } from '@paperless-dedupe/core';
+import { createDatabaseWithHandle, duplicateGroup, migrateDatabase } from '@paperless-dedupe/core';
 
 import { load } from './+page.server';
 
@@ -114,5 +114,113 @@ describe('duplicate inbox page cursor integration', () => {
     expect([...first.groups, ...second.groups].map((group) => group.id)).not.toContain(
       'below-filter',
     );
+  });
+
+  it.each([
+    'minConfidence=80.81',
+    'status=pending&maxConfidence=-0.2',
+    'queue=pending&minConfidence=80.81',
+  ])('returns HTTP 400 instead of ZodError for out-of-range confidence (%s)', async (query) => {
+    const sqlite = new Database(':memory:');
+    const db = drizzle(sqlite);
+
+    await expect(
+      load({
+        url: new URL(`http://localhost/duplicates?${query}`),
+        locals: {
+          db,
+          config: { PAPERLESS_URL: 'http://paperless.internal' },
+        },
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('returns legacy groups across statuses for status=all while keeping empty URL in inbox mode', async () => {
+    const { db, sqlite } = createDatabaseWithHandle(':memory:');
+    try {
+      await migrateDatabase(sqlite);
+      db.insert(duplicateGroup)
+        .values([
+          {
+            id: 'group-pending',
+            confidenceScore: 0.95,
+            algorithmVersion: 'v1',
+            status: 'pending',
+            createdAt: '2024-03-10T00:00:00Z',
+            updatedAt: '2024-03-10T00:00:00Z',
+          },
+          {
+            id: 'group-fp',
+            confidenceScore: 0.9,
+            algorithmVersion: 'v1',
+            status: 'false_positive',
+            createdAt: '2024-03-11T00:00:00Z',
+            updatedAt: '2024-03-11T00:00:00Z',
+          },
+          {
+            id: 'group-ignored',
+            confidenceScore: 0.85,
+            algorithmVersion: 'v1',
+            status: 'ignored',
+            createdAt: '2024-03-12T00:00:00Z',
+            updatedAt: '2024-03-12T00:00:00Z',
+          },
+          {
+            id: 'group-deleted',
+            confidenceScore: 0.8,
+            algorithmVersion: 'v1',
+            status: 'deleted',
+            createdAt: '2024-03-13T00:00:00Z',
+            updatedAt: '2024-03-13T00:00:00Z',
+          },
+        ])
+        .run();
+
+      const locals = {
+        db,
+        config: { PAPERLESS_URL: 'http://paperless.internal' },
+      };
+
+      const legacyAll = (await load({
+        url: new URL('http://localhost/duplicates?status=all'),
+        locals,
+      } as never)) as {
+        paginationMode: string;
+        groups: Array<{ id: string; status: string }>;
+      };
+      expect(legacyAll.paginationMode).toBe('legacy');
+      expect(legacyAll.groups.map((group) => group.status)).toEqual([
+        'pending',
+        'false_positive',
+        'ignored',
+      ]);
+
+      const legacyAllWithDeleted = (await load({
+        url: new URL('http://localhost/duplicates?status=all&includeDeleted=true'),
+        locals,
+      } as never)) as {
+        paginationMode: string;
+        groups: Array<{ id: string; status: string }>;
+      };
+      expect(legacyAllWithDeleted.paginationMode).toBe('legacy');
+      expect(legacyAllWithDeleted.groups.map((group) => group.status)).toEqual([
+        'pending',
+        'false_positive',
+        'ignored',
+        'deleted',
+      ]);
+
+      const defaultInbox = (await load({
+        url: new URL('http://localhost/duplicates'),
+        locals,
+      } as never)) as {
+        paginationMode: string;
+        groups: Array<{ id: string; status: string }>;
+      };
+      expect(defaultInbox.paginationMode).toBe('inbox');
+      expect(defaultInbox.groups.map((group) => group.status)).toEqual(['pending']);
+    } finally {
+      sqlite.close();
+    }
   });
 });

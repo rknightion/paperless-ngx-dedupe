@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDatabaseWithHandle } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
@@ -886,10 +886,12 @@ describe('getDocument', () => {
 
 describe('getDocumentStats', () => {
   let db: AppDatabase;
+  let sqlite: ReturnType<typeof createDatabaseWithHandle>['sqlite'];
 
   beforeEach(async () => {
     const handle = createDatabaseWithHandle(':memory:');
     db = handle.db;
+    sqlite = handle.sqlite;
     await migrateDatabase(handle.sqlite);
   });
 
@@ -920,6 +922,75 @@ describe('getDocumentStats', () => {
     expect(stats.duplicateInvolvement).toEqual({
       documentsInGroups: 0,
       percentage: 0,
+    });
+  });
+
+  it('preserves null, empty, whitespace, and missing document_content ocrCoverage semantics', () => {
+    db.insert(document)
+      .values([
+        {
+          id: 'cov-populated',
+          paperlessId: 101,
+          title: 'Populated',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        { id: 'cov-empty', paperlessId: 102, title: 'Empty', syncedAt: '2024-01-01T00:00:00Z' },
+        {
+          id: 'cov-whitespace',
+          paperlessId: 103,
+          title: 'Whitespace',
+          syncedAt: '2024-01-01T00:00:00Z',
+        },
+        { id: 'cov-null', paperlessId: 104, title: 'Null', syncedAt: '2024-01-01T00:00:00Z' },
+        { id: 'cov-missing', paperlessId: 105, title: 'Missing', syncedAt: '2024-01-01T00:00:00Z' },
+      ])
+      .run();
+
+    db.insert(documentContent)
+      .values([
+        {
+          id: 'cov-c-populated',
+          documentId: 'cov-populated',
+          fullText: 'Quarterly statement text',
+          wordCount: 3,
+        },
+        { id: 'cov-c-empty', documentId: 'cov-empty', fullText: '', wordCount: 0 },
+        { id: 'cov-c-whitespace', documentId: 'cov-whitespace', fullText: '   \n\t', wordCount: 0 },
+        { id: 'cov-c-null', documentId: 'cov-null', fullText: null, wordCount: 0 },
+      ])
+      .run();
+
+    const stats = getDocumentStats(db);
+
+    expect(stats.totalDocuments).toBe(5);
+    expect(stats.ocrCoverage).toEqual({
+      withContent: 3,
+      withoutContent: 2,
+      percentage: 60,
+    });
+  });
+
+  it('checks full_text coverage in a single pass', () => {
+    insertTestDocuments(db);
+    db.insert(documentContent)
+      .values([
+        { id: 'c-cov-1', documentId: 'doc-1', fullText: 'Invoice text', wordCount: 2 },
+        { id: 'c-cov-2', documentId: 'doc-2', fullText: '', wordCount: 0 },
+      ])
+      .run();
+
+    const prepare = vi.spyOn(sqlite, 'prepare');
+    const stats = getDocumentStats(db);
+    const fullTextQueries = prepare.mock.calls
+      .map(([sql]) => sql)
+      .filter((sql) => /\bfull_text\b/i.test(sql));
+    prepare.mockRestore();
+
+    expect(fullTextQueries).toHaveLength(1);
+    expect(stats.ocrCoverage).toEqual({
+      withContent: 2,
+      withoutContent: 1,
+      percentage: 67,
     });
   });
 

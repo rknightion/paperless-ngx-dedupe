@@ -9,12 +9,12 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, params, locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_revert_preview', retryable: false });
   }
   const body = await request.json();
   const selection = aiFieldSelectionSchema.safeParse(body?.selection);
   if (!selection.success) {
-    return apiError(ErrorCode.BAD_REQUEST, 'A non-empty field selection is required');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_revert_preview', retryable: false });
   }
   try {
     const preview = await createAiRevertPlan(

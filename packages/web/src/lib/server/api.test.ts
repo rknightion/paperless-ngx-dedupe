@@ -72,19 +72,31 @@ describe('apiError', () => {
     });
   });
 
-  it('keeps legacy arguments callable but discards their raw message and details', async () => {
-    const response = apiError(ErrorCode.BAD_REQUEST, 'accessToken=super-secret', [
-      { arbitrary: 'super-secret' },
-    ]);
+  it.each([
+    [ErrorCode.BAD_REQUEST, 400, 'The request is invalid', false],
+    [ErrorCode.VALIDATION_FAILED, 400, 'Validation failed', false],
+    [ErrorCode.UNAUTHORIZED, 401, 'Unauthorized', false],
+    [ErrorCode.NOT_FOUND, 404, 'The requested resource was not found', false],
+    [ErrorCode.CONFLICT, 409, 'The request conflicts with the current state', false],
+    [ErrorCode.JOB_ALREADY_RUNNING, 409, 'The operation is already running', false],
+    [ErrorCode.INTERNAL_ERROR, 500, 'An unexpected error occurred', true],
+    [ErrorCode.BAD_GATEWAY, 502, 'The upstream service is unavailable', true],
+    [ErrorCode.NOT_READY, 503, 'The service is not ready', true],
+  ])(
+    'preserves status, fixed safe message, and retryable default for %s',
+    async (code, expectedStatus, expectedMessage, expectedRetryable) => {
+      const response = apiError(code, { operation: 'contract_check' });
 
-    await expect(response.json()).resolves.toEqual({
-      error: {
-        code: ErrorCode.BAD_REQUEST,
-        operation: 'api_request',
-        message: 'The request is invalid',
-        retryable: false,
-        occurredAt: expect.any(String),
-      },
-    });
-  });
+      expect(response.status).toBe(expectedStatus);
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          code,
+          operation: 'contract_check',
+          message: expectedMessage,
+          retryable: expectedRetryable,
+          occurredAt: expect.any(String),
+        },
+      });
+    },
+  );
 });

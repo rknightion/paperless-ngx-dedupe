@@ -6,6 +6,16 @@ import { appConfig } from '../schema/sqlite/app.js';
 import type { AppDatabase } from '../db/client.js';
 import type { PaperlessCustomFieldInstance } from '../paperless/types.js';
 import type { AiCustomFieldRecommendation } from './providers/types.js';
+import {
+  aiChangedOnlyCondition,
+  aiConfidenceScoreSql,
+  buildAiResultFilterConditions,
+  parseAiConfidence,
+  type AiConfidenceScores,
+  type AiResultFilters,
+} from './result-filters.js';
+
+export type { AiResultFilters };
 
 export interface ApplySnapshot {
   preApply: {
@@ -16,6 +26,7 @@ export interface ApplySnapshot {
     documentTypeName?: string | null;
     tagIds?: number[] | null;
     tagNames?: string[] | null;
+    created?: string | null;
     customFields?: PaperlessCustomFieldInstance[] | null;
   };
   applied: {
@@ -24,6 +35,7 @@ export interface ApplySnapshot {
     documentTypeId?: number | null;
     tagIds?: number[] | null;
     tagAudit?: AppliedTagAudit | null;
+    created?: string | null;
     customFields?: PaperlessCustomFieldInstance[] | null;
   };
 }
@@ -34,24 +46,6 @@ export interface AppliedTagAudit {
   tagRemoved: number[];
   processedTagId: number | null;
   processedTagAdded: boolean;
-}
-
-export interface AiResultFilters {
-  status?: string;
-  search?: string;
-  sort?:
-    | 'newest'
-    | 'oldest'
-    | 'confidence_asc'
-    | 'confidence_desc'
-    | 'applied_newest'
-    | 'applied_oldest';
-  changedOnly?: boolean;
-  failed?: boolean;
-  minConfidence?: number;
-  maxConfidence?: number;
-  provider?: string;
-  model?: string;
 }
 
 export interface AiResultSummary {
@@ -65,17 +59,14 @@ export interface AiResultSummary {
   suggestedCorrespondent: string | null;
   suggestedDocumentType: string | null;
   suggestedTags: string[];
+  suggestedCreated: string | null;
   suggestedCustomFields: AiCustomFieldRecommendation[];
-  confidence: {
-    title: number;
-    correspondent: number;
-    documentType: number;
-    tags: number;
-  } | null;
+  confidence: AiConfidenceScores | null;
   currentTitle: string | null;
   currentCorrespondent: string | null;
   currentDocumentType: string | null;
   currentTags: string[];
+  currentCreated: string | null;
   currentCustomFields: PaperlessCustomFieldInstance[];
   appliedStatus: string;
   appliedAt: string | null;
@@ -132,11 +123,13 @@ export interface AiResultDetail extends AiResultSummary {
   preApplyDocumentTypeName: string | null;
   preApplyTagIds: number[] | null;
   preApplyTagNames: string[] | null;
+  preApplyCreated: string | null;
   preApplyCustomFields: PaperlessCustomFieldInstance[] | null;
   appliedTitle: string | null;
   appliedCorrespondentId: number | null;
   appliedDocumentTypeId: number | null;
   appliedTagIds: number[] | null;
+  appliedCreated: string | null;
   appliedCustomFields: PaperlessCustomFieldInstance[] | null;
   revertedAt: string | null;
 }
@@ -222,14 +215,7 @@ function parseJsonNumberArray(json: string | null): number[] | null {
 function parseConfidence(
   json: string | null,
 ): { title: number; correspondent: number; documentType: number; tags: number } | null {
-  if (!json) return null;
-  try {
-    const parsed = JSON.parse(json);
-    // Backward compat: older results may lack 'title' confidence
-    return { title: parsed.title ?? 0, ...parsed };
-  } catch {
-    return null;
-  }
+  return parseAiConfidence(json);
 }
 
 const FAILURE_LABELS: Record<AiFailureCategory, string> = {
@@ -358,12 +344,7 @@ function decodeAiInboxCursor(
   }
 }
 
-const confidenceRank = sql<number>`(
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.title'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.documentType'), 0) +
-  coalesce(json_extract(${aiProcessingResult.confidenceJson}, '$.tags'), 0)
-) / 4.0`;
+const confidenceRank = aiConfidenceScoreSql;
 
 const failureRank = sql<string>`case
   when ${aiProcessingResult.failureType} in ('rate_limit', 'timeout', 'network', 'provider_unavailable') then '1-temporary'
@@ -398,9 +379,7 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
   if (query.model) conditions.push(eq(aiProcessingResult.model, query.model));
   if (query.documentId) conditions.push(eq(aiProcessingResult.documentId, query.documentId));
   if (query.changedOnly) {
-    conditions.push(
-      sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR json_array_length(coalesce(${aiProcessingResult.suggestedCustomFieldsJson}, '[]')) > 0)`,
-    );
+    conditions.push(aiChangedOnlyCondition);
   }
   if (query.queue === 'failures' && query.failureCategory) {
     const requestedRank = {
@@ -454,12 +433,14 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -493,12 +474,14 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
     suggestedCorrespondent: row.suggestedCorrespondent,
     suggestedDocumentType: row.suggestedDocumentType,
     suggestedTags: parseJsonArray(row.suggestedTagsJson),
+    suggestedCreated: row.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
     confidence: parseConfidence(row.confidenceJson),
     currentTitle: row.currentTitle ?? null,
     currentCorrespondent: row.currentCorrespondent,
     currentDocumentType: row.currentDocumentType,
     currentTags: parseJsonArray(row.currentTagsJson),
+    currentCreated: row.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
     appliedStatus: row.appliedStatus ?? 'pending_review',
     appliedAt: row.appliedAt,
@@ -573,40 +556,7 @@ export function getAiResults(
   limit = 20,
   offset = 0,
 ): { items: AiResultSummary[]; total: number } {
-  const conditions = [];
-
-  if (filters.status) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, filters.status));
-  }
-  if (filters.search) {
-    conditions.push(sql`${document.title} LIKE ${'%' + filters.search + '%'}`);
-  }
-  if (filters.failed === true) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, 'failed'));
-  }
-  if (filters.minConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= ${filters.minConfidence}`,
-    );
-  }
-  if (filters.maxConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 <= ${filters.maxConfidence}`,
-    );
-  }
-  if (filters.provider) {
-    conditions.push(eq(aiProcessingResult.provider, filters.provider));
-  }
-  if (filters.model) {
-    conditions.push(eq(aiProcessingResult.model, filters.model));
-  }
-  if (filters.changedOnly) {
-    conditions.push(
-      sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR json_array_length(coalesce(${aiProcessingResult.suggestedCustomFieldsJson}, '[]')) > 0)`,
-    );
-  }
-
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = buildAiResultFilterConditions(filters);
 
   let orderByClause;
   switch (filters.sort) {
@@ -614,10 +564,10 @@ export function getAiResults(
       orderByClause = asc(aiProcessingResult.createdAt);
       break;
     case 'confidence_asc':
-      orderByClause = sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 asc`;
+      orderByClause = asc(aiConfidenceScoreSql);
       break;
     case 'confidence_desc':
-      orderByClause = sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 desc`;
+      orderByClause = desc(aiConfidenceScoreSql);
       break;
     case 'applied_newest':
       orderByClause = desc(aiProcessingResult.appliedAt);
@@ -650,12 +600,14 @@ export function getAiResults(
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -682,12 +634,14 @@ export function getAiResults(
     suggestedCorrespondent: r.suggestedCorrespondent,
     suggestedDocumentType: r.suggestedDocumentType,
     suggestedTags: parseJsonArray(r.suggestedTagsJson),
+    suggestedCreated: r.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(r.suggestedCustomFieldsJson),
     confidence: parseConfidence(r.confidenceJson),
     currentTitle: r.currentTitle ?? null,
     currentCorrespondent: r.currentCorrespondent,
     currentDocumentType: r.currentDocumentType,
     currentTags: parseJsonArray(r.currentTagsJson),
+    currentCreated: r.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(r.currentCustomFieldsJson),
     appliedStatus: r.appliedStatus ?? 'pending_review',
     appliedAt: r.appliedAt,
@@ -712,12 +666,14 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
       suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
       suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
       suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+      suggestedCreated: aiProcessingResult.suggestedCreated,
       suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
       confidenceJson: aiProcessingResult.confidenceJson,
       currentTitle: aiProcessingResult.currentTitle,
       currentCorrespondent: aiProcessingResult.currentCorrespondent,
       currentDocumentType: aiProcessingResult.currentDocumentType,
       currentTagsJson: aiProcessingResult.currentTagsJson,
+      currentCreated: aiProcessingResult.currentCreated,
       currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
       appliedStatus: aiProcessingResult.appliedStatus,
       appliedAt: aiProcessingResult.appliedAt,
@@ -737,11 +693,13 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
       preApplyDocumentTypeName: aiProcessingResult.preApplyDocumentTypeName,
       preApplyTagIdsJson: aiProcessingResult.preApplyTagIdsJson,
       preApplyTagNamesJson: aiProcessingResult.preApplyTagNamesJson,
+      preApplyCreated: aiProcessingResult.preApplyCreated,
       preApplyCustomFieldsJson: aiProcessingResult.preApplyCustomFieldsJson,
       appliedTitle: aiProcessingResult.appliedTitle,
       appliedCorrespondentId: aiProcessingResult.appliedCorrespondentId,
       appliedDocumentTypeId: aiProcessingResult.appliedDocumentTypeId,
       appliedTagIdsJson: aiProcessingResult.appliedTagIdsJson,
+      appliedCreated: aiProcessingResult.appliedCreated,
       appliedCustomFieldsJson: aiProcessingResult.appliedCustomFieldsJson,
       revertedAt: aiProcessingResult.revertedAt,
     })
@@ -763,12 +721,14 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     suggestedCorrespondent: row.suggestedCorrespondent,
     suggestedDocumentType: row.suggestedDocumentType,
     suggestedTags: parseJsonArray(row.suggestedTagsJson),
+    suggestedCreated: row.suggestedCreated ?? null,
     suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
     confidence: parseConfidence(row.confidenceJson),
     currentTitle: row.currentTitle ?? null,
     currentCorrespondent: row.currentCorrespondent,
     currentDocumentType: row.currentDocumentType,
     currentTags: parseJsonArray(row.currentTagsJson),
+    currentCreated: row.currentCreated ?? null,
     currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
     appliedStatus: row.appliedStatus ?? 'pending_review',
     appliedAt: row.appliedAt,
@@ -788,6 +748,7 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     preApplyDocumentTypeName: row.preApplyDocumentTypeName ?? null,
     preApplyTagIds: parseJsonNumberArray(row.preApplyTagIdsJson),
     preApplyTagNames: parseJsonArray(row.preApplyTagNamesJson),
+    preApplyCreated: row.preApplyCreated ?? null,
     preApplyCustomFields: row.preApplyCustomFieldsJson
       ? parseCustomFieldInstances(row.preApplyCustomFieldsJson)
       : null,
@@ -795,6 +756,7 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
     appliedCorrespondentId: row.appliedCorrespondentId ?? null,
     appliedDocumentTypeId: row.appliedDocumentTypeId ?? null,
     appliedTagIds: parseJsonNumberArray(row.appliedTagIdsJson),
+    appliedCreated: row.appliedCreated ?? null,
     appliedCustomFields: row.appliedCustomFieldsJson
       ? parseCustomFieldInstances(row.appliedCustomFieldsJson)
       : null,
@@ -1025,6 +987,7 @@ export function markAiResultApplied(
     setData.preApplyTagNamesJson = snapshot.preApply.tagNames
       ? JSON.stringify(snapshot.preApply.tagNames)
       : null;
+    setData.preApplyCreated = snapshot.preApply.created ?? null;
     setData.preApplyCustomFieldsJson = snapshot.preApply.customFields
       ? JSON.stringify(snapshot.preApply.customFields)
       : null;
@@ -1036,6 +999,7 @@ export function markAiResultApplied(
       : snapshot.applied.tagIds
         ? JSON.stringify(snapshot.applied.tagIds)
         : null;
+    setData.appliedCreated = snapshot.applied.created ?? null;
     setData.appliedCustomFieldsJson = snapshot.applied.customFields
       ? JSON.stringify(snapshot.applied.customFields)
       : null;
@@ -1065,6 +1029,7 @@ export function markAiResultApplyStarted(
       preApplyTagNamesJson: snapshot.preApply.tagNames
         ? JSON.stringify(snapshot.preApply.tagNames)
         : null,
+      preApplyCreated: snapshot.preApply.created ?? null,
       preApplyCustomFieldsJson: snapshot.preApply.customFields
         ? JSON.stringify(snapshot.preApply.customFields)
         : null,
@@ -1076,6 +1041,7 @@ export function markAiResultApplyStarted(
         : snapshot.applied.tagIds
           ? JSON.stringify(snapshot.applied.tagIds)
           : null,
+      appliedCreated: snapshot.applied.created ?? null,
       appliedCustomFieldsJson: snapshot.applied.customFields
         ? JSON.stringify(snapshot.applied.customFields)
         : null,
@@ -1160,40 +1126,7 @@ export function getPendingAiResultIds(db: AppDatabase): string[] {
 }
 
 export function getAiResultIdsByFilter(db: AppDatabase, filters: AiResultFilters): string[] {
-  const conditions = [];
-
-  if (filters.status) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, filters.status));
-  }
-  if (filters.search) {
-    conditions.push(sql`${document.title} LIKE ${'%' + filters.search + '%'}`);
-  }
-  if (filters.failed === true) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, 'failed'));
-  }
-  if (filters.minConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= ${filters.minConfidence}`,
-    );
-  }
-  if (filters.maxConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 <= ${filters.maxConfidence}`,
-    );
-  }
-  if (filters.provider) {
-    conditions.push(eq(aiProcessingResult.provider, filters.provider));
-  }
-  if (filters.model) {
-    conditions.push(eq(aiProcessingResult.model, filters.model));
-  }
-  if (filters.changedOnly) {
-    conditions.push(
-      sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR json_array_length(coalesce(${aiProcessingResult.suggestedCustomFieldsJson}, '[]')) > 0)`,
-    );
-  }
-
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = buildAiResultFilterConditions(filters);
 
   const rows = db
     .select({ id: aiProcessingResult.id })
@@ -1206,40 +1139,7 @@ export function getAiResultIdsByFilter(db: AppDatabase, filters: AiResultFilters
 }
 
 export function getDocumentIdsByAiFilter(db: AppDatabase, filters: AiResultFilters): string[] {
-  const conditions = [];
-
-  if (filters.status) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, filters.status));
-  }
-  if (filters.search) {
-    conditions.push(sql`${document.title} LIKE ${'%' + filters.search + '%'}`);
-  }
-  if (filters.failed === true) {
-    conditions.push(eq(aiProcessingResult.appliedStatus, 'failed'));
-  }
-  if (filters.minConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 >= ${filters.minConfidence}`,
-    );
-  }
-  if (filters.maxConfidence !== undefined) {
-    conditions.push(
-      sql`(json_extract(${aiProcessingResult.confidenceJson}, '$.correspondent') + json_extract(${aiProcessingResult.confidenceJson}, '$.documentType') + json_extract(${aiProcessingResult.confidenceJson}, '$.tags')) / 3.0 <= ${filters.maxConfidence}`,
-    );
-  }
-  if (filters.provider) {
-    conditions.push(eq(aiProcessingResult.provider, filters.provider));
-  }
-  if (filters.model) {
-    conditions.push(eq(aiProcessingResult.model, filters.model));
-  }
-  if (filters.changedOnly) {
-    conditions.push(
-      sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR json_array_length(coalesce(${aiProcessingResult.suggestedCustomFieldsJson}, '[]')) > 0)`,
-    );
-  }
-
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = buildAiResultFilterConditions(filters);
 
   const rows = db
     .select({ documentId: aiProcessingResult.documentId })

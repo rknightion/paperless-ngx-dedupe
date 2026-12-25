@@ -147,6 +147,7 @@ export interface DocumentUpdate {
   correspondent?: number | null;
   documentType?: number | null;
   tags?: number[];
+  created?: string;
   customFields?: PaperlessCustomFieldInstance[];
 }
 

@@ -276,12 +276,14 @@ def load_allow(path):
     2, as does a comment marker after leading whitespace, which is neither a clear comment nor a clear entry.
     """
     try:
-        lines = Path(path).read_text(encoding="utf-8").split("\n")
+        # Bytes, not read_text: universal newlines would turn a lone carriage return into a line break.
+        text = Path(path).read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as unreadable:
         raise CannotSweep(f"the allow file {path} cannot be read ({type(unreadable).__name__})") from None
     entries = []
-    for number, line in enumerate(lines, 1):
-        line = line.removesuffix("\r")
+    for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        if "\r" in line:  # checked before comments: one visible line must not hide a second one
+            raise CannotSweep(f"line {number} of the allow file {path} holds a carriage return that does not end it")
         if not line.strip() or line.startswith("#"):
             continue
         if not line.isprintable():

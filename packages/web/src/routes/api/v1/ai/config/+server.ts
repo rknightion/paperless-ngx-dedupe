@@ -3,15 +3,15 @@ import { parseUniqueJson } from '$lib/server/unique-json';
 import {
   getAiConfig,
   setAiConfig,
-  aiConfigSchema,
   validateTagAliasYaml,
   CustomFieldPolicyError,
 } from '@paperless-dedupe/core';
+import { aiConfigUpdateSchema } from '@paperless-dedupe/core/ai/types';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'get_ai_config', retryable: false });
   }
   const config = getAiConfig(locals.db);
   return apiSuccess(config);
@@ -19,23 +19,35 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 export const PUT: RequestHandler = async ({ request, locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, { operation: 'update_ai_config', retryable: false });
   }
 
   let body: unknown;
   try {
     body = parseUniqueJson(await request.text());
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_ai_config',
+      retryable: false,
+    });
   }
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Configuration must be an object');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_ai_config',
+      retryable: false,
+    });
   }
   const bodyObject: Record<string, unknown> = { ...body };
-  const result = aiConfigSchema.partial().safeParse(bodyObject);
+  // Accept and ignore the retired flexProcessing key from older clients.
+  delete bodyObject.flexProcessing;
+  const result = aiConfigUpdateSchema.safeParse(bodyObject);
 
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid AI configuration', result.error.issues);
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_ai_config',
+      retryable: false,
+      validationIssues: result.error.issues,
+    });
   }
 
   const sent = Object.fromEntries(Object.entries(result.data).filter(([key]) => key in bodyObject));
@@ -44,10 +56,10 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   if (typeof sent.tagAliasMap === 'string') {
     const aliasValidation = validateTagAliasYaml(sent.tagAliasMap);
     if (!aliasValidation.valid) {
-      return apiError(
-        ErrorCode.VALIDATION_FAILED,
-        `Invalid tag alias map: ${aliasValidation.error}`,
-      );
+      return apiError(ErrorCode.VALIDATION_FAILED, {
+        operation: 'update_ai_config',
+        retryable: false,
+      });
     }
   }
 

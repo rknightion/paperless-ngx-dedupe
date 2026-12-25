@@ -37,7 +37,10 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   try {
     body = parseUniqueJson(await request.text());
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_config',
+      retryable: false,
+    });
   }
 
   try {

@@ -1,17 +1,18 @@
 <script lang="ts">
   import PrimaryStrategySelect from '$lib/components/duplicates/PrimaryStrategySelect.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import {
     Button,
     Checkbox,
     InfoIcon,
-    RichTooltip,
     Select,
     StaleAnalysisBanner,
     Tabs,
     TextField,
+    Toggle,
   } from '$lib/components';
+  import { shortcutsPreference } from '$lib/shortcuts-preference.svelte';
   import {
     trackSettingsSaved,
     trackConnectionTested,
@@ -28,6 +29,7 @@
   import DatabaseBackupSettings from '$lib/components/settings/DatabaseBackupSettings.svelte';
   import DiagnosticsSettings from '$lib/components/settings/DiagnosticsSettings.svelte';
   import CustomFieldPolicySettings from '$lib/components/settings/CustomFieldPolicySettings.svelte';
+  import PromptPreviewPanel from '$lib/components/settings/PromptPreviewPanel.svelte';
 
   const reasoningEffortOptions = [
     { value: 'none', label: 'None' },
@@ -68,7 +70,7 @@
   } as const;
 
   let { data } = $props();
-  type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'system';
+  type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'accessibility' | 'system';
   let activeSettingsSection = $state<SettingsSection>('connection');
 
   const initialDedup = untrack(() => data.dedupConfig);
@@ -76,7 +78,12 @@
   // Derived read-only system info (tracks data changes from invalidateAll)
   let system = $derived(data.system);
 
-  let connectionStatus = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let connectionStatus = $state<{
+    type: 'success' | 'error';
+    category?: string;
+    message: string;
+    hint?: string;
+  } | null>(null);
   let isTesting = $state(false);
 
   // Dedup settings - use $state for form binding
@@ -119,17 +126,18 @@
   let aiIncludeTags = $state(initialAiConfig?.includeTags ?? false);
   let aiReasoningEffort = $state(initialAiConfig?.reasoningEffort ?? 'low');
   let aiMaxRetries = $state(initialAiConfig?.maxRetries ?? 3);
-  let aiFlexProcessing = $state(initialAiConfig?.flexProcessing ?? true);
   let aiExtractTitle = $state(initialAiConfig?.extractTitle ?? true);
   let aiExtractCorrespondent = $state(initialAiConfig?.extractCorrespondent ?? true);
   let aiExtractDocumentType = $state(initialAiConfig?.extractDocumentType ?? true);
   let aiExtractTags = $state(initialAiConfig?.extractTags ?? true);
+  let aiExtractCreated = $state(initialAiConfig?.extractCreated ?? true);
   let aiExtractCustomFields = $state(initialAiConfig?.extractCustomFields ?? false);
   let isDefaultPrompt = $state(untrack(() => data.isDefaultPrompt) ?? true);
   let showPrompt = $state(false);
   let showAiAdvanced = $state(false);
   let resetConfirmCount = $state<number | null>(null);
   let isResetting = $state(false);
+  let isRevertingPrompt = $state(false);
   let showRevertResetPrompt = $state(false);
 
   // Tag alias mapping
@@ -138,11 +146,29 @@
   let isDefaultTagAliasMap = $state(untrack(() => data.isDefaultTagAliasMap) ?? true);
   let showTagAliases = $state(false);
   let tagAliasValidationError = $state<string | null>(null);
+  let isRevertingTagAliases = $state(false);
   let showRevertResetTagAliases = $state(false);
 
   let isSavingAi = $state(false);
   let aiSaveStatus = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let aiModelError = $state<string | null>(null);
+  let isTestingAi = $state(false);
+  let aiTestStatus = $state<{
+    type: 'success' | 'error';
+    category?: string;
+    message: string;
+    hint?: string;
+  } | null>(null);
   let aiModels = $state<{ id: string; name: string }[]>([]);
+
+  const CUSTOM_MODEL_OPTION = '__custom__';
+  const aiPresetSelection = $derived(
+    aiModels.some((model) => model.id === aiModel.trim()) ? aiModel.trim() : CUSTOM_MODEL_OPTION,
+  );
+  const aiPresetOptions = $derived([
+    ...aiModels.map((model) => ({ value: model.id, label: `${model.name} (${model.id})` })),
+    { value: CUSTOM_MODEL_OPTION, label: 'Custom model ID' },
+  ]);
 
   // Confidence gates
   let aiConfidenceGlobal = $state(
@@ -158,17 +184,126 @@
     Math.round((initialAiConfig?.confidenceThresholdDocumentType ?? 0) * 100),
   );
   let aiConfidenceTags = $state(Math.round((initialAiConfig?.confidenceThresholdTags ?? 0) * 100));
+  let aiConfidenceCreated = $state(
+    Math.round((initialAiConfig?.confidenceThresholdCreated ?? 0) * 100),
+  );
   let showConfidenceFields = $state(false);
 
   let weightSum = $derived(weightJaccard + weightFuzzy);
   let weightsValid = $derived(weightSum === 100);
 
+  function syncDedupForm(dedup: typeof data.dedupConfig) {
+    primaryStrategy = dedup.primaryStrategy;
+    threshold = Math.round(dedup.similarityThreshold * 100);
+    weightJaccard = dedup.confidenceWeightJaccard;
+    weightFuzzy = dedup.confidenceWeightFuzzy;
+    penaltyStrength = dedup.discriminativePenaltyStrength;
+    numPermutations = dedup.numPermutations;
+    numBands = dedup.numBands;
+    ngramSize = dedup.ngramSize;
+    minWords = dedup.minWords;
+    fuzzySampleSize = dedup.fuzzySampleSize;
+    excludedTagNamesInput = dedup.excludedTagNames.join('\n');
+    autoAnalyze = dedup.autoAnalyze;
+  }
+
+  function syncAiForm(
+    aiConfig: typeof data.aiConfig,
+    defaultPrompt: boolean,
+    defaultTagAliasMap: boolean,
+  ) {
+    aiModel = aiConfig?.model ?? 'gpt-6-luna';
+    aiAddProcessedTag = aiConfig?.addProcessedTag ?? false;
+    aiProcessedTagName = aiConfig?.processedTagName ?? 'ai-processed';
+    aiProtectedTagsEnabled = aiConfig?.protectedTagsEnabled ?? false;
+    aiProtectedTagsInput = (aiConfig?.protectedTagNames ?? ['email']).join(', ');
+    aiPromptTemplate = aiConfig?.promptTemplate ?? '';
+    aiMaxContentLength = aiConfig?.maxContentLength ?? 8000;
+    aiBatchSize = aiConfig?.batchSize ?? 10;
+    aiRateDelayMs = aiConfig?.rateDelayMs ?? 500;
+    aiIncludeCorrespondents = aiConfig?.includeCorrespondents ?? false;
+    aiIncludeDocumentTypes = aiConfig?.includeDocumentTypes ?? false;
+    aiIncludeTags = aiConfig?.includeTags ?? false;
+    aiReasoningEffort = aiConfig?.reasoningEffort ?? 'low';
+    aiMaxRetries = aiConfig?.maxRetries ?? 3;
+    aiExtractTitle = aiConfig?.extractTitle ?? true;
+    aiExtractCorrespondent = aiConfig?.extractCorrespondent ?? true;
+    aiExtractDocumentType = aiConfig?.extractDocumentType ?? true;
+    aiExtractTags = aiConfig?.extractTags ?? true;
+    aiExtractCreated = aiConfig?.extractCreated ?? true;
+    aiExtractCustomFields = aiConfig?.extractCustomFields ?? false;
+    isDefaultPrompt = defaultPrompt;
+    aiTagAliasesEnabled = aiConfig?.tagAliasesEnabled ?? false;
+    aiTagAliasMap = aiConfig?.tagAliasMap ?? '';
+    isDefaultTagAliasMap = defaultTagAliasMap;
+    aiConfidenceGlobal = Math.round((aiConfig?.confidenceThresholdGlobal ?? 0) * 100);
+    aiConfidenceTitle = Math.round((aiConfig?.confidenceThresholdTitle ?? 0) * 100);
+    aiConfidenceCorrespondent = Math.round((aiConfig?.confidenceThresholdCorrespondent ?? 0) * 100);
+    aiConfidenceDocType = Math.round((aiConfig?.confidenceThresholdDocumentType ?? 0) * 100);
+    aiConfidenceTags = Math.round((aiConfig?.confidenceThresholdTags ?? 0) * 100);
+    aiConfidenceCreated = Math.round((aiConfig?.confidenceThresholdCreated ?? 0) * 100);
+    tagAliasValidationError = null;
+    aiModelError = null;
+    aiTestStatus = null;
+  }
+
+  let syncedDedupConfig = initialDedup;
+  $effect(() => {
+    const next = data.dedupConfig;
+    if (next !== syncedDedupConfig) {
+      syncedDedupConfig = next;
+      syncDedupForm(next);
+    }
+  });
+
+  let syncedAiConfig = initialAiConfig;
+  let syncedIsDefaultPrompt = untrack(() => data.isDefaultPrompt) ?? true;
+  let syncedIsDefaultTagAliasMap = untrack(() => data.isDefaultTagAliasMap) ?? true;
+  $effect(() => {
+    const nextAi = data.aiConfig;
+    const nextDefaultPrompt = data.isDefaultPrompt ?? true;
+    const nextDefaultTagAliases = data.isDefaultTagAliasMap ?? true;
+    if (
+      nextAi !== syncedAiConfig ||
+      nextDefaultPrompt !== syncedIsDefaultPrompt ||
+      nextDefaultTagAliases !== syncedIsDefaultTagAliasMap
+    ) {
+      syncedAiConfig = nextAi;
+      syncedIsDefaultPrompt = nextDefaultPrompt;
+      syncedIsDefaultTagAliasMap = nextDefaultTagAliases;
+      syncAiForm(nextAi, nextDefaultPrompt, nextDefaultTagAliases);
+    }
+  });
+
   const settingsTabs = $derived([
-    { value: 'connection', label: 'Connection' },
-    { value: 'dedup', label: 'Deduplication' },
-    ...(data.aiEnabled ? [{ value: 'ai', label: 'AI Processing' }] : []),
-    { value: 'automation', label: 'Automation' },
-    { value: 'system', label: 'System & backup' },
+    {
+      value: 'connection',
+      label: 'Connection',
+      id: 'settings-tab-connection',
+      panelId: 'connection',
+    },
+    { value: 'dedup', label: 'Deduplication', id: 'settings-tab-dedup', panelId: 'dedup' },
+    ...(data.aiEnabled
+      ? [{ value: 'ai', label: 'AI Processing', id: 'settings-tab-ai', panelId: 'ai-processing' }]
+      : []),
+    {
+      value: 'automation',
+      label: 'Automation',
+      id: 'settings-tab-automation',
+      panelId: 'automation',
+    },
+    {
+      value: 'accessibility',
+      label: 'Accessibility',
+      id: 'settings-tab-accessibility',
+      panelId: 'accessibility',
+    },
+    {
+      value: 'system',
+      label: 'System & backup',
+      id: 'settings-tab-system',
+      panelId: 'system-panel',
+    },
   ]);
 
   async function testConnection() {
@@ -184,6 +319,14 @@
         connectionStatus = {
           type: 'success',
           message: `Connected! Paperless v${json.data.version} - ${json.data.documentCount} documents`,
+        };
+      } else if (res.ok && json.data && json.data.connected === false) {
+        trackConnectionTested(false);
+        connectionStatus = {
+          type: 'error',
+          category: json.data.category,
+          message: json.data.message ?? 'Connection failed',
+          hint: json.data.hint,
         };
       } else {
         trackConnectionTested(false);
@@ -213,6 +356,19 @@
       });
       const result = await res.json();
       if (res.ok) {
+        await invalidateAll();
+        await tick();
+        syncedDedupConfig = data.dedupConfig;
+        syncDedupForm(data.dedupConfig);
+        syncedAiConfig = data.aiConfig;
+        syncedIsDefaultPrompt = data.isDefaultPrompt ?? true;
+        syncedIsDefaultTagAliasMap = data.isDefaultTagAliasMap ?? true;
+        syncAiForm(data.aiConfig, syncedIsDefaultPrompt, syncedIsDefaultTagAliasMap);
+        dedupSaveStatus = null;
+        aiSaveStatus = null;
+        analysisStale = false;
+        showRevertResetPrompt = false;
+        showRevertResetTagAliases = false;
         trackConfigImported(true);
         const d = result.data;
         importStatus = {
@@ -220,7 +376,6 @@
           message: `Imported ${d.appConfigKeys} config keys${d.dedupConfigUpdated ? ' and dedup settings' : ''}`,
         };
         importFile = null;
-        await invalidateAll();
       } else {
         trackConfigImported(false);
         importStatus = { type: 'error', message: result.error?.message ?? 'Import failed' };
@@ -298,6 +453,14 @@
   async function saveAiConfig() {
     isSavingAi = true;
     aiSaveStatus = null;
+    const trimmedModel = aiModel.trim();
+    if (!trimmedModel) {
+      aiModelError = 'Model ID is required';
+      isSavingAi = false;
+      return;
+    }
+    aiModelError = null;
+    aiModel = trimmedModel;
     // Validate tag alias YAML before saving (always validate - server rejects invalid YAML regardless of toggle)
     if (aiTagAliasMap.trim()) {
       const validation = validateTagAliasYaml(aiTagAliasMap);
@@ -313,7 +476,7 @@
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: aiModel,
+          model: trimmedModel,
           addProcessedTag: aiAddProcessedTag,
           processedTagName: aiProcessedTagName,
           promptTemplate: aiPromptTemplate,
@@ -325,17 +488,18 @@
           includeTags: aiIncludeTags,
           reasoningEffort: aiReasoningEffort,
           maxRetries: aiMaxRetries,
-          flexProcessing: aiFlexProcessing,
           extractTitle: aiExtractTitle,
           extractCorrespondent: aiExtractCorrespondent,
           extractDocumentType: aiExtractDocumentType,
           extractTags: aiExtractTags,
+          extractCreated: aiExtractCreated,
           extractCustomFields: aiExtractCustomFields,
           confidenceThresholdGlobal: aiConfidenceGlobal / 100,
           confidenceThresholdTitle: aiConfidenceTitle / 100,
           confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
           confidenceThresholdDocumentType: aiConfidenceDocType / 100,
           confidenceThresholdTags: aiConfidenceTags / 100,
+          confidenceThresholdCreated: aiConfidenceCreated / 100,
           protectedTagsEnabled: aiProtectedTagsEnabled,
           protectedTagNames: aiProtectedTagsInput
             .split(',')
@@ -358,50 +522,103 @@
     isSavingAi = false;
   }
 
-  async function revertPrompt() {
+  async function testAiProviderConnection() {
+    const trimmedModel = aiModel.trim();
+    if (!trimmedModel) {
+      aiModelError = 'Model ID is required';
+      return;
+    }
+    aiModelError = null;
+    isTestingAi = true;
+    aiTestStatus = null;
     try {
-      // Reset to empty so the server default is used
-      aiPromptTemplate = '';
-      // Save immediately with empty prompt to revert
+      const res = await fetch('/api/v1/ai/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: trimmedModel }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data?.connected) {
+        aiTestStatus = {
+          type: 'success',
+          message: `Connected! Model ${json.data.model} (${json.data.apiStyle}) - ${json.data.usage.promptTokens} prompt + ${json.data.usage.completionTokens} completion tokens`,
+        };
+      } else if (res.ok && json.data && json.data.connected === false) {
+        aiTestStatus = {
+          type: 'error',
+          category: json.data.category,
+          message: json.data.message ?? 'AI connection test failed',
+          hint: json.data.hint,
+        };
+      } else {
+        aiTestStatus = {
+          type: 'error',
+          message: json.error?.message ?? 'AI connection test failed',
+        };
+      }
+    } catch {
+      aiTestStatus = { type: 'error', message: 'Request failed' };
+    } finally {
+      isTestingAi = false;
+    }
+  }
+
+  async function revertPrompt() {
+    if (isRevertingPrompt) return;
+    isRevertingPrompt = true;
+    aiSaveStatus = null;
+    showRevertResetPrompt = false;
+    try {
       const saveRes = await fetch('/api/v1/ai/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ promptTemplate: undefined }),
+        body: JSON.stringify({ promptTemplate: null }),
       });
-      if (saveRes.ok) {
-        // Re-fetch to get the default
-        const freshRes = await fetch('/api/v1/ai/config');
-        const freshJson = await freshRes.json();
-        if (freshRes.ok) {
-          aiPromptTemplate = freshJson.data?.promptTemplate ?? '';
-        }
+      const saveJson = await saveRes.json().catch(() => null);
+      if (saveRes.ok && typeof saveJson?.data?.promptTemplate === 'string') {
+        aiPromptTemplate = saveJson.data.promptTemplate;
         isDefaultPrompt = true;
         showRevertResetPrompt = true;
+      } else {
+        aiSaveStatus = {
+          type: 'error',
+          message: saveJson?.error?.message ?? 'Failed to revert prompt',
+        };
       }
     } catch {
       aiSaveStatus = { type: 'error', message: 'Failed to revert prompt' };
+    } finally {
+      isRevertingPrompt = false;
     }
   }
 
   async function revertTagAliases() {
+    if (isRevertingTagAliases) return;
+    isRevertingTagAliases = true;
+    aiSaveStatus = null;
+    showRevertResetTagAliases = false;
     try {
-      aiTagAliasMap = '';
       const saveRes = await fetch('/api/v1/ai/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tagAliasMap: undefined }),
+        body: JSON.stringify({ tagAliasMap: null }),
       });
-      if (saveRes.ok) {
-        const freshRes = await fetch('/api/v1/ai/config');
-        const freshJson = await freshRes.json();
-        if (freshRes.ok) {
-          aiTagAliasMap = freshJson.data?.tagAliasMap ?? '';
-        }
+      const saveJson = await saveRes.json().catch(() => null);
+      if (saveRes.ok && typeof saveJson?.data?.tagAliasMap === 'string') {
+        aiTagAliasMap = saveJson.data.tagAliasMap;
+        tagAliasValidationError = null;
         isDefaultTagAliasMap = true;
         showRevertResetTagAliases = true;
+      } else {
+        aiSaveStatus = {
+          type: 'error',
+          message: saveJson?.error?.message ?? 'Failed to revert tag alias map',
+        };
       }
     } catch {
       aiSaveStatus = { type: 'error', message: 'Failed to revert tag alias map' };
+    } finally {
+      isRevertingTagAliases = false;
     }
   }
 
@@ -443,7 +660,7 @@
 <div class="space-y-6">
   <header class="space-y-1">
     <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-ink text-xl font-semibold">Settings</h1>
+      <h1 class="text-ink text-2xl font-bold tracking-tight">Settings</h1>
       <span class="text-muted font-mono text-xs">/settings</span>
     </div>
     <p class="text-muted text-sm">
@@ -452,7 +669,11 @@
   </header>
 
   {#if !data.accessProtectionEnabled}
-    <aside role="note" aria-label="Access protection" class="border-border bg-surface border p-4">
+    <aside
+      role="note"
+      aria-label="Access protection"
+      class="border-border bg-surface rounded-lg border p-4"
+    >
       <h2 class="text-ink text-sm font-semibold">Not protected</h2>
       <p class="text-muted mt-1 text-sm">
         Application access protection is off. Anyone who can reach this app can view and change
@@ -481,7 +702,14 @@
   </div>
 
   <!-- Paperless-NGX Connection -->
-  <div class="panel" id="connection" class:hidden={activeSettingsSection !== 'connection'}>
+  <div
+    class="panel"
+    id="connection"
+    role="tabpanel"
+    aria-labelledby="settings-tab-connection"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'connection'}
+  >
     <h2 class="text-ink text-lg font-semibold">Paperless-NGX Connection</h2>
     <p class="text-muted mt-2 text-sm">Connection settings are managed by environment variables.</p>
     <div class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -512,393 +740,454 @@
         role="status"
         aria-live="polite"
         aria-atomic="true"
+        data-testid="paperless-connection-status"
         class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[connectionStatus.type]}"
       >
-        {connectionStatus.message}
+        <p>{connectionStatus.message}</p>
+        {#if connectionStatus.hint}
+          <p class="text-muted mt-1 text-xs">{connectionStatus.hint}</p>
+        {/if}
       </div>
     {/if}
   </div>
 
-  <div id="automation" class:hidden={activeSettingsSection !== 'automation'}>
+  <div
+    id="automation"
+    role="tabpanel"
+    aria-labelledby="settings-tab-automation"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'automation'}
+  >
     <AutomationSettings settings={data.automation} />
     <WebhookSyncSettings settings={data.webhookSync} />
   </div>
 
   <!-- Dedup Parameters -->
-  <div class="panel" id="dedup" class:hidden={activeSettingsSection !== 'dedup'}>
-    <h2 class="text-ink text-lg font-semibold">Deduplication Parameters</h2>
+  <div
+    id="dedup"
+    role="tabpanel"
+    aria-labelledby="settings-tab-dedup"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'dedup'}
+  >
+    <div class="panel">
+      <h2 class="text-ink text-lg font-semibold">Deduplication Parameters</h2>
 
-    <div class="mt-4">
-      <div class="mb-5">
-        <PrimaryStrategySelect bind:value={primaryStrategy} disabled={isSavingDedup} />
-        <p class="text-muted mt-2 text-sm">
-          Applies to newly created groups. Existing keepers change only when you apply a rule in the
-          bulk wizard.
+      <div class="mt-4">
+        <div class="mb-5">
+          <PrimaryStrategySelect bind:value={primaryStrategy} disabled={isSavingDedup} />
+          <p class="text-muted mt-2 text-sm">
+            Applies to newly created groups. Existing keepers change only when you apply a rule in
+            the bulk wizard.
+          </p>
+        </div>
+        <label for="excluded-tag-names" class="text-ink block text-sm font-medium">
+          Exclude documents with tags
+        </label>
+        <!-- Native textarea: no multi-line primitive exists in the component set. -->
+        <textarea
+          id="excluded-tag-names"
+          bind:value={excludedTagNamesInput}
+          rows="3"
+          class="border-border-hover bg-surface-raised text-ink mt-2 w-full rounded-sm border px-3 py-2 text-sm"
+          aria-describedby="excluded-tag-help"></textarea>
+        <p id="excluded-tag-help" class="text-muted mt-1 text-xs">
+          One tag name per line. Matching ignores case. These documents stay in Paperless and are
+          skipped by analysis.
         </p>
       </div>
-      <label for="excluded-tag-names" class="text-ink block text-sm font-medium">
-        Exclude documents with tags
-      </label>
-      <!-- Native textarea: no multi-line primitive exists in the component set. -->
-      <textarea
-        id="excluded-tag-names"
-        bind:value={excludedTagNamesInput}
-        rows="3"
-        class="border-border-hover bg-surface-raised text-ink mt-2 w-full rounded-sm border px-3 py-2 text-sm"
-        aria-describedby="excluded-tag-help"></textarea>
-      <p id="excluded-tag-help" class="text-muted mt-1 text-xs">
-        One tag name per line. Matching ignores case. These documents stay in Paperless and are
-        skipped by analysis.
-      </p>
-    </div>
 
-    <!-- Similarity Threshold -->
-    <div class="mt-4">
-      <label for="threshold" class="text-ink block text-sm font-medium">
-        Similarity Threshold: <span class="font-mono">{threshold}%</span>
-      </label>
-      <!-- Native range slider: no slider primitive exists in the component set. -->
-      <input
-        id="threshold"
-        type="range"
-        min="0"
-        max="100"
-        bind:value={threshold}
-        class="accent-accent mt-2 w-full"
-      />
-      <p class="text-muted mt-1 text-xs">
-        Documents scoring above this threshold are grouped as duplicates.
-      </p>
-    </div>
-
-    <!-- Weight Sliders -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between">
-        <h3 class="text-ink text-sm font-medium">Confidence Weights</h3>
-        <span class="font-mono text-sm {weightsValid ? 'text-success' : 'text-ember'}">
-          Sum: {weightSum}/100
-        </span>
-      </div>
-      <div class="mt-3 grid gap-6 sm:grid-cols-2">
-        <div>
-          <label for="w-jaccard" class="text-muted flex items-center gap-1.5 text-sm">
-            Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
-            <InfoIcon
-              text="Measures structural overlap using MinHash fingerprints of word n-grams. Best for catching near-identical documents, OCR re-scans, or minor edits. A value of 0 disables this factor."
-              position="top"
-            />
-          </label>
-          <!-- Native range slider: no slider primitive exists in the component set. -->
-          <input
-            id="w-jaccard"
-            type="range"
-            min="0"
-            max="100"
-            bind:value={weightJaccard}
-            class="accent-accent mt-1 w-full"
-          />
-        </div>
-        <div>
-          <label for="w-fuzzy" class="text-muted flex items-center gap-1.5 text-sm">
-            Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
-            <InfoIcon
-              text="Compares document text using character-level edit distance after sorting words. Resilient to paragraph reordering. Best for catching reworded sentences, different formatting, or OCR errors."
-              position="top"
-            />
-          </label>
-          <!-- Native range slider: no slider primitive exists in the component set. -->
-          <input
-            id="w-fuzzy"
-            type="range"
-            min="0"
-            max="100"
-            bind:value={weightFuzzy}
-            class="accent-accent mt-1 w-full"
-          />
-        </div>
-      </div>
-
-      <!-- Weight Budget Bar -->
+      <!-- Similarity Threshold -->
       <div class="mt-4">
-        <div class="flex h-1.5 overflow-hidden">
-          <!-- Two data series, so the first two chart tokens rather than the
-               accent - this is a composition readout, not an action. -->
-          <div
-            class="transition-all duration-200"
-            style="width: {weightJaccard}%; background: var(--color-chart-1);"
-            title="Jaccard: {weightJaccard}"
-          ></div>
-          <div
-            class="transition-all duration-200"
-            style="width: {weightFuzzy}%; background: var(--color-chart-2);"
-            title="Fuzzy: {weightFuzzy}"
-          ></div>
-        </div>
-        <div class="text-muted mt-1.5 flex gap-4 text-xs">
-          <span class="flex items-center gap-1">
-            <span class="inline-block h-2 w-2 rounded-full" style="background: var(--color-chart-1)"
-            ></span> Jaccard
-          </span>
-          <span class="flex items-center gap-1">
-            <span class="inline-block h-2 w-2 rounded-full" style="background: var(--color-chart-2)"
-            ></span> Fuzzy
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Discriminative Penalty -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between">
-        <h3 class="text-ink text-sm font-medium">Discriminative Penalty</h3>
-        <span class="text-ink font-mono text-sm font-medium">{penaltyStrength}%</span>
-      </div>
-      <div class="mt-3">
-        <label for="w-penalty" class="text-muted flex items-center gap-1.5 text-sm">
-          Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
-          <InfoIcon
-            text="Controls how strongly the discriminative classifier reduces the confidence score when documents have different dates, amounts, invoice numbers, or routes. Targets false positives from template-based documents like monthly invoices, bank statements, and travel tickets."
-            position="top"
-          />
+        <label for="threshold" class="text-ink block text-sm font-medium">
+          Similarity Threshold: <span class="font-mono">{threshold}%</span>
         </label>
         <!-- Native range slider: no slider primitive exists in the component set. -->
         <input
-          id="w-penalty"
+          id="threshold"
           type="range"
           min="0"
           max="100"
-          bind:value={penaltyStrength}
-          class="accent-accent mt-1 w-full"
+          bind:value={threshold}
+          class="accent-accent mt-2 w-full"
         />
-        <div class="text-muted mt-2 space-y-1 text-xs">
-          <p>
-            <strong class="text-ink">Low (0-30%):</strong> Minimal impact. Template documents (e.g. monthly
-            invoices with different dates) may still appear as duplicates.
-          </p>
-          <p>
-            <strong class="text-ink">Medium (40-70%):</strong> Recommended. Catches most template-based
-            false positives while keeping true duplicates intact.
-          </p>
-          <p>
-            <strong class="text-ink">High (80-100%):</strong> Aggressive. Documents with any differing
-            structured data are heavily penalized. May over-penalize minor OCR differences in dates or
-            amounts.
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Advanced Section -->
-    <div class="border-soft mt-6 border-t pt-4">
-      <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
-      <button
-        onclick={() => (showAdvanced = !showAdvanced)}
-        class="text-accent hover:text-accent-hover text-sm font-medium"
-      >
-        {showAdvanced ? 'Hide' : 'Show'} Advanced Settings
-      </button>
-      {#if showAdvanced}
-        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label for="num-perms" class="text-muted flex items-center gap-1.5 text-sm">
-              Permutations
-              <InfoIcon
-                text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
-                position="top"
-              />
-            </label>
-            <TextField
-              id="num-perms"
-              type="number"
-              min={16}
-              max={1024}
-              class="mt-1"
-              bind:value={numPermutations}
-            />
-          </div>
-          <div>
-            <label for="num-bands" class="text-muted flex items-center gap-1.5 text-sm">
-              LSH Bands
-              <InfoIcon
-                text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
-                position="top"
-              />
-            </label>
-            <TextField
-              id="num-bands"
-              type="number"
-              min={1}
-              max={100}
-              class="mt-1"
-              bind:value={numBands}
-            />
-          </div>
-          <div>
-            <label for="ngram-size" class="text-muted flex items-center gap-1.5 text-sm">
-              N-gram Size
-              <InfoIcon
-                text="Number of consecutive words per shingle. Smaller values (2) catch short overlapping phrases; larger values (4–5) require longer matching sequences. Default: 3."
-                position="top"
-              />
-            </label>
-            <TextField
-              id="ngram-size"
-              type="number"
-              min={1}
-              max={10}
-              class="mt-1"
-              bind:value={ngramSize}
-            />
-          </div>
-          <div>
-            <label for="min-words" class="text-muted flex items-center gap-1.5 text-sm">
-              Min Words
-              <InfoIcon
-                text="Documents with fewer words than this are skipped during fingerprinting. Prevents false matches on very short documents like cover pages. Default: 20."
-                position="top"
-              />
-            </label>
-            <TextField
-              id="min-words"
-              type="number"
-              min={1}
-              max={1000}
-              class="mt-1"
-              bind:value={minWords}
-            />
-          </div>
-          <div>
-            <label for="fuzzy-sample" class="text-muted flex items-center gap-1.5 text-sm">
-              Fuzzy Sample Size
-              <InfoIcon
-                text="Maximum number of characters sampled from each document for fuzzy text comparison. Higher values are more accurate but slower. Default: 10,000."
-                position="top"
-              />
-            </label>
-            <TextField
-              id="fuzzy-sample"
-              type="number"
-              min={100}
-              max={100000}
-              class="mt-1"
-              bind:value={fuzzySampleSize}
-            />
-          </div>
-          <p class="text-muted text-sm">
-            To run analysis after each sync, enable the Analysis schedule under
-            <a
-              href="#automation"
-              class="text-accent hover:text-accent-hover underline"
-              onclick={() => (activeSettingsSection = 'automation')}
-            >
-              Automation
-            </a>.
-          </p>
-        </div>
-      {/if}
-    </div>
-
-    <!-- Save Button -->
-    <div class="mt-6 flex items-center gap-3">
-      <Button
-        onclick={saveDedupConfig}
-        disabled={!weightsValid || isSavingDedup}
-        describedBy={!weightsValid ? 'dedup-weights-error' : undefined}
-      >
-        {isSavingDedup ? 'Saving...' : 'Save Configuration'}
-      </Button>
-      {#if !weightsValid}
-        <span id="dedup-weights-error" class="text-ember text-sm">Weights must sum to 100</span>
-      {/if}
-    </div>
-    {#if dedupSaveStatus}
-      <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
-        {dedupSaveStatus.message}
-      </div>
-    {/if}
-    {#if analysisStale}
-      <div class="mt-4">
-        <StaleAnalysisBanner compact showRunButton={false} />
-        <p class="text-muted mt-2 text-xs">
-          Go to the <a href="/" class="text-accent hover:text-accent-hover underline">Dashboard</a>
-          to re-run analysis with a full rebuild.
+        <p class="text-muted mt-1 text-xs">
+          Documents scoring above this threshold are grouped as duplicates.
         </p>
       </div>
+
+      <!-- Weight Sliders -->
+      <div class="mt-6">
+        <div class="flex items-center justify-between">
+          <h3 class="text-ink text-sm font-medium">Confidence Weights</h3>
+          <span class="font-mono text-sm {weightsValid ? 'text-success' : 'text-ember'}">
+            Sum: {weightSum}/100
+          </span>
+        </div>
+        <div class="mt-3 grid gap-6 sm:grid-cols-2">
+          <div>
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="w-jaccard">
+                Jaccard: <span class="text-ink font-mono font-medium">{weightJaccard}</span>
+              </label>
+              <InfoIcon
+                text="Measures structural overlap using MinHash fingerprints of word n-grams. Best for catching near-identical documents, OCR re-scans, or minor edits. A value of 0 disables this factor."
+                position="top"
+                label="More information about Jaccard weight"
+              />
+            </div>
+            <!-- Native range slider: no slider primitive exists in the component set. -->
+            <input
+              id="w-jaccard"
+              type="range"
+              min="0"
+              max="100"
+              bind:value={weightJaccard}
+              class="accent-accent mt-1 w-full"
+            />
+          </div>
+          <div>
+            <div class="text-muted flex items-center gap-1.5 text-sm">
+              <label for="w-fuzzy">
+                Fuzzy: <span class="text-ink font-mono font-medium">{weightFuzzy}</span>
+              </label>
+              <InfoIcon
+                text="Compares document text using character-level edit distance after sorting words. Resilient to paragraph reordering. Best for catching reworded sentences, different formatting, or OCR errors."
+                position="top"
+                label="More information about Fuzzy weight"
+              />
+            </div>
+            <!-- Native range slider: no slider primitive exists in the component set. -->
+            <input
+              id="w-fuzzy"
+              type="range"
+              min="0"
+              max="100"
+              bind:value={weightFuzzy}
+              class="accent-accent mt-1 w-full"
+            />
+          </div>
+        </div>
+
+        <!-- Weight Budget Bar -->
+        <div class="mt-4">
+          <div class="flex h-1.5 overflow-hidden">
+            <!-- Two data series, so the first two chart tokens rather than the
+               accent - this is a composition readout, not an action. -->
+            <div
+              class="transition-all duration-200"
+              style="width: {weightJaccard}%; background: var(--color-chart-1);"
+              title="Jaccard: {weightJaccard}"
+            ></div>
+            <div
+              class="transition-all duration-200"
+              style="width: {weightFuzzy}%; background: var(--color-chart-2);"
+              title="Fuzzy: {weightFuzzy}"
+            ></div>
+          </div>
+          <div class="text-muted mt-1.5 flex gap-4 text-xs">
+            <span class="flex items-center gap-1">
+              <span
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: var(--color-chart-1)"
+              ></span> Jaccard
+            </span>
+            <span class="flex items-center gap-1">
+              <span
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: var(--color-chart-2)"
+              ></span> Fuzzy
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Discriminative Penalty -->
+      <div class="mt-6">
+        <div class="flex items-center justify-between">
+          <h3 class="text-ink text-sm font-medium">Discriminative Penalty</h3>
+          <span class="text-ink font-mono text-sm font-medium">{penaltyStrength}%</span>
+        </div>
+        <div class="mt-3">
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="w-penalty">
+              Strength: <span class="text-ink font-mono font-medium">{penaltyStrength}</span>
+            </label>
+            <InfoIcon
+              text="Controls how strongly the discriminative classifier reduces the confidence score when documents have different dates, amounts, invoice numbers, or routes. Targets false positives from template-based documents like monthly invoices, bank statements, and travel tickets."
+              position="top"
+              label="More information about Discriminative Penalty strength"
+            />
+          </div>
+          <!-- Native range slider: no slider primitive exists in the component set. -->
+          <input
+            id="w-penalty"
+            type="range"
+            min="0"
+            max="100"
+            bind:value={penaltyStrength}
+            class="accent-accent mt-1 w-full"
+          />
+          <div class="text-muted mt-2 space-y-1 text-xs">
+            <p>
+              <strong class="text-ink">Low (0-30%):</strong> Minimal impact. Template documents (e.g.
+              monthly invoices with different dates) may still appear as duplicates.
+            </p>
+            <p>
+              <strong class="text-ink">Medium (40-70%):</strong> Recommended. Catches most template-based
+              false positives while keeping true duplicates intact.
+            </p>
+            <p>
+              <strong class="text-ink">High (80-100%):</strong> Aggressive. Documents with any differing
+              structured data are heavily penalized. May over-penalize minor OCR differences in dates
+              or amounts.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Advanced Section -->
+      <div class="border-soft mt-6 border-t pt-4">
+        <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
+        <button
+          onclick={() => (showAdvanced = !showAdvanced)}
+          class="text-accent hover:text-accent-hover text-sm font-medium"
+        >
+          {showAdvanced ? 'Hide' : 'Show'} Advanced Settings
+        </button>
+        {#if showAdvanced}
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="num-perms">Permutations</label>
+                <InfoIcon
+                  text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
+                  position="top"
+                  label="More information about Permutations"
+                />
+              </div>
+              <TextField
+                id="num-perms"
+                type="number"
+                min={16}
+                max={1024}
+                class="mt-1"
+                bind:value={numPermutations}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="num-bands">LSH Bands</label>
+                <InfoIcon
+                  text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
+                  position="top"
+                  label="More information about LSH Bands"
+                />
+              </div>
+              <TextField
+                id="num-bands"
+                type="number"
+                min={1}
+                max={100}
+                class="mt-1"
+                bind:value={numBands}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ngram-size">N-gram Size</label>
+                <InfoIcon
+                  text="Number of consecutive words per shingle. Smaller values (2) catch short overlapping phrases; larger values (4–5) require longer matching sequences. Default: 3."
+                  position="top"
+                  label="More information about N-gram Size"
+                />
+              </div>
+              <TextField
+                id="ngram-size"
+                type="number"
+                min={1}
+                max={10}
+                class="mt-1"
+                bind:value={ngramSize}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="min-words">Min Words</label>
+                <InfoIcon
+                  text="Documents with fewer words than this are skipped during fingerprinting. Prevents false matches on very short documents like cover pages. Default: 20."
+                  position="top"
+                  label="More information about Min Words"
+                />
+              </div>
+              <TextField
+                id="min-words"
+                type="number"
+                min={1}
+                max={1000}
+                class="mt-1"
+                bind:value={minWords}
+              />
+            </div>
+            <div>
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="fuzzy-sample">Fuzzy Sample Size</label>
+                <InfoIcon
+                  text="Maximum number of characters sampled from each document for fuzzy text comparison. Higher values are more accurate but slower. Default: 10,000."
+                  position="top"
+                  label="More information about Fuzzy Sample Size"
+                />
+              </div>
+              <TextField
+                id="fuzzy-sample"
+                type="number"
+                min={100}
+                max={100000}
+                class="mt-1"
+                bind:value={fuzzySampleSize}
+              />
+            </div>
+            <p class="text-muted text-sm">
+              To run analysis after each sync, enable the Analysis schedule under
+              <a
+                href="#automation"
+                class="text-accent hover:text-accent-hover underline"
+                onclick={() => (activeSettingsSection = 'automation')}
+              >
+                Automation
+              </a>.
+            </p>
+          </div>
+        {/if}
+      </div>
+
+      <!-- Save Button -->
+      <div class="mt-6 flex items-center gap-3">
+        <Button
+          onclick={saveDedupConfig}
+          disabled={!weightsValid || isSavingDedup}
+          describedBy={!weightsValid ? 'dedup-weights-error' : undefined}
+        >
+          {isSavingDedup ? 'Saving...' : 'Save Configuration'}
+        </Button>
+        {#if !weightsValid}
+          <span id="dedup-weights-error" class="text-ember text-sm">Weights must sum to 100</span>
+        {/if}
+      </div>
+      {#if dedupSaveStatus}
+        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
+          {dedupSaveStatus.message}
+        </div>
+      {/if}
+      {#if analysisStale}
+        <div class="mt-4">
+          <StaleAnalysisBanner compact showRunButton={false} />
+          <p class="text-muted mt-2 text-xs">
+            Go to the <a href="/" class="text-accent hover:text-accent-hover underline">
+              Dashboard
+            </a>
+            to re-run analysis with a full rebuild.
+          </p>
+        </div>
+      {/if}
+    </div>
+
+    {#if activeSettingsSection === 'dedup'}
+      <RememberedDecisions />
     {/if}
   </div>
 
-  {#if activeSettingsSection === 'dedup'}
-    <RememberedDecisions />
-  {/if}
-
   <!-- AI Processing Settings -->
   {#if data.aiEnabled}
-    <div class="panel" id="ai-processing" class:hidden={activeSettingsSection !== 'ai'}>
+    <div
+      class="panel"
+      id="ai-processing"
+      role="tabpanel"
+      aria-labelledby="settings-tab-ai"
+      tabindex="0"
+      class:hidden={activeSettingsSection !== 'ai'}
+    >
       <h2 class="text-ink text-lg font-semibold">AI Processing</h2>
 
-      <!-- Model Selection -->
-      <div class="mt-4">
-        <Select
-          id="ai-model"
-          label="Model"
-          options={aiModels.map((model) => ({ value: model.id, label: model.name }))}
-          bind:value={aiModel}
-          class="w-full sm:w-64"
-        />
+      <!-- Model Selection & Connection Test -->
+      <div class="mt-4 space-y-3">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Select
+            id="ai-model-preset"
+            label="Preset model"
+            value={aiPresetSelection}
+            options={aiPresetOptions}
+            onchange={(selected) => {
+              if (selected !== CUSTOM_MODEL_OPTION) {
+                aiModel = selected;
+                aiModelError = null;
+              }
+            }}
+          />
+          <TextField
+            id="ai-model"
+            label="Model ID"
+            mono
+            required
+            maxlength={200}
+            bind:value={aiModel}
+            error={aiModelError ?? undefined}
+            hint="Choose a preset or enter any model ID supported by your endpoint."
+            oninput={() => {
+              if (aiModelError && aiModel.trim()) aiModelError = null;
+            }}
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            onclick={testAiProviderConnection}
+            loading={isTestingAi}
+            disabled={isSavingAi}
+          >
+            {isTestingAi ? 'Testing AI...' : 'Test AI Connection'}
+          </Button>
+          <span class="text-muted text-xs">
+            API style: <span class="text-ink font-mono">{data.aiApiStyle}</span>
+            {#if data.hasCustomAiBaseUrl}
+              (custom endpoint configured; set <span class="font-mono">
+                AI_OPENAI_API_STYLE=chat
+              </span> if the server does not implement Responses)
+            {/if}
+          </span>
+        </div>
+        {#if aiTestStatus}
+          <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-testid="ai-connection-status"
+            class="border-l-2 py-1 pl-3 text-sm {statusClasses[aiTestStatus.type]}"
+          >
+            <p>{aiTestStatus.message}</p>
+            {#if aiTestStatus.hint}
+              <p class="text-muted mt-1 text-xs">{aiTestStatus.hint}</p>
+            {/if}
+          </div>
+        {/if}
       </div>
 
       <!-- Reasoning Effort -->
       <div class="mt-4">
-        <label
-          for="ai-reasoning-effort"
-          class="text-ink flex items-center gap-1.5 text-sm font-medium"
-        >
-          Reasoning Effort
+        <div class="text-ink flex items-center gap-1.5 text-sm font-medium">
+          <label for="ai-reasoning-effort">Reasoning Effort</label>
           <InfoIcon
             text="Controls how much the model reasons before answering. 'Low' (default) is recommended - fast and cost-effective for classification. Higher levels increase thinking tokens which are billed as output tokens, potentially doubling costs at 'High'. 'None' disables reasoning entirely."
             position="bottom"
+            label="More information about Reasoning Effort"
           />
-        </label>
+        </div>
         <Select
           id="ai-reasoning-effort"
           options={reasoningEffortOptions}
           bind:value={aiReasoningEffort}
           class="mt-1 w-full sm:w-64"
         />
-      </div>
-
-      <!-- Flex Processing -->
-      <div class="mt-4 flex items-center gap-2">
-        <label class="text-muted flex items-center gap-2 text-sm">
-          <Checkbox bind:checked={aiFlexProcessing} />
-          Flex Processing
-        </label>
-        <RichTooltip position="bottom">
-          <svg
-            class="text-muted hover:text-accent inline-block h-4 w-4 shrink-0 cursor-help transition-colors"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              fill-rule="evenodd"
-              d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z"
-              clip-rule="evenodd"
-            />
-          </svg>
-          {#snippet content()}
-            Uses OpenAI's Flex Processing for ~50% lower costs. Requests may take longer or be
-            temporarily unavailable during high demand. Recommended for background processing.
-            <a
-              href="https://developers.openai.com/api/docs/guides/flex-processing"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-on-inverse hover:text-on-inverse/80 underline"
-            >
-              Learn more
-            </a>
-          {/snippet}
-        </RichTooltip>
       </div>
 
       <!-- Processed tag -->
@@ -929,6 +1218,7 @@
           <InfoIcon
             text="Tags listed here will never be added or removed by AI. If a document already has one of these tags (e.g. 'email' added by Paperless-NGX mail rules), it will be preserved. Comma-separated, case-insensitive."
             position="top"
+            label="More information about Protected tags"
           />
         </div>
       </div>
@@ -956,6 +1246,10 @@
           <label class="text-muted flex items-center gap-2 text-sm">
             <Checkbox bind:checked={aiExtractTags} />
             Tags
+          </label>
+          <label class="text-muted flex items-center gap-2 text-sm">
+            <Checkbox bind:checked={aiExtractCreated} />
+            Document Date
           </label>
           <CustomFieldPolicySettings bind:enabled={aiExtractCustomFields} />
         </div>
@@ -1012,9 +1306,10 @@
                   <!-- Native button: text-link action; Button has no link variant. -->
                   <button
                     onclick={revertPrompt}
-                    class="text-accent hover:text-accent-hover mt-2 text-xs font-medium"
+                    disabled={isRevertingPrompt}
+                    class="text-accent hover:text-accent-hover mt-2 text-xs font-medium disabled:opacity-50"
                   >
-                    Revert to Default
+                    {isRevertingPrompt ? 'Reverting...' : 'Revert to Default'}
                   </button>
                 </div>
               </div>
@@ -1060,6 +1355,27 @@
               rows="12"
               class="border-border-hover bg-surface-raised text-ink w-full rounded-sm border px-3 py-2 font-mono text-xs leading-relaxed"
             ></textarea>
+            <PromptPreviewPanel
+              draft={{
+                promptTemplate: aiPromptTemplate,
+                model: aiModel,
+                reasoningEffort: aiReasoningEffort,
+                maxContentLength: aiMaxContentLength,
+                includeCorrespondents: aiIncludeCorrespondents,
+                includeDocumentTypes: aiIncludeDocumentTypes,
+                includeTags: aiIncludeTags,
+                tagAliasesEnabled: aiTagAliasesEnabled,
+                tagAliasMap: aiTagAliasMap,
+                extractCreated: aiExtractCreated,
+                extractCustomFields: aiExtractCustomFields,
+                confidenceThresholdGlobal: aiConfidenceGlobal / 100,
+                confidenceThresholdTitle: aiConfidenceTitle / 100,
+                confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
+                confidenceThresholdDocumentType: aiConfidenceDocType / 100,
+                confidenceThresholdTags: aiConfidenceTags / 100,
+                confidenceThresholdCreated: aiConfidenceCreated / 100,
+              }}
+            />
           </div>
         {/if}
       </div>
@@ -1105,9 +1421,10 @@
                       <!-- Native button: text-link action; Button has no link variant. -->
                       <button
                         onclick={revertTagAliases}
-                        class="text-accent hover:text-accent-hover mt-2 text-xs font-medium"
+                        disabled={isRevertingTagAliases}
+                        class="text-accent hover:text-accent-hover mt-2 text-xs font-medium disabled:opacity-50"
                       >
-                        Revert to Default
+                        {isRevertingTagAliases ? 'Reverting...' : 'Revert to Default'}
                       </button>
                     </div>
                   </div>
@@ -1224,13 +1541,14 @@
         {#if showAiAdvanced}
           <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label for="ai-max-content" class="text-muted flex items-center gap-1.5 text-sm">
-                Max Content Length
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-max-content">Max Content Length</label>
                 <InfoIcon
                   text="Maximum number of characters (not tokens) sent to the AI per document. Documents longer than this are truncated, keeping the first 60% and last 40%. Default 8,000 chars (~2,000 tokens) balances accuracy with cost. Increase for long documents but be aware this directly increases token usage and cost."
                   position="top"
+                  label="More information about Max Content Length"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-max-content"
                 type="number"
@@ -1241,13 +1559,14 @@
               />
             </div>
             <div>
-              <label for="ai-batch" class="text-muted flex items-center gap-1.5 text-sm">
-                Concurrency
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-batch">Concurrency</label>
                 <InfoIcon
                   text="Number of documents processed in parallel. Documents are sent to the AI provider concurrently up to this limit. Default: 10."
                   position="top"
+                  label="More information about Concurrency"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-batch"
                 type="number"
@@ -1258,13 +1577,14 @@
               />
             </div>
             <div>
-              <label for="ai-delay" class="text-muted flex items-center gap-1.5 text-sm">
-                Rate Delay (ms)
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-delay">Rate Delay (ms)</label>
                 <InfoIcon
                   text="Milliseconds between launching each AI request. Set to 0 for auto-pacing based on your provider's rate limits at 85% utilization. Default: 0 (auto)."
                   position="top"
+                  label="More information about Rate Delay"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-delay"
                 type="number"
@@ -1275,13 +1595,14 @@
               />
             </div>
             <div>
-              <label for="ai-retries" class="text-muted flex items-center gap-1.5 text-sm">
-                Max Retries
+              <div class="text-muted flex items-center gap-1.5 text-sm">
+                <label for="ai-retries">Max Retries</label>
                 <InfoIcon
                   text="Number of automatic retries when an AI request fails (e.g., network error or rate limit). The SDK handles exponential backoff between retries. Default: 3. Set to 0 to disable retries."
                   position="top"
+                  label="More information about Max Retries"
                 />
-              </label>
+              </div>
               <TextField
                 id="ai-retries"
                 type="number"
@@ -1303,13 +1624,14 @@
         </p>
 
         <div class="mt-3">
-          <label for="ai-conf-global" class="text-muted flex items-center gap-1.5 text-sm">
-            Global Minimum
+          <div class="text-muted flex items-center gap-1.5 text-sm">
+            <label for="ai-conf-global">Global Minimum</label>
             <InfoIcon
               text="Use confidence to prioritize review. Set to 0 to disable the global threshold."
               position="top"
+              label="More information about Global Minimum confidence"
             />
-          </label>
+          </div>
           <div class="mt-1 flex items-center gap-3">
             <!-- Native range slider: no slider primitive exists in the component set. -->
             <input
@@ -1403,6 +1725,23 @@
                 </span>
               </div>
             </div>
+            <div>
+              <label for="ai-conf-created" class="text-muted text-sm">Document Date</label>
+              <div class="mt-1 flex items-center gap-2">
+                <!-- Native range slider: no slider primitive exists in the component set. -->
+                <input
+                  id="ai-conf-created"
+                  type="range"
+                  min="0"
+                  max="100"
+                  bind:value={aiConfidenceCreated}
+                  class="bg-soft accent-accent h-2 flex-1 cursor-pointer appearance-none"
+                />
+                <span class="text-ink w-12 text-right font-mono text-sm tabular-nums">
+                  {aiConfidenceCreated}%
+                </span>
+              </div>
+            </div>
           </div>
           <p class="text-muted mt-2 text-xs">
             Per-field thresholds override the global minimum upward. The effective threshold for
@@ -1418,14 +1757,57 @@
         </Button>
       </div>
       {#if aiSaveStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[aiSaveStatus.type]}">
+        <div
+          role={aiSaveStatus.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[aiSaveStatus.type]}"
+        >
           {aiSaveStatus.message}
         </div>
       {/if}
     </div>
   {/if}
 
-  <div class:hidden={activeSettingsSection !== 'system'}>
+  <div
+    class="panel {activeSettingsSection !== 'accessibility' ? 'hidden' : ''}"
+    id="accessibility"
+    role="tabpanel"
+    aria-labelledby="settings-tab-accessibility"
+    tabindex="0"
+  >
+    <h2 class="text-ink text-lg font-semibold">Keyboard shortcuts</h2>
+    <p class="text-muted mt-1 text-sm">
+      Single-key shortcuts speed up AI and duplicate review, but can collide with speech input or
+      stray keystrokes. Saved per browser.
+    </p>
+    <div class="mt-4 flex items-center justify-between gap-4">
+      <div>
+        <p class="text-ink text-sm font-medium">Single-key shortcuts</p>
+        <p id="settings-shortcuts-help" class="text-muted mt-0.5 text-xs">
+          Turns all single-character shortcuts on or off across AI review and duplicate review,
+          including
+          <kbd class="border-border bg-canvas text-ink rounded-sm border px-1 py-0.5 text-xs">
+            ?
+          </kbd>. Modified browser shortcuts and typing in text fields are always ignored.
+        </p>
+      </div>
+      <Toggle
+        id="settings-single-key-shortcuts"
+        checked={shortcutsPreference.enabled}
+        ariaLabel="Single-key shortcuts"
+        describedBy="settings-shortcuts-help"
+        onchange={(checked) => shortcutsPreference.set(checked)}
+      />
+    </div>
+  </div>
+
+  <div
+    id="system-panel"
+    role="tabpanel"
+    aria-labelledby="settings-tab-system"
+    tabindex="0"
+    class:hidden={activeSettingsSection !== 'system'}
+  >
     <!-- System Information -->
     <div class="panel" id="system">
       <h2 class="text-ink text-lg font-semibold">System Information</h2>
@@ -1502,7 +1884,7 @@
           <p class="text-muted mt-1 text-xs">
             Restore settings from a previously exported backup file.
           </p>
-          <div class="mt-2 flex items-center gap-3">
+          <div class="mt-2 flex flex-wrap items-center gap-3">
             <!-- Native file input: no file-upload primitive exists in the component set. -->
             <input
               aria-label="Configuration backup file"
@@ -1513,7 +1895,7 @@
                 importFile = target.files?.[0] ?? null;
                 importStatus = null;
               }}
-              class="text-ink file:border-border-hover file:text-ink file:hover:bg-canvas-deep text-sm file:mr-3 file:rounded-sm file:border file:bg-transparent file:px-3 file:py-1 file:text-sm file:font-medium"
+              class="text-ink file:border-border-hover file:text-ink file:hover:bg-canvas-deep max-w-full min-w-0 text-sm file:mr-3 file:rounded-sm file:border file:bg-transparent file:px-3 file:py-1 file:text-sm file:font-medium"
             />
             <Button onclick={handleImport} disabled={!importFile || isImporting}>
               {isImporting ? 'Importing...' : 'Import'}

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@paperless-dedupe/core', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...mocks,
-  getAiConfig: vi.fn(() => ({ model: 'test-model', maxRetries: 10, flexProcessing: true })),
+  getAiConfig: vi.fn(() => ({ model: 'test-model', maxRetries: 10 })),
   refreshPricingIfStale: vi.fn(),
   PaperlessClient: class {},
   toPaperlessConfig: vi.fn(() => ({})),
@@ -56,7 +56,7 @@ describe('interactive reprocess HTTP contract', () => {
       'result-test',
       expect.objectContaining({
         provider,
-        config: { model: 'test-model', maxRetries: 10, flexProcessing: true },
+        config: { model: 'test-model', maxRetries: 10 },
       }),
     );
   });
@@ -71,7 +71,7 @@ describe('interactive reprocess HTTP contract', () => {
         error: {
           code: 'NOT_FOUND',
           message: 'The requested resource was not found',
-          operation: query ? 'ai_reprocess' : 'api_request',
+          operation: 'ai_reprocess',
           retryable: false,
           occurredAt: expect.any(String),
         },

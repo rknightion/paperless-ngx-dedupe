@@ -36,6 +36,11 @@ import {
   PaperlessConnectionError,
   PaperlessReadOnlyError,
 } from './errors.js';
+import {
+  classifyPaperlessConnectionError,
+  describePaperlessConnectionFailure,
+  type PaperlessConnectionDiagnostic,
+} from './diagnostics.js';
 
 /** Paperless-NGX matching_algorithm=0 disables automatic assignment matching. */
 const MATCHING_NONE = 0;
@@ -251,6 +256,26 @@ export class PaperlessClient {
     }
   }
 
+  async diagnoseConnection(): Promise<PaperlessConnectionDiagnostic> {
+    try {
+      const statsResponse = await this.fetchWithRetry(this.buildUrl('/api/statistics/'));
+      const statsJson = await statsResponse.json();
+      paperlessStatisticsSchema.parse(statsJson);
+
+      const docsResponse = await this.fetchWithRetry(this.buildUrl('/api/documents/?page_size=1'));
+      const docsJson = await docsResponse.json();
+      const paginated = paginatedResponseSchema(paperlessDocumentSchema).parse(docsJson);
+
+      return {
+        connected: true,
+        version: this.detectedPngxVersion ?? this.detectedApiVersion ?? 'unknown',
+        documentCount: paginated.count,
+      };
+    } catch (error) {
+      return describePaperlessConnectionFailure(classifyPaperlessConnectionError(error));
+    }
+  }
+
   /** List document IDs without transferring OCR text. */
   async *getDocumentIds(options?: {
     pageSize?: number;
@@ -403,6 +428,19 @@ export class PaperlessClient {
     if (update.correspondent !== undefined) body.correspondent = update.correspondent;
     if (update.documentType !== undefined) body.document_type = update.documentType;
     if (update.tags !== undefined) body.tags = update.tags;
+    if (update.created !== undefined) {
+      const apiVer = this.detectedApiVersion ? Number.parseInt(this.detectedApiVersion, 10) : NaN;
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(update.created);
+      if (!Number.isNaN(apiVer) && apiVer < 9 && isDateOnly) {
+        // Paperless-NGX < 2.16 (API v1-v8) models Document.created as a DateTimeField
+        // and accepts YYYY-MM-DD through created_date (midnight in the server timezone).
+        body.created_date = update.created;
+      } else {
+        // Paperless-NGX 2.16+ and 3.x (API v9-v10) model Document.created as a DateField
+        // accepting YYYY-MM-DD directly and deprecate created_date.
+        body.created = update.created;
+      }
+    }
     if (update.customFields !== undefined) body.custom_fields = update.customFields;
 
     await this.fetchWithRetry(this.buildUrl(`/api/documents/${id}/`), {

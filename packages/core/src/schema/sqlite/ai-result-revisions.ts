@@ -23,6 +23,7 @@ export const aiResultRevision = sqliteTable(
     suggestedCorrespondent: text('suggested_correspondent'),
     suggestedDocumentType: text('suggested_document_type'),
     suggestedTagsJson: text('suggested_tags_json'),
+    suggestedCreated: text('suggested_created'),
     suggestedCustomFieldsJson: text('suggested_custom_fields_json'),
     confidenceJson: text('confidence_json'),
     evidence: text('evidence'),

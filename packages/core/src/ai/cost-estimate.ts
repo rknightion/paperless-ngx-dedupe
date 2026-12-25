@@ -4,8 +4,7 @@ import { document, documentContent } from '../schema/sqlite/documents.js';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { buildPromptParts } from './prompt.js';
 import { OPENAI_MODELS } from './types.js';
-import { getAllModelPricing, FLEX_COST_FACTOR } from './costs.js';
-import { supportsFlexProcessing } from './providers/openai-capabilities.js';
+import { getAllModelPricing } from './costs.js';
 import type { ModelPricing } from './costs.js';
 import type { AiConfig } from './types.js';
 
@@ -61,7 +60,6 @@ function computeModelEstimate(
   totalUserPromptTokens: number,
   avgCompletionTokens: number,
   documentCount: number,
-  flexProcessing: boolean,
 ): ModelCostEstimate {
   const totalInputTokens = systemPromptTokens * documentCount + totalUserPromptTokens;
   const totalOutputTokens = avgCompletionTokens * documentCount;
@@ -94,11 +92,6 @@ function computeModelEstimate(
     bestCost = worstCost;
   }
 
-  // Flex processing uses Batch API rates (~50% of standard pricing)
-  const flexDiscount = flexProcessing && supportsFlexProcessing(modelId) ? FLEX_COST_FACTOR : 1;
-  bestCost *= flexDiscount;
-  const adjustedWorstCost = worstCost * flexDiscount;
-
   return {
     modelId,
     modelName,
@@ -108,8 +101,8 @@ function computeModelEstimate(
       perDocumentCostUsd: documentCount > 0 ? bestCost / documentCount : 0,
     },
     worstCase: {
-      totalCostUsd: adjustedWorstCost,
-      perDocumentCostUsd: documentCount > 0 ? adjustedWorstCost / documentCount : 0,
+      totalCostUsd: worstCost,
+      perDocumentCostUsd: documentCount > 0 ? worstCost / documentCount : 0,
     },
     hasCachePricing,
   };
@@ -200,7 +193,6 @@ export async function estimateProcessingCost(
         totalUserPromptTokens,
         avgCompletionTokens,
         documentCount,
-        config.flexProcessing,
       ),
     );
   }

@@ -5,9 +5,12 @@ on:
     inputs:
       release_tag: { required: false, type: string, default: "" }
     secrets:
-      OTEL_EXPORTER_OTLP_ENDPOINT:
+      # For the lease of the build tracing token. A build without them has no tracing.
+      BAO_ADDR:
         required: false
-      OTEL_EXPORTER_OTLP_HEADERS:
+      TS_WIF_CLIENT_ID:
+        required: false
+      TS_WIF_AUDIENCE:
         required: false
   workflow_dispatch:
     inputs:
@@ -24,12 +27,15 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+    uses: rknightion/.github/.github/workflows/container-publish.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     with:
       release-tag: ${{ inputs.release_tag }}
       otel-tracing: true
+      otel-bao-role: grafana-paperless-ngx-dedupe
+      otel-grafana-role: ci-traces-write
       trivy-ignore-file: .trivyignore.yaml
       trivy-ignore-unfixed: true
     secrets:
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
-      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+      BAO_ADDR: ${{ secrets.BAO_ADDR }}
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}

@@ -3,6 +3,9 @@
     progress: number;
     phaseProgress?: number;
     message?: string;
+    label?: string;
+    ariaLabel?: string;
+    ariaLabelledby?: string;
     animated?: boolean;
     paused?: boolean;
     /** Track height: cell is 4px (inside a table row), panel is 6px. */
@@ -13,6 +16,9 @@
     progress,
     phaseProgress,
     message = '',
+    label,
+    ariaLabel,
+    ariaLabelledby,
     animated = true,
     paused = false,
     size = 'panel',
@@ -31,6 +37,7 @@
   // A meter at zero is a dim 0 and no track at all, unless there is genuinely
   // no fraction to show, which is the shimmer below.
   let isZero = $derived(barPct === 0 && !isIndeterminate && displayPct === 0);
+  let accessibleName = $derived(ariaLabel?.trim() || label?.trim() || message.trim() || 'Progress');
 
   // ETA calculation from phaseProgress rate
   let etaStartTime = $state<number | null>(null);
@@ -107,8 +114,18 @@
       {isZero ? '0' : `${displayPct}%`}
     </span>
   </div>
-  {#if !isZero}
-    <div class="{size === 'cell' ? 'h-1' : 'h-1.5'} w-full overflow-hidden bg-(--furniture)">
+  <div
+    role="progressbar"
+    aria-label={ariaLabelledby ? undefined : accessibleName}
+    aria-labelledby={ariaLabelledby || undefined}
+    aria-valuemin={isIndeterminate ? undefined : 0}
+    aria-valuemax={isIndeterminate ? undefined : 100}
+    aria-valuenow={isIndeterminate ? undefined : barPct}
+    class={isZero
+      ? 'sr-only'
+      : `${size === 'cell' ? 'h-1' : 'h-1.5'} w-full overflow-hidden bg-(--furniture)`}
+  >
+    {#if !isZero}
       {#if isIndeterminate}
         <div
           class="h-full w-full"
@@ -120,8 +137,8 @@
           style="width: {barPct}%"
         ></div>
       {/if}
-    </div>
-  {/if}
+    {/if}
+  </div>
   {#if etaText}
     <div class="text-muted mt-1 text-right text-xs">{etaText}</div>
   {/if}

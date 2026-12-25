@@ -1,6 +1,8 @@
 ---
 title: AI Processing
 description: Configure AI-assisted document classification and metadata suggestions with reviewable results and per-field confidence scores.
+kind: guide
+reader: operator
 ---
 
 # AI Processing
@@ -18,7 +20,7 @@ AI processing is disabled by default. Configure its environment before starting 
 | `AI_OPENAI_BASE_URL` | No | - | Absolute http or https base URL for an OpenAI-compatible server or Cloudflare AI Gateway |
 | `AI_OPENAI_GATEWAY_TOKEN` | No | - | Cloudflare AI Gateway token; requires an https gateway base URL |
 | `AI_OPENAI_API_STYLE` | No | `responses` | Request API: `responses` or `chat` |
-| `AI_OPENAI_TIMEOUT_MS` | No | `900000` with Flex, otherwise `60000` | Per-attempt request timeout in milliseconds; raise it for a slow or cold local model |
+| `AI_OPENAI_TIMEOUT_MS` | No | `900000` for batch; `60000` for single-result reprocess | Per-attempt request timeout in milliseconds; overrides both defaults |
 
 The API key is required when `AI_ENABLED=true` unless `AI_OPENAI_BASE_URL` is set.
 
@@ -29,7 +31,7 @@ Set `AI_OPENAI_BASE_URL` to the gateway's OpenAI route and `AI_OPENAI_GATEWAY_TO
 for a gateway on a custom domain. Leave `AI_OPENAI_API_KEY` unset to use the provider key stored in
 the gateway, or set it to forward your own.
 
-A gateway route behaves like OpenAI's API, including Flex and model pricing. Requests ask the gateway
+A gateway route behaves like OpenAI's API, including model pricing. Requests ask the gateway
 not to log or cache their payloads, because they contain document text, and redirects are refused so
 the token cannot reach another host.
 
@@ -47,12 +49,10 @@ server that implements Chat Completions instead; restart after changing either e
 Chat requests use `response_format` with the same classification schema and `max_completion_tokens`
 for the output limit; with a base URL it also sends the legacy `max_tokens`, and an effort of `none`
 is sent explicitly instead of omitted, so servers such as Ollama turn thinking off. Refusals, truncated output and invalid JSON remain per-document failures;
-reported prompt, completion and cached token usage is retained even for rejected output. Model names are entered manually, and extraction quality depends on the model.
+reported prompt, completion and cached token usage is retained even for rejected output. Extraction quality depends on the model.
 Failures remain isolated to each document. Scheduled processing uses cached prices or the custom prices described below.
 
-A custom base URL other than a Cloudflare AI Gateway route disables Flex Processing and uses the
-standard 60-second per-attempt timeout. Interactive requests keep their existing retry cap. Leaving both variables unset keeps
-the default OpenAI endpoint, authentication requirement and request behavior.
+Leaving both variables unset keeps the default OpenAI endpoint, authentication requirement and request behaviour.
 
 ## Configuration
 
@@ -61,7 +61,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | Setting | Default | Range | Description |
 | --- | --- | --- | --- |
 | `provider` | `openai` | `openai` | LLM provider to use |
-| `model` | `gpt-6-luna` | see below | Model identifier |
+| `model` | `gpt-6-luna` | 1 to 200 characters after trimming | Model identifier |
 | `customInputPricePerMTok` | `0` | finite number, 0 or greater | USD per million input tokens when no cached model price exists |
 | `customOutputPricePerMTok` | `0` | finite number, 0 or greater | USD per million output tokens when no cached model price exists |
 | `promptTemplate` | built-in | string | Prompt template with placeholders |
@@ -78,8 +78,8 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `extractCorrespondent` | `true` | boolean | Include correspondent recommendations in results |
 | `extractDocumentType` | `true` | boolean | Include document-type recommendations in results |
 | `extractTags` | `true` | boolean | Include tag recommendations in results |
+| `extractCreated` | `true` | boolean | Include document creation date (`YYYY-MM-DD`) recommendations in results |
 | `extractCustomFields` | `false` | boolean | Recommend values for existing Paperless custom fields |
-| `flexProcessing` | `true` | boolean | Use OpenAI Flex Processing for ~50% lower costs on models that offer it |
 | `reasoningEffort` | `low` | `none`, `low`, `medium`, `high` | Reasoning effort level |
 | `maxRetries` | `10` | 0--20 | Batch runs cap SDK retries at 2 and also re-queue rate-limited and unavailable-provider requests for up to 3 passes. Single-result reprocess caps the configured retry count at 2. |
 | `confidenceThresholdGlobal` | `0` | 0--1 | Minimum confidence for all fields (floor) |
@@ -87,6 +87,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `confidenceThresholdCorrespondent` | `0` | 0--1 | Per-field override for correspondent |
 | `confidenceThresholdDocumentType` | `0` | 0--1 | Per-field override for document type |
 | `confidenceThresholdTags` | `0` | 0--1 | Per-field override for tags |
+| `confidenceThresholdCreated` | `0` | 0 to 1 | Per-field override for document creation date |
 | `protectedTagsEnabled` | `false` | boolean | Preserve configured tags during reviewed apply |
 | `protectedTagNames` | `["email"]` | string array | Tags protected from AI-driven changes |
 | `tagAliasesEnabled` | `false` | boolean | Normalize suggested tags through the alias map |
@@ -98,12 +99,19 @@ suggestions to Paperless automatically.
 
 ### Available Models
 
+Choose a preset in **Settings > AI Processing**, or enter a custom model ID supported by your
+endpoint. Use **Test AI Connection** to test the entered ID before saving it. The test makes a
+real structured-output request with synthetic input, not your documents, so your provider may
+charge for it. The result reports token usage or a failure category and hint. For the timeout,
+budget rules and API response, see the [API reference](api-reference.md).
+
 | Model ID | Name |
 | --- | --- |
 | `gpt-6-luna` | GPT-6 Luna |
 | `gpt-6.1-terra` | GPT-6.1 Terra |
 | `gpt-6.2-sol` | GPT-6.2 Sol |
 | `gpt-6.2-astra` | GPT-6.2 Astra |
+| `gpt-6.3-astra` | GPT-6.3 Astra |
 | `gpt-5.4` | GPT-5.4 |
 | `gpt-5.4-mini` | GPT-5.4 Mini |
 | `gpt-5.4-nano` | GPT-5.4 Nano |
@@ -121,15 +129,15 @@ flowchart LR
     G -->|Yes| H[Rate Delay]
     H --> C
     G -->|No| I[Complete]
-    style A fill:#e8eaf6,stroke:#3f51b5
-    style B fill:#e8eaf6,stroke:#3f51b5
-    style C fill:#e8eaf6,stroke:#3f51b5
-    style D fill:#e8eaf6,stroke:#3f51b5
-    style E fill:#e8eaf6,stroke:#3f51b5
-    style F fill:#e8eaf6,stroke:#3f51b5
-    style G fill:#e8eaf6,stroke:#3f51b5
-    style H fill:#e8eaf6,stroke:#3f51b5
-    style I fill:#e8eaf6,stroke:#3f51b5
+    style A fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style B fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style C fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style D fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style E fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style F fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style G fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style H fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style I fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
 ```
 
 Processing runs as a background job with real-time progress via SSE:
@@ -144,7 +152,7 @@ Processing runs as a background job with real-time progress via SSE:
 
 Documents without text content are skipped automatically. When re-processing, existing results are overwritten.
 
-Single-result reprocess uses the standard tier with a 60-second client timeout and at most two retries, trading the Flex discount for lower interactive latency.
+Single-result reprocess uses a 60000ms client timeout by default and at most two retries. `AI_OPENAI_TIMEOUT_MS` overrides the timeout for both batch and single-result requests.
 
 ## Reviewing Results
 
@@ -154,6 +162,10 @@ Open the **AI Processing** page to review suggestions. Each result shows:
 - Current vs. suggested title, correspondent, document type, tags, and custom fields
 - Per-field confidence scores (color-coded: green >= 80%, yellow >= 50%, red < 50%)
 - An evidence snippet from the document
+
+In AI review, press `4` to toggle the title field for an eligible result. Keys `1`, `2` and `3`
+toggle correspondent, document type and tags. See [keyboard use](getting-started.md#use-the-interface-with-a-keyboard)
+for shortcut help and the per-browser switch.
 
 ### Status Lifecycle
 
@@ -254,13 +266,20 @@ Before applying results in bulk, you can run a preflight check (`POST /api/v1/ai
 
 ## Confidence Thresholds
 
+Confidence filters, grouping and the preflight distribution use the average of the title,
+correspondent, document type and tags scores. Missing scores count as zero. High confidence is
+at least 0.8, medium is at least 0.5 and below 0.8, and low is below 0.5.
+
 Confidence thresholds highlight uncertain suggestions during review and preflight. Each
 suggestion's per-field confidence score is checked against configurable thresholds:
 
 - **Global threshold** (`confidenceThresholdGlobal`) -- floor applied to all fields
 - **Per-field thresholds** (`confidenceThresholdTitle`, `confidenceThresholdCorrespondent`,
-  `confidenceThresholdDocumentType`, `confidenceThresholdTags`) -- per-field overrides; the
-  effective threshold is the higher of global and per-field
+  `confidenceThresholdDocumentType`, `confidenceThresholdTags`, `confidenceThresholdCreated`):
+  per-field overrides; the effective threshold is the higher of global and per-field.
+
+Bulk apply never preselects document date suggestions; operators must explicitly opt in before
+applying dates across multiple documents.
 
 Thresholds do not authorize mutation. Every result remains review-only until an operator previews
 and explicitly applies a selected set of fields.
@@ -274,6 +293,9 @@ An exact cached model price takes precedence. With `AI_OPENAI_BASE_URL` set,
 zero prices are valid for a local model; without it, both prices at zero retain
 the unknown-price guard. Scheduled AI still requires a positive monthly budget
 and a document cap, even for free requests.
+
+Estimates use standard rates. Per-result estimates use the cache-read rate for reported cached
+input tokens when available. Detailed estimates show a range based on whether the system prompt is cached.
 
 For custom servers with an unknown tokenizer, scheduled requests reserve one
 token per UTF-8 byte of the complete serialized request plus the framing allowance.
@@ -311,8 +333,8 @@ Key details:
 - Structured output via `zodTextFormat`
 - Handles refusal detection and incomplete response detection
 - Reports cached token counts when available
-- When `flexProcessing` is enabled and calls reach OpenAI directly or through a Cloudflare AI Gateway route, models that offer Flex use that tier for ~50% lower costs (with relaxed latency SLA). OpenAI is retiring Flex, and GPT-6.2 models run on the standard tier
-- A reasoning effort of `none` becomes `low` on models that reject it, such as GPT-6.2 Sol and Astra
+- Requests to OpenAI directly or through a Cloudflare AI Gateway route send `service_tier: 'default'`
+- For requests to OpenAI directly or through a Cloudflare AI Gateway OpenAI route, a reasoning effort of `none` becomes `low` on models that reject it, such as GPT-6.2 Sol, GPT-6.2 Astra and GPT-6.3 Astra
 
 ## Prompt Customization
 
@@ -332,6 +354,15 @@ The prompt uses markdown sections for structure.
 
 !!! tip "Enable reference data for better matching"
     Turning on `includeCorrespondents`, `includeDocumentTypes`, and `includeTags` helps the model reuse your existing names rather than inventing new ones. This is especially useful for established libraries.
+
+### Live Prompt Preview
+
+Inside the expanded **Prompt Template** editor in **Settings > AI Processing**, you can pick one
+synced document and run **Test Prompt** against your unsaved draft without saving settings or
+writing AI results or Paperless-NGX metadata. Each preview run makes a paid AI API call and counts
+against the configured monthly AI budget. Previews return normalized suggestions, confidence scores,
+and token usage, while keeping raw OCR text, assembled prompts, and raw provider errors out of the
+response. See the [prompt preview API](api-reference.md#post-apiv1aiprompt-preview).
 
 ## Tips
 

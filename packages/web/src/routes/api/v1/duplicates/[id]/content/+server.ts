@@ -9,10 +9,10 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   const docB = url.searchParams.get('docB');
 
   if (!docA || !docB) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'Both docA and docB query parameters are required',
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'get_duplicate_content',
+      retryable: false,
+    });
   }
 
   const db = locals.db;
@@ -26,10 +26,10 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 
   const memberDocIds = new Set(members.map((m) => m.documentId));
   if (!memberDocIds.has(docA) || !memberDocIds.has(docB)) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'One or both documents are not members of this group',
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'get_duplicate_content',
+      retryable: false,
+    });
   }
 
   const contentA = getDocumentContent(db, docA);

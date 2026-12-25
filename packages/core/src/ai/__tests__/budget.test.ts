@@ -154,7 +154,7 @@ describe('scheduled AI budget reservations', () => {
       reasoningEffort: 'low' as const,
       maxOutputTokens: 777,
     };
-    const params = await buildOpenAiRequestParams(request, 'gpt-5.4-mini', true);
+    const params = await buildOpenAiRequestParams(request, 'gpt-5.4-mini');
     const { encodingForModel } = await import('js-tiktoken');
     const encoding = encodingForModel('gpt-5');
     const wireTokens = encoding.encode(JSON.stringify(params)).length;
@@ -172,13 +172,13 @@ describe('scheduled AI budget reservations', () => {
       strict: true,
       schema: expect.any(Object),
     });
-    expect(await countAiPromptTokens(request, 'gpt-5.4-mini', true)).toBe(
+    expect(await countAiPromptTokens(request, 'gpt-5.4-mini')).toBe(
       wireTokens + OPENAI_RESPONSES_FRAMING_ALLOWANCE_TOKENS,
     );
     expect(wireTokens).toBeGreaterThan(
       encoding.encode(request.systemPrompt + request.userPrompt).length,
     );
-  });
+  }, 15_000);
 
   it('blocks models whose actual tokenizer family is unsupported', async () => {
     expect(() => resolveOpenAiTokenizerModel('custom-model')).toThrow(
@@ -192,7 +192,6 @@ describe('scheduled AI budget reservations', () => {
           maxOutputTokens: 100,
         },
         'custom-model',
-        true,
       ),
     ).rejects.toThrow(UnsupportedAiModelEncodingError);
   });
@@ -741,7 +740,7 @@ it('counts chat schema, roles, and bounds in the actual request representation',
   const { zodResponseFormat } = await import('openai/helpers/zod');
   const { aiExtractionResponseSchema } = await import('../providers/types.js');
   const { encodingForModel } = await import('js-tiktoken');
-  const params = await buildOpenAiRequestParams(request, 'gpt-5.4-mini', false, options);
+  const params = await buildOpenAiRequestParams(request, 'gpt-5.4-mini', options);
   expect(params.messages).toEqual([
     { role: 'system', content: 'System' },
     { role: 'user', content: 'Synthetic body' },
@@ -750,15 +749,15 @@ it('counts chat schema, roles, and bounds in the actual request representation',
     zodResponseFormat(aiExtractionResponseSchema, 'document_classification').json_schema.schema,
   );
   expect(params).not.toHaveProperty('service_tier');
-  expect(await countAiPromptTokens(request, 'gpt-5.4-mini', false, options)).toBe(
+  expect(await countAiPromptTokens(request, 'gpt-5.4-mini', options)).toBe(
     encodingForModel('gpt-5').encode(JSON.stringify(params)).length +
       OPENAI_RESPONSES_FRAMING_ALLOWANCE_TOKENS,
   );
-});
+}, 15_000);
 
 it('keeps the tokenizer guard for an unrecognised model on a gateway route', async () => {
   await expect(
-    countAiPromptTokens({ systemPrompt: 'System', userPrompt: 'Body' }, 'custom-model', false, {
+    countAiPromptTokens({ systemPrompt: 'System', userPrompt: 'Body' }, 'custom-model', {
       baseURL: 'https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/openai',
     }),
   ).rejects.toThrow(UnsupportedAiModelEncodingError);

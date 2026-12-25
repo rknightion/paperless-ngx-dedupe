@@ -15,7 +15,12 @@ import type { AppDatabase } from '../db/client.js';
 import { createLogger } from '../logger.js';
 import { withSpan } from '../telemetry/spans.js';
 import { aiApplyTotal } from '../telemetry/metrics.js';
-import { aiFieldSelectionSchema, type AiFieldSelection } from './types.js';
+import {
+  aiFieldSelectionSchema,
+  type AiFieldSelection,
+  type AiFieldSelectionInput,
+} from './types.js';
+import { normalizePaperlessDate } from './normalize.js';
 import { REVIEWED_MUTATION_PLAN_TTL_MS, MutationPlanError } from '../review/mutation-plans.js';
 import type {
   AiMutationExecutionResult,
@@ -42,6 +47,7 @@ function auditFields(selection: AiFieldSelection): string[] {
     ...(selection.correspondent ? ['correspondent'] : []),
     ...(selection.documentType ? ['documentType'] : []),
     ...(selection.tags ? ['tags'] : []),
+    ...(selection.created ? ['created'] : []),
     ...(selection.processedTag ? ['processedTag'] : []),
     ...selection.customFieldIds.map((id) => `customField:${id}`),
   ];
@@ -53,6 +59,7 @@ function fieldSelectedForRevert(field: string, selection: AiFieldSelection): boo
     (field === 'correspondent' && selection.correspondent) ||
     (field === 'documentType' && selection.documentType) ||
     (field === 'tags' && selection.tags) ||
+    (field === 'created' && selection.created) ||
     ((field === 'processedTag' || field.startsWith('processedTag:')) && selection.processedTag) ||
     selection.customFieldIds.some((id) => field === `customField:${id}`)
   );
@@ -113,6 +120,7 @@ function selectedLiveState(
   if (selection.title) state.title = live.title;
   if (selection.correspondent) state.correspondent = live.correspondent;
   if (selection.documentType) state.documentType = live.documentType;
+  if (selection.created) state.created = normalizePaperlessDate(live.created);
   if (selection.tags || selection.processedTag) {
     const relevant = new Set(relevantTagIds(selection, audit));
     state.tags = live.tags.filter((id) => relevant.has(id)).sort((a, b) => a - b);
@@ -135,6 +143,7 @@ function appliedState(
   if (selection.title) state.title = row.appliedTitle ?? undefined;
   if (selection.correspondent) state.correspondent = row.appliedCorrespondentId;
   if (selection.documentType) state.documentType = row.appliedDocumentTypeId;
+  if (selection.created) state.created = row.appliedCreated ?? undefined;
   if (selection.tags || selection.processedTag) {
     const audit = tagAudit(row);
     state.tags = [
@@ -168,6 +177,7 @@ function revertVersion(
       correspondent: selection.correspondent ? row.preApplyCorrespondentId : undefined,
       documentType: selection.documentType ? row.preApplyDocumentTypeId : undefined,
       tags: selection.tags || selection.processedTag ? row.preApplyTagIdsJson : undefined,
+      created: selection.created ? row.preApplyCreated : undefined,
       customFields: selection.customFieldIds.length ? row.preApplyCustomFieldsJson : undefined,
     },
     applied: appliedState(row, selection),
@@ -182,6 +192,7 @@ function preApplyState(
   if (selection.title) state.title = row.preApplyTitle ?? undefined;
   if (selection.correspondent) state.correspondent = row.preApplyCorrespondentId;
   if (selection.documentType) state.documentType = row.preApplyDocumentTypeId;
+  if (selection.created) state.created = row.preApplyCreated ?? undefined;
   if (selection.tags || selection.processedTag) {
     const audit = tagAudit(row);
     state.tags = [...(selection.tags ? audit.tagRemoved : [])].sort((a, b) => a - b);
@@ -201,7 +212,7 @@ export async function createAiRevertPlan(
   db: AppDatabase,
   client: PaperlessClient,
   requestedResultIds: readonly string[],
-  rawSelection: AiFieldSelection,
+  rawSelection: AiFieldSelectionInput,
   options: {
     now?: Date;
     ttlMs?: number;
@@ -281,6 +292,7 @@ export async function createAiRevertPlan(
         correspondent: selection.correspondent ? resultIds.length : 0,
         documentType: selection.documentType ? resultIds.length : 0,
         tags: selection.tags || selection.processedTag ? resultIds.length : 0,
+        created: selection.created ? resultIds.length : 0,
         customFields: selection.customFieldIds.length > 0 ? resultIds.length : 0,
       },
       newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
@@ -344,6 +356,9 @@ async function syncRevertedLocalCache(
         .map((id) => tags.find((tag) => tag.id === id)?.name)
         .filter((name): name is string => name !== undefined),
     );
+  }
+  if (selection.created) {
+    update.createdDate = normalizePaperlessDate(live.created) ?? live.created;
   }
   if (selection.customFieldIds.length > 0) {
     update.customFieldsJson = JSON.stringify(live.customFields);
@@ -456,6 +471,9 @@ export async function executeClaimedAiRevertPlan(
       if (plan.selection.title && row.preApplyTitle !== null) update.title = row.preApplyTitle;
       if (plan.selection.correspondent) update.correspondent = row.preApplyCorrespondentId;
       if (plan.selection.documentType) update.documentType = row.preApplyDocumentTypeId;
+      if (plan.selection.created && row.preApplyCreated !== null) {
+        update.created = row.preApplyCreated;
+      }
       if (plan.selection.tags || plan.selection.processedTag) {
         const removeIds = new Set([
           ...(plan.selection.tags ? auditedTags.tagAdded : []),
@@ -502,6 +520,7 @@ export async function executeClaimedAiRevertPlan(
           ...(update.correspondent !== undefined ? { correspondent: update.correspondent } : {}),
           ...(update.documentType !== undefined ? { documentType: update.documentType } : {}),
           ...(update.tags ? { tags: update.tags } : {}),
+          ...(update.created !== undefined ? { created: update.created } : {}),
           ...(update.customFields ? { customFields: update.customFields } : {}),
         },
         plan.selection,
@@ -559,6 +578,7 @@ export async function revertAiResult(
         row.preApplyDocumentTypeName !== null ||
         row.preApplyTagIdsJson !== null ||
         row.preApplyTagNamesJson !== null ||
+        row.preApplyCreated !== null ||
         row.preApplyCustomFieldsJson !== null;
 
       if (!hasSnapshot) {
@@ -585,8 +605,21 @@ export async function revertAiResult(
       if (row.preApplyTitle) {
         revertUpdate.title = row.preApplyTitle;
       }
+      if (row.preApplyCreated && row.appliedCreated !== null) {
+        revertUpdate.created = row.preApplyCreated;
+      }
       if (preApplyCustomFields) {
         revertUpdate.customFields = preApplyCustomFields;
+      }
+
+      if (
+        revertUpdate.created !== undefined &&
+        !client.apiVersion &&
+        typeof client.getDocumentMetadata === 'function'
+      ) {
+        // Negotiate Paperless API version before patching created so older v2 instances
+        // (API < v9) receive created_date instead of bare YYYY-MM-DD on created.
+        await client.getDocumentMetadata(row.paperlessId);
       }
 
       await client.updateDocument(row.paperlessId, revertUpdate);
@@ -599,6 +632,9 @@ export async function revertAiResult(
         ),
       };
       if (row.preApplyTitle) localUpdate.title = row.preApplyTitle;
+      if (row.preApplyCreated && row.appliedCreated !== null) {
+        localUpdate.createdDate = row.preApplyCreated;
+      }
       if (preApplyCustomFields) {
         localUpdate.customFieldsJson = JSON.stringify(preApplyCustomFields);
       }

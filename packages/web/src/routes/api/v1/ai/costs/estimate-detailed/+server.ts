@@ -10,7 +10,10 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {
   if (!locals.config.AI_ENABLED) {
-    return apiError(ErrorCode.BAD_REQUEST, 'AI processing is not enabled');
+    return apiError(ErrorCode.BAD_REQUEST, {
+      operation: 'estimate_detailed_ai_cost',
+      retryable: false,
+    });
   }
 
   // Ensure pricing cache is populated
@@ -41,7 +44,10 @@ export const GET: RequestHandler = async ({ locals }) => {
   });
 
   if (!estimate) {
-    return apiError(ErrorCode.NOT_FOUND, 'No pricing data available or no unprocessed documents');
+    return apiError(ErrorCode.NOT_FOUND, {
+      operation: 'estimate_detailed_ai_cost',
+      retryable: false,
+    });
   }
 
   return apiSuccess(estimate);

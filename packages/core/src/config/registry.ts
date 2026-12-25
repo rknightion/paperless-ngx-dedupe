@@ -127,6 +127,13 @@ const entries: InternalRegistryEntry[] = [
     finite(0, 1),
   ),
   databaseEntry(
+    'ai.confidenceThresholdCreated',
+    'number',
+    DEFAULT_AI_CONFIG.confidenceThresholdCreated,
+    'ai',
+    finite(0, 1),
+  ),
+  databaseEntry(
     'ai.confidenceThresholdTitle',
     'number',
     DEFAULT_AI_CONFIG.confidenceThresholdTitle,
@@ -134,11 +141,11 @@ const entries: InternalRegistryEntry[] = [
     finite(0, 1),
   ),
   databaseEntry('ai.extractCorrespondent', 'boolean', DEFAULT_AI_CONFIG.extractCorrespondent, 'ai'),
+  databaseEntry('ai.extractCreated', 'boolean', DEFAULT_AI_CONFIG.extractCreated, 'ai'),
   databaseEntry('ai.extractCustomFields', 'boolean', DEFAULT_AI_CONFIG.extractCustomFields, 'ai'),
   databaseEntry('ai.extractDocumentType', 'boolean', DEFAULT_AI_CONFIG.extractDocumentType, 'ai'),
   databaseEntry('ai.extractTags', 'boolean', DEFAULT_AI_CONFIG.extractTags, 'ai'),
   databaseEntry('ai.extractTitle', 'boolean', DEFAULT_AI_CONFIG.extractTitle, 'ai'),
-  databaseEntry('ai.flexProcessing', 'boolean', DEFAULT_AI_CONFIG.flexProcessing, 'ai'),
   databaseEntry(
     'ai.includeCorrespondents',
     'boolean',

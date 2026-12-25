@@ -14,10 +14,9 @@ for the review lenses. `LICENSE` carries both texts.
 Changes from the source: the upstream project's design-document and command-surface rules are
 replaced by blockers that fit any repository; the lenses drop the framework-specific rules; the
 do-not-report list names `just check`; added the acceptance evidence review, the compatibility
-rule and the closeout order of the source's separate `review` skill; added the on-demand review
-table.
+rule and the table for requesting a review when needed.
 
-Inside the owner's agent loop, the repository's `LOOP.md` overrides this skill where they differ.
+Inside the owner's agent loop, a `LOOP.md` in the repository, if there is one, overrides this skill where they differ.
 
 ## When a review is needed
 
@@ -30,16 +29,16 @@ first row that matches:
 
 | Change | Review |
 | --- | --- |
-| Touches authentication, authorisation, permissions, secrets or credentials, privacy or redaction, a migration or destructive data operation, a public interface other code or users depend on, deploy, release or publish configuration, or a path the repository's `LOOP.md` lists under `guarded-paths:` | Two hosted reviewers, asked together |
+| Touches authentication, authorisation, permissions, secrets or credentials, privacy or redaction, a migration or destructive data operation, a public or shared interface other code or users depend on, deploy, release or publish configuration, a path in `guarded-paths:`, or logic where an incorrect decision could pass its checks | One hosted reviewer |
 | Only documentation, comments, CI workflow YAML, dependency bumps, declarative configuration, generated or lock files, tests, or a mechanical rename, move or reformat | None |
-| More than about 400 changed lines | Two hosted reviewers, asked together |
-| About 50 changed lines or fewer | None |
+| More than about 400 changed lines | One hosted reviewer |
+| About 50 changed lines or fewer, or a batch of disjoint, non-guarded, CI-verified changes each about that size | None |
 | Anything else | One hosted reviewer |
 
 When the change fits no row cleanly, ask one hosted reviewer. Say which row applied on one line of
-the pull request body, for example `Review: none, documentation only`. Ask once per head commit,
-when the required checks are green. The rest of this skill is how to review when a review is asked
-for, by a person or by a hosted reviewer's findings you are checking.
+the pull request body, for example `Review: none, documentation only`. Ask once at opening,
+alongside CI. Follow local rules for carrying a verdict after a change. The first row requires
+a real verdict from the hosted reviewer or owner. A timeout or an unavailable check cannot clear it.
 
 ## How to review
 
@@ -53,9 +52,6 @@ for, by a person or by a hosted reviewer's findings you are checking.
 3. Check the blocking list below, then the repository's `AGENTS.md` for decisions in the areas the
    diff touches.
 4. Stop. Write the report. Never pad it.
-
-In a closeout of your own change, run `refactor-change` first and `write-docs` after it; a later fix
-that reopens an earlier pass returns to it. Neither is a review, and neither needs one.
 
 Review changes to authentication, secrets, permissions, data deletion, migrations, release and
 deploy surfaces whatever their size. For a change under `.github/workflows/` or `.github/actions/`,
@@ -79,8 +75,8 @@ Only these block. Everything else is a nit, however strong the argument.
 5. **A change in behaviour inside a diff described as a refactor**, or a description that claims
    something the code does not do.
 6. **A test that cannot fail**: an assertion weakened, skipped or deleted without a change in
-   intended behaviour, a bug fix with no test that fails on the base, a test that stubs the thing it
-   claims to test.
+   intended behaviour or a named source showing the test was wrong, a bug fix with no test that
+   fails on the base, a test that stubs the thing it claims to test.
 
 Say what would overturn each blocker, as a question the author can answer. A comment at the call site
 does not settle it: review as though it were absent, then read it.
@@ -97,7 +93,7 @@ at the head; the table is not empty), so do not repeat that. Judge what it canno
 claims, and fits its class (`code` for test or gate output, `live` for a deployed environment read
 back, `browser` for a real browser run). An unproved or mismatched row is a blocker under items 5
 and 6. A pull request that changes `.github/workflows/` or `.github/actions/` and carries a closing
-keyword is a blocker: it must use `Task: none, <reason>` and `Refs #N`.
+keyword is a blocker: it must use `Refs #N` or `Task: none, <reason>`.
 
 End the report with exactly one line: `AC-EVIDENCE: PASS n/n` when every row is proved, or
 `AC-EVIDENCE: FAIL <rows>` when any is not, there is neither a line nor a table, or you could not read it. Never PASS

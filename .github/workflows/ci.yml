@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the docs
+        uses: rknightion/.github/.github/actions/docs-check@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - uses: ./.github/actions/setup-node-pnpm
       - run: just lint
       - run: just fmt-check
@@ -55,6 +57,14 @@ jobs:
       - name: Run web unit tests
         run: pnpm --filter @paperless-dedupe/web exec vitest run --reporter=default --reporter=junit --outputFile.junit=./test-results/junit.xml
 
+      - name: Slowest tests
+        if: ${{ !cancelled() }}
+        uses: rknightion/.github/.github/actions/test-timings@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        with:
+          paths: |
+            packages/core/test-results/junit.xml
+            packages/web/test-results/junit.xml
+
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -76,7 +86,7 @@ jobs:
 
       - name: Unit test report
         if: ${{ !cancelled() }}
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: Unit Test Results
           path: packages/*/test-results/junit.xml
@@ -139,6 +149,13 @@ jobs:
         env:
           CI: true
 
+      - name: Slowest end-to-end tests
+        if: ${{ !cancelled() }}
+        uses: rknightion/.github/.github/actions/test-timings@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        with:
+          title: Slowest end-to-end tests
+          paths: packages/web/test-results/junit.xml
+
       - name: Upload Playwright report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -157,7 +174,7 @@ jobs:
 
       - name: E2E test report
         if: ${{ !cancelled() }}
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: E2E Test Results
           path: packages/web/test-results/junit.xml
@@ -192,30 +209,13 @@ jobs:
   docker-build-verify:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    env:
-      # A pull request from a fork gets no secrets, so the OTEL settings below are empty there.
-      # Build tracing is skipped then; the build and the health check still run and stay required.
-      HAS_OTEL_SECRETS: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        if: ${{ env.HAS_OTEL_SECRETS != 'true' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Set up Docker Buildx (with build tracing)
-        if: ${{ env.HAS_OTEL_SECRETS == 'true' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver-opts: |
-            env.OTEL_EXPORTER_OTLP_ENDPOINT=${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
-            env.OTEL_EXPORTER_OTLP_HEADERS=${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
-            env.OTEL_TRACES_EXPORTER=otlp
-            env.OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-            env.OTEL_SERVICE_NAME=paperless-ngx-dedupe-ci
-            "env.OTEL_RESOURCE_ATTRIBUTES=ci.pipeline=${{ github.workflow }},ci.run_id=${{ github.run_id }},ci.ref=${{ github.ref_name }}"
 
       - name: Build Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -253,18 +253,38 @@ jobs:
 
   source-maps:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: faro-sourcemaps
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # exchanged for a tailnet identity and an OpenBao token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
 
+      # A token that can only manage source maps, for this job only.
+      - name: Lease a Grafana token
+        uses: rknightion/.github/.github/actions/bao-grafana@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        with:
+          role: grafana-paperless-sourcemaps
+          grafana-role: ci-paperless-sourcemaps
+          env-name: FARO_SOURCEMAP_API_KEY
+          bao-addr: ${{ secrets.BAO_ADDR }}
+          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+
+      # The build uploads the source maps with FARO_SOURCEMAP_API_KEY from the lease.
       - name: Build with source maps
         run: just build
-        env:
-          FARO_SOURCEMAP_API_KEY: ${{ secrets.FARO_SOURCEMAP_API_KEY }}
+
+      - name: Revoke the Grafana token
+        if: always()
+        uses: rknightion/.github/.github/actions/bao-revoke@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        with:
+          token-file: ${{ runner.temp }}/bao-grafana-token
 
       - name: Upload source maps as artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -282,7 +302,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     with:
       runs-on: ubuntu-26.04
       check-actionlint: false
@@ -297,7 +317,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+    uses: rknightion/.github/.github/workflows/zizmor.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     with:
       enforce: true
 

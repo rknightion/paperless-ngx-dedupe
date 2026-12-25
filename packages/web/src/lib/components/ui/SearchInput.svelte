@@ -51,7 +51,7 @@
     aria-label={ariaLabel}
     bind:value
     oninput={() => onchange?.(value)}
-    class="border-border bg-surface-raised text-ink placeholder:text-disabled disabled:text-disabled h-7 w-full rounded-md border pr-8 pl-7 text-base placeholder:font-mono placeholder:text-xs disabled:cursor-not-allowed disabled:bg-transparent"
+    class="border-border-hover bg-surface-raised text-ink placeholder:text-muted disabled:text-disabled h-8 w-full rounded-md border pr-8 pl-7 text-base placeholder:font-mono placeholder:text-xs disabled:cursor-not-allowed disabled:bg-transparent"
   />
 
   {#if value}

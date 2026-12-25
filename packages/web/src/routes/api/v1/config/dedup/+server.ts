@@ -17,18 +17,27 @@ export const GET: RequestHandler = async ({ locals }) => {
 export const PUT: RequestHandler = async ({ request, locals }) => {
   const contentType = request.headers.get('content-type');
   if (!contentType?.includes('application/json')) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Content-Type must be application/json');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_dedup_config',
+      retryable: false,
+    });
   }
 
   let body: unknown;
   try {
     body = parseUniqueJson(await request.text());
   } catch {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Invalid JSON body');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_dedup_config',
+      retryable: false,
+    });
   }
 
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    return apiError(ErrorCode.VALIDATION_FAILED, 'Configuration must be an object');
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_dedup_config',
+      retryable: false,
+    });
   }
   const bodyObject: Record<string, unknown> = { ...body };
 
@@ -46,11 +55,11 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   const parseResult = partialSchema.safeParse(bodyObject);
 
   if (!parseResult.success) {
-    return apiError(
-      ErrorCode.VALIDATION_FAILED,
-      'Invalid dedup configuration',
-      parseResult.error.issues,
-    );
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_dedup_config',
+      retryable: false,
+      validationIssues: parseResult.error.issues,
+    });
   }
 
   const sent = Object.fromEntries(
@@ -68,9 +77,11 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   let config;
   try {
     config = setDedupConfig(locals.db, sent);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to update configuration';
-    return apiError(ErrorCode.VALIDATION_FAILED, message);
+  } catch {
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_dedup_config',
+      retryable: false,
+    });
   }
 
   const meta: Record<string, unknown> = {};

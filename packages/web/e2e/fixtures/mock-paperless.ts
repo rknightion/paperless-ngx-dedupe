@@ -245,6 +245,11 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     if (Array.isArray(update.tags) && update.tags.every((tag) => Number.isInteger(tag))) {
       doc.tags = update.tags as number[];
     }
+    if (typeof update.created === 'string') {
+      doc.created = update.created;
+    } else if (typeof update.created_date === 'string') {
+      doc.created = `${update.created_date}T00:00:00Z`;
+    }
     doc.modified = new Date().toISOString();
     return jsonResponse(res, doc);
   }

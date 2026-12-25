@@ -1,6 +1,8 @@
 ---
 title: Installation
 description: Install Paperless NGX Dedupe with Docker Compose, then verify sync and analysis are ready
+kind: guide
+reader: operator
 ---
 
 # Installation
@@ -62,18 +64,6 @@ Then in the UI:
 1. Open **Settings** and click **Test Connection**.
 2. From the dashboard, run **Sync Now**.
 3. Run **Analyze** after sync completes.
-
-## Development Setup
-
-```bash
-git clone https://github.com/rknightion/paperless-ngx-dedupe.git
-cd paperless-ngx-dedupe
-pnpm install
-cp .env.example .env
-pnpm dev
-```
-
-`pnpm dev` is useful for UI/API development, but background workers (sync, analysis, batch delete) are not reliable there. Use Docker for full end-to-end behavior.
 
 ## Upgrading
 

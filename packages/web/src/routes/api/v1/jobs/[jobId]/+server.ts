@@ -12,7 +12,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const job = getJob(locals.db, params.jobId);
 
   if (!job) {
-    return apiError(ErrorCode.NOT_FOUND, `Job '${params.jobId}' not found`);
+    return apiError(ErrorCode.NOT_FOUND, { operation: 'get_job', retryable: false });
   }
 
   return apiSuccess(withoutInternalHistoryKey(job));

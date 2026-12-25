@@ -30,16 +30,6 @@ export function usesOpenAiApi(baseURL: string | undefined, gatewayToken?: string
   return !baseURL || isCloudflareOpenAiGateway(baseURL, gatewayToken);
 }
 
-/** OpenAI is retiring Flex: it stops at GPT-6.1 and GPT-6 Sol never offered it. */
-export function supportsFlexProcessing(model: string): boolean {
-  if (/^gpt-6-sol(?:-|$)/.test(model)) return false;
-  const version = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/.exec(model);
-  if (!version) return true;
-  const major = Number(version[1]);
-  const minor = Number(version[2] ?? 0);
-  return major < 6 || (major === 6 && minor < 2);
-}
-
 const REJECTS_NO_REASONING = /^gpt-6(?:\.\d+)?-astra(?:-|$)|^gpt-6\.[1-9]\d*-sol(?:-|$)/;
 const ACCEPTS_NO_REASONING = /^gpt-6(?:\.\d+)?-(?:luna|terra|sol)(?:-|$)/;
 

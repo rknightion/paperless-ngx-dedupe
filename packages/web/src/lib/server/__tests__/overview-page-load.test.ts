@@ -7,10 +7,9 @@ const core = vi.hoisted(() => ({
   getDashboard: vi.fn(),
   getDuplicateStats: vi.fn(),
   getFirstRunChecklist: vi.fn(),
+  getFirstRunChecklistDismissed: vi.fn(),
   listJobs: vi.fn(),
-  getStatistics: vi.fn(),
   PaperlessClient: vi.fn(),
-  toPaperlessConfig: vi.fn(),
 }));
 
 vi.mock('@paperless-dedupe/core', () => core);
@@ -18,10 +17,14 @@ vi.mock('@paperless-dedupe/core', () => core);
 import { load } from '../../../routes/+page.server.js';
 
 const config = { AI_ENABLED: false };
-const locals = { config, db: {} };
-type LoadedOverview = { readiness: { paperless: { status: string; apiVersion: string | null } } };
+const locals = { config, db: {}, sqlite: {} };
+type LoadedOverview = {
+  readiness: {
+    paperless: { status: string; apiVersion: string | null; category?: string | null };
+  };
+};
 
-describe('overview page loader', () => {
+describe('overview page loader (#1301 AC4 non-blocking readiness)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     core.getDashboard.mockReturnValue({
@@ -62,49 +65,37 @@ describe('overview page loader', () => {
     } satisfies AutomationSettings);
     core.getDuplicateStats.mockReturnValue({});
     core.listJobs.mockReturnValue([]);
-    core.toPaperlessConfig.mockReturnValue({ url: 'http://paperless.test', token: 'test-token' });
-    core.PaperlessClient.mockImplementation(function () {
-      return {
-        apiVersion: '10',
-        getStatistics: core.getStatistics,
-      };
+    core.getFirstRunChecklistDismissed.mockReturnValue(false);
+    core.getFirstRunChecklist.mockReturnValue({
+      steps: [],
+      doneCount: 0,
+      allDone: false,
+      dismissed: false,
+      visible: true,
+      regressed: [],
     });
   });
 
-  it('performs one bounded statistics request and exposes its negotiated API version', async () => {
-    core.getStatistics.mockResolvedValue({});
-
-    const result = (await load({ locals } as never)) as LoadedOverview;
-
-    expect(core.toPaperlessConfig).toHaveBeenCalledOnce();
-    expect(core.PaperlessClient).toHaveBeenCalledOnce();
-    expect(core.PaperlessClient).toHaveBeenCalledWith({
-      url: 'http://paperless.test',
-      token: 'test-token',
-      timeout: 5_000,
-      maxRetries: 0,
-    });
-    expect(core.getStatistics).toHaveBeenCalledTimes(1);
-    expect(result.readiness.paperless).toEqual({ status: 'connected', apiVersion: '10' });
-  });
-
-  it('returns unavailable when the bounded request fails', async () => {
-    core.getStatistics.mockRejectedValue(new Error('offline'));
-
-    const result = (await load({ locals } as never)) as LoadedOverview;
-
-    expect(core.getStatistics).toHaveBeenCalledTimes(1);
-    expect(result.readiness.paperless).toEqual({ status: 'unavailable', apiVersion: null });
-  });
-
-  it('returns unavailable when Paperless configuration is malformed', async () => {
-    core.toPaperlessConfig.mockImplementation(() => {
-      throw new Error('invalid configuration');
-    });
-
-    const result = (await load({ locals } as never)) as LoadedOverview;
+  it('returns immediately in checking state without blocking SSR on PaperlessClient', () => {
+    const result = load({ locals } as never) as LoadedOverview;
 
     expect(core.PaperlessClient).not.toHaveBeenCalled();
-    expect(result.readiness.paperless).toEqual({ status: 'unavailable', apiVersion: null });
+    expect(result.readiness.paperless).toEqual({
+      status: 'checking',
+      apiVersion: null,
+      category: null,
+      message: null,
+    });
+  });
+
+  it('avoids flashing dismissed checklist regression while live probe is pending', () => {
+    core.getFirstRunChecklistDismissed.mockReturnValue(true);
+
+    load({ locals } as never);
+
+    expect(core.getFirstRunChecklist).toHaveBeenCalledWith(
+      {},
+      { paperlessConnected: true, synced: false, analysed: false },
+    );
   });
 });

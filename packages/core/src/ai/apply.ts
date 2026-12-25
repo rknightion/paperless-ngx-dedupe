@@ -25,7 +25,12 @@ import {
   type ApplySnapshot,
   type AppliedTagAudit,
 } from './queries.js';
-import { normalizeSuggestedLabel, normalizeSuggestedTags } from './normalize.js';
+import {
+  normalizePaperlessDate,
+  normalizeSuggestedDate,
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+} from './normalize.js';
 import { recordFeedback } from './feedback.js';
 import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import type { AiCustomFieldRecommendation } from './providers/types.js';
@@ -40,7 +45,8 @@ export interface ReferenceData {
   customFields?: PaperlessCustomField[];
 }
 
-export type AiApplyField = 'title' | 'correspondent' | 'documentType' | 'tags' | 'customFields';
+export type AiApplyField =
+  'title' | 'correspondent' | 'documentType' | 'tags' | 'created' | 'customFields';
 
 export interface ApplyOptions {
   fields: AiApplyField[];
@@ -116,6 +122,7 @@ export async function applyAiResult(
       const suggestedTags = normalizeSuggestedTags(
         row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : [],
       );
+      const suggestedCreated = normalizeSuggestedDate(row.suggestedCreated);
       const rawSuggestedCustomFields: AiCustomFieldRecommendation[] = row.suggestedCustomFieldsJson
         ? JSON.parse(row.suggestedCustomFieldsJson)
         : [];
@@ -126,6 +133,7 @@ export async function applyAiResult(
         !suggestedCorrespondent &&
         !suggestedDocumentType &&
         suggestedTags.length === 0 &&
+        !suggestedCreated &&
         rawSuggestedCustomFields.length === 0
       ) {
         markAiResultFailed(db, resultId, 'No suggestions to apply', 'no_suggestions');
@@ -228,6 +236,13 @@ export async function applyAiResult(
           update.title = suggestedTitle;
         }
         // Title is required in Paperless, so we never clear it (even with allowClearing)
+      }
+
+      // Resolve created date (validated calendar YYYY-MM-DD — never cleared because Paperless requires it)
+      if (options.fields.includes('created')) {
+        if (suggestedCreated) {
+          update.created = suggestedCreated;
+        }
       }
 
       // Resolve correspondent
@@ -436,6 +451,15 @@ export async function applyAiResult(
         } else {
           delete update.documentType;
         }
+        if (
+          options.auditFields.includes('created') &&
+          update.created !== undefined &&
+          update.created !== normalizePaperlessDate(finalLiveDocument.created)
+        ) {
+          actual.add('created');
+        } else {
+          delete update.created;
+        }
 
         const finalTagIds = update.tags ?? finalLiveDocument.tags;
         const tagAdded = tagsBeforeProcessed.filter(
@@ -515,6 +539,9 @@ export async function applyAiResult(
           documentTypeName: preApplyDocType?.name ?? null,
           tagIds: currentDocTagIds.length > 0 ? currentDocTagIds : null,
           tagNames: preApplyTagNames.length > 0 ? preApplyTagNames : null,
+          created: normalizePaperlessDate(
+            finalLiveDocument?.created ?? currentDoc?.created ?? row.currentCreated,
+          ),
           customFields: options.customFieldIds
             ? currentCustomFields.filter((field) => selectedCustomFieldIds.has(field.field))
             : currentCustomFields,
@@ -525,6 +552,7 @@ export async function applyAiResult(
           documentTypeId: update.documentType !== undefined ? update.documentType : null,
           tagIds: update.tags ?? null,
           tagAudit,
+          created: update.created ?? null,
           customFields: options.customFieldIds
             ? (update.customFields?.filter((field) => selectedCustomFieldIds.has(field.field)) ??
               null)
@@ -568,6 +596,9 @@ export async function applyAiResult(
           .filter((n): n is string => n !== undefined);
         docUpdate.tagsJson = JSON.stringify(tagNames);
       }
+      if (update.created) {
+        docUpdate.createdDate = update.created;
+      }
       if (update.customFields) {
         docUpdate.customFieldsJson = JSON.stringify(update.customFields);
       }
@@ -577,6 +608,7 @@ export async function applyAiResult(
 
       // Record feedback if only some fields were applied
       const allFields: AiApplyField[] = ['title', 'correspondent', 'documentType', 'tags'];
+      if (suggestedCreated) allFields.push('created');
       if (suggestedCustomFields.length > 0) allFields.push('customFields');
       const excludedFields = allFields.filter((f) => !options.fields.includes(f));
       if (excludedFields.length > 0) {

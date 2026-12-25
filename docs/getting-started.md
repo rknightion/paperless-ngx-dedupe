@@ -1,6 +1,8 @@
 ---
 title: Getting Started
 description: First run walkthrough for Paperless NGX Dedupe — sync documents, run analysis, and review duplicates
+kind: guide
+reader: user
 ---
 
 # Getting Started
@@ -15,6 +17,8 @@ This guide walks you through your first session with Paperless NGX Dedupe after 
 ### 1. Check the Dashboard
 
 The dashboard at `/` shows the current state of your Paperless NGX Dedupe instance. On first launch, all counters will be zero.
+The Paperless readiness check runs after the dashboard loads. While it runs, the badge shows
+**Checking Paperless**; an unavailable connection shows a failure category and a link to Settings.
 
 ### 2. Verify Connection
 
@@ -52,12 +56,62 @@ Navigate to **Duplicates** in the sidebar. You will see a list of duplicate grou
 - Set the primary document (the one to keep)
 - Dismiss as a false positive, keep all copies, or delete duplicates
 
+The duplicate list accepts minimum and maximum confidence filters as percentages. Values outside
+`0` to `100` are clamped to that range. If a new minimum exceeds the maximum, or a new maximum
+is below the minimum, the other filter is cleared. The similarity graph also accepts a minimum
+confidence percentage and clamps it to the same range.
+
+In direct links to the list or graph, `minConfidence` and `maxConfidence` use values from `0` to
+`1`. An out-of-range or non-numeric confidence value returns HTTP 400. Check the link's query
+parameters and use values in that range; in the review inbox, the minimum must not exceed the maximum.
+In the legacy list, choosing **All** under **Status** keeps you in that list. Deleted groups are
+excluded by default; use the **Deleted** review queue to see them.
+
+Changing a filter or switching list mode clears the selected groups. In a group detail view,
+**Previous** and **Skip** move through the review queue without changing the current group. They
+respect the queue, correspondent and confidence filters from the review inbox. **Previous** is
+disabled at the start of the filtered queue; **Skip** is absent at the end.
+
 ### 6. Batch Operations
 
 For large numbers of duplicates, use the **Bulk Operations Wizard** (button on the Duplicates page) to dismiss, ignore, or delete non-primary documents in batch.
 
+Before deleting, review the list of primary documents to keep and non-primary documents to remove,
+including their titles, correspondents and dates. Use the page controls to review large lists.
+If the plan expires, select **Refresh preview** and review it again before confirming. The bulk
+delete dialog on the duplicate list uses the same review and expiry flow.
+
 !!! danger "Destructive Action"
     The "Delete Non-Primary Documents" batch operation moves documents to the Paperless-NGX recycle bin. Emptying that bin permanently removes them. Always verify your primary document selections before deleting.
+
+## Use the interface with a keyboard
+
+In duplicate detail or AI review, select **Keyboard shortcuts (?)** to see the available actions.
+You can also press `?`, including with Shift when your keyboard layout needs it. Single-key
+shortcuts are on by default. Turn them off in the help dialog or **Settings > Accessibility** to
+avoid accidental actions from stray keystrokes or speech input. The choice is saved per browser;
+if browser storage is blocked, it lasts for the current page session. Shortcuts pause while typing or
+when a modal dialog is open. The help button remains available when shortcuts are off.
+
+Use the left and right arrow keys to move between Settings tabs, or Home and End to reach the
+first and last tab. Focus an information button, confidence badge, skipped-job count or wizard
+thumbnail to show its help or enlarged preview; press Escape to dismiss it.
+Modal dialogs keep focus inside until you close them; Escape closes the active dialog.
+
+Charts on the dashboard, Documents page and bulk wizard offer **View data** when data is
+available. On the similarity graph, use **Keyboard graph explorer** to select a document or
+connection and inspect its details. Its document and connection lists have separate page controls.
+
+## Manage jobs
+
+Open **Jobs** to see progress and safe failure summaries. You can pause a running job, resume a
+paused job, or cancel a pending, running or paused job after confirmation. Cancellation stops work
+at the next checkpoint and does not undo completed work. The Activity panel also offers these
+controls for active jobs.
+
+Eligible failed jobs can be retried; failed dead-letter jobs can be dismissed without retrying.
+Read-only mode blocks retries that write to Paperless, and disabling AI blocks retries of AI jobs.
+See the [job API](api-reference.md#jobs) for the control contract.
 
 ## Undo a completed deletion
 

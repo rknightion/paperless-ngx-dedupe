@@ -208,6 +208,28 @@ describe('importConfig', () => {
     expect(exportConfig(db).appConfig['ai.applyConcurrency']).toBe('3');
   });
 
+  it('accepts and drops retired ai.flexProcessing in backups and omits it from exports', () => {
+    const now = new Date().toISOString();
+    sqlite
+      .prepare('INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?)')
+      .run('ai.flexProcessing', 'true', now);
+
+    const preview = previewConfigImport(
+      backup({ 'ai.model': 'gpt-6.2-sol', 'ai.flexProcessing': false }),
+    );
+    expect(preview.appConfig).toEqual({ 'ai.model': 'gpt-6.2-sol' });
+    expect(preview.droppedKeys).toEqual(['ai.flexProcessing']);
+
+    const imported = importConfig(
+      db,
+      backup({ 'ai.model': 'gpt-6.2-sol', 'ai.flexProcessing': false }),
+    );
+    expect(imported.appConfigKeys).toBe(1);
+    expect(imported.droppedKeys).toEqual(['ai.flexProcessing']);
+    expect(getConfig(db)).not.toHaveProperty('ai.flexProcessing');
+    expect(exportConfig(db).appConfig).not.toHaveProperty('ai.flexProcessing');
+  });
+
   it('imports a fully validated batch and dedup settings', () => {
     seedCustomFieldPolicy();
     const result = importConfig(

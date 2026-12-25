@@ -1,13 +1,16 @@
 <script lang="ts">
   import {
-    deletionRunFromCompletion,
+    deletionDisconnectedOutcome,
+    resolveDeletionOutcome,
+    type FeedbackTone,
     type UndoDeletionRun,
-  } from '$lib/components/duplicates/UndoDeletion.svelte';
+  } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
+  import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import BulkDeletePreview from '$lib/components/duplicates/BulkDeletePreview.svelte';
   import DuplicateInboxFilters from '$lib/components/duplicates/DuplicateInboxFilters.svelte';
   import DuplicateInboxList from '$lib/components/duplicates/DuplicateInboxList.svelte';
@@ -21,11 +24,13 @@
   const readOnly = $derived(data.readOnly === true);
   let selectedIds = $state<Set<string>>(new Set());
   let isSubmitting = $state(false);
-  let actionFeedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let actionFeedback = $state<{ type: FeedbackTone; message: string } | null>(null);
   let showDeletePreview = $state(false);
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
+  let pageHeading = $state<HTMLHeadingElement | null>(null);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
+  let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let previewGroup = $state<{
     id: string;
     primaryDocumentTitle: string | null;
@@ -33,7 +38,14 @@
   } | null>(null);
 
   $effect(() => {
+    return () => {
+      deleteStream?.close();
+    };
+  });
+
+  $effect(() => {
     void data.groups;
+    void page.url.search;
     selectedIds = new Set();
     showDeletePreview = false;
   });
@@ -72,23 +84,45 @@
       return;
     }
     isSubmitting = true;
+    actionFeedback = null;
     deleteProgress = { progress: 0, message: 'Starting reviewed deletion…' };
-    connectJobSSE(jobId, {
+    deleteStream?.close();
+    deleteStream = connectJobSSE(jobId, {
       onProgress: (event) => {
         deleteProgress = { progress: event.progress, message: event.message ?? '' };
       },
-      onComplete: async (event) => {
-        deletionRun = deletionRunFromCompletion(event);
-        deleteProgress = null;
-        isSubmitting = false;
-        selectedIds = new Set();
-        await invalidateAll();
-        showRecycleBinPrompt = true;
+      onConnectionStateChange: (state) => {
+        if (state === 'reconnecting' && deleteProgress) {
+          deleteProgress = {
+            ...deleteProgress,
+            message: 'Connection interrupted, reconnecting...',
+          };
+        }
       },
-      onError: () => {
+      onComplete: async (event) => {
+        deleteStream = null;
         deleteProgress = null;
         isSubmitting = false;
-        actionFeedback = { type: 'error', message: 'Reviewed deletion failed.' };
+        const outcome = resolveDeletionOutcome(event);
+        deletionRun = outcome.deletionRun;
+        if (outcome.outcome === 'completed') {
+          selectedIds = new Set();
+          await invalidateAll();
+          showRecycleBinPrompt = outcome.openRecycleBinPrompt;
+        } else {
+          showRecycleBinPrompt = false;
+          actionFeedback = { type: outcome.tone, message: outcome.message };
+          await invalidateAll();
+        }
+      },
+      onDisconnect: () => {
+        deleteStream = null;
+        deleteProgress = null;
+        isSubmitting = false;
+        const outcome = deletionDisconnectedOutcome();
+        deletionRun = outcome.deletionRun;
+        showRecycleBinPrompt = false;
+        actionFeedback = { type: outcome.tone, message: outcome.message };
       },
     });
   }
@@ -125,10 +159,12 @@
 <div class="space-y-4">
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
     <div class="flex items-baseline gap-3">
-      <h1 class="text-ink text-xl font-semibold">Duplicate Groups</h1>
+      <h1 bind:this={pageHeading} tabindex="-1" class="text-ink text-2xl font-bold tracking-tight">
+        Duplicate Groups
+      </h1>
       <span class="text-muted font-mono text-sm tabular-nums">{data.total}</span>
     </div>
-    <div class="grid grid-cols-2 gap-2 sm:flex">
+    <div class="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap">
       <Button
         variant="ghost"
         href="/api/v1/export/duplicates.csv?{page.url.searchParams.toString()}"
@@ -170,7 +206,9 @@
       role={actionFeedback.type === 'error' ? 'alert' : 'status'}
       class="border px-3 py-2 text-sm {actionFeedback.type === 'success'
         ? 'border-success bg-success-light text-success'
-        : 'border-ember bg-ember-light text-ember'}"
+        : actionFeedback.type === 'warning'
+          ? 'border-warn bg-warn-light text-warn'
+          : 'border-ember bg-ember-light text-ember'}"
     >
       {actionFeedback.message}
     </div>
@@ -184,9 +222,11 @@
       ['Ambiguous groups', counts.ambiguous],
       ['Deleted groups', counts.deleted],
     ]}
-    <dl class="border-border bg-surface grid grid-cols-2 border-t border-l lg:grid-cols-4">
+    <dl
+      class="border-border bg-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border lg:grid-cols-4"
+    >
       {#each stats as [label, count] (label)}
-        <div class="border-border border-r border-b px-3 py-3 md:px-6">
+        <div class="bg-surface px-3 py-3 md:px-5">
           <dt class="label-micro">{label}</dt>
           <dd class="text-ink text-2xl font-semibold tabular-nums">{count.toLocaleString()}</dd>
         </div>
@@ -197,6 +237,10 @@
   <DuplicateInboxFilters
     paginationMode={data.paginationMode}
     queue={data.query?.queue ?? 'pending'}
+    onfilterchange={() => {
+      selectedIds = new Set();
+      showDeletePreview = false;
+    }}
   />
 
   <DuplicateInboxList
@@ -278,14 +322,14 @@
 />
 
 {#if showRecycleBinPrompt}
-  <dialog
+  <ModalDialog
     open
-    aria-labelledby="delete-complete-title"
-    class="border-border-hover bg-surface-raised rounded-overlay backdrop:bg-inverse/55 fixed inset-0 z-50 m-auto max-w-md border p-6 shadow-lg"
+    title="Delete complete"
+    fallbackFocus={pageHeading}
+    onclose={() => (showRecycleBinPrompt = false)}
   >
-    <h2 id="delete-complete-title" class="text-ink text-lg font-semibold">Delete complete</h2>
     <RecycleBinPrompt {deletionRun} onclose={() => (showRecycleBinPrompt = false)} />
-  </dialog>
+  </ModalDialog>
 {/if}
 
 {#if previewGroup}

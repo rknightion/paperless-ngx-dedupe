@@ -22,9 +22,21 @@ import {
   getReviewedMutationPlan,
   revalidateFrozenDuplicateGroup,
   withDuplicateMutationLease,
+  type DuplicateDeletionPreviewGroup,
+  type FrozenDuplicateGroup,
   type MutationPlanError,
 } from '../mutation-plans.js';
 import { setGroupStatus } from '../../queries/duplicates.js';
+
+function toFrozenGroups(groups: readonly DuplicateDeletionPreviewGroup[]): FrozenDuplicateGroup[] {
+  return groups.map(({ primaryDocument: _primaryDocument, nonPrimaryDocuments, ...rest }) => ({
+    ...rest,
+    nonPrimaryDocuments: nonPrimaryDocuments.map(({ documentId, paperlessId }) => ({
+      documentId,
+      paperlessId,
+    })),
+  }));
+}
 
 function seedGroup(db: AppDatabase): void {
   db.insert(document)
@@ -131,7 +143,7 @@ describe('reviewed duplicate deletion plans', () => {
     );
     expect(persisted.tokenHash).not.toContain(preview.token);
     expect(JSON.parse(persisted.payloadJson)).toEqual({
-      groups: preview.groups,
+      groups: toFrozenGroups(preview.groups),
     });
     expect(persisted.consumedAt).toBeNull();
   });
@@ -175,6 +187,8 @@ describe('reviewed duplicate deletion plans', () => {
       expect(combined.expiresAt).toBe(first.expiresAt);
       expect(combined.groups.map((group) => group.groupId)).toEqual(['group-1', 'group-2']);
       expect(combined.groups[0]).toEqual(first.groups[0]);
+      expect(combined.groups[0].primaryDocument.title).toBe('Primary');
+      expect(combined.groups[1].primaryDocument.title).toBe('Primary');
       expect(
         JSON.parse(
           getReviewedMutationPlan(
@@ -184,14 +198,14 @@ describe('reviewed duplicate deletion plans', () => {
             new Date('2026-07-24T11:02:00.000Z'),
           ).payloadJson,
         ).groups,
-      ).toEqual(first.groups);
+      ).toEqual(toFrozenGroups(first.groups));
       const claimed = claimDuplicateDeletionPlan(
         db,
         combined.token,
         'combined-job',
         new Date('2026-07-24T11:02:00.000Z'),
       );
-      expect(claimed.groups).toEqual(combined.groups);
+      expect(claimed.groups).toEqual(toFrozenGroups(combined.groups));
       expect(claimed.mergeMetadata).toBe(mergeMetadata || undefined);
       expect(
         claimDuplicateDeletionPlan(
@@ -200,7 +214,7 @@ describe('reviewed duplicate deletion plans', () => {
           'combined-job',
           new Date('2026-07-24T11:03:00.000Z'),
         ).groups,
-      ).toEqual(combined.groups);
+      ).toEqual(toFrozenGroups(combined.groups));
     },
   );
 
@@ -296,11 +310,11 @@ describe('reviewed duplicate deletion plans', () => {
     const persisted = getReviewedMutationPlan(db, preview.token, 'duplicate_delete', now);
     expect(JSON.parse(persisted.payloadJson)).toEqual({
       mergeMetadata: true,
-      groups: preview.groups,
+      groups: toFrozenGroups(preview.groups),
     });
     expect(claimDuplicateDeletionPlan(db, preview.token, 'synthetic-owner', now)).toMatchObject({
       mergeMetadata: true,
-      groups: preview.groups,
+      groups: toFrozenGroups(preview.groups),
     });
   });
 
@@ -317,7 +331,7 @@ describe('reviewed duplicate deletion plans', () => {
         'job-owner',
         new Date('2026-07-24T11:14:59.999Z'),
       ),
-    ).toEqual({ planId: expect.any(String), groups: preview.groups });
+    ).toEqual({ planId: expect.any(String), groups: toFrozenGroups(preview.groups) });
     expect(
       claimDuplicateDeletionPlan(
         db,
@@ -325,7 +339,7 @@ describe('reviewed duplicate deletion plans', () => {
         'job-owner',
         new Date('2026-07-24T11:30:00.000Z'),
       ),
-    ).toEqual({ planId: expect.any(String), groups: preview.groups });
+    ).toEqual({ planId: expect.any(String), groups: toFrozenGroups(preview.groups) });
     expect(
       claimDuplicateDeletionPlan(
         db,
@@ -333,7 +347,7 @@ describe('reviewed duplicate deletion plans', () => {
         'job-owner',
         new Date('2026-07-24T11:14:59.999Z'),
       ),
-    ).toEqual({ planId: expect.any(String), groups: preview.groups });
+    ).toEqual({ planId: expect.any(String), groups: toFrozenGroups(preview.groups) });
     expect(() =>
       claimDuplicateDeletionPlan(
         db,
@@ -580,5 +594,82 @@ describe('reviewed duplicate deletion plans', () => {
         .where(eq(duplicateGroup.id, 'group-1'))
         .get()?.status,
     ).toBe('pending');
+  });
+
+  it('returns readable document metadata in the preview response only without storing it in the plan', () => {
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Primary',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      })
+      .where(eq(document.id, 'doc-primary'))
+      .run();
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Duplicate One',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      })
+      .where(eq(document.id, 'doc-delete-1'))
+      .run();
+    db.update(document)
+      .set({
+        title: 'Synthetic Invoice Duplicate Two',
+        correspondent: null,
+        createdDate: null,
+      })
+      .where(eq(document.id, 'doc-delete-2'))
+      .run();
+
+    const now = new Date('2026-07-24T11:00:00.000Z');
+    const preview = createDuplicateDeletionPlan(db, ['group-1'], { now });
+
+    expect(preview.groups[0]).toMatchObject({
+      groupId: 'group-1',
+      primaryDocumentId: 'doc-primary',
+      primaryPaperlessId: 101,
+      primaryDocument: {
+        documentId: 'doc-primary',
+        paperlessId: 101,
+        title: 'Synthetic Invoice Primary',
+        correspondent: 'Synthetic Supplier',
+        createdDate: '2026-01-15T00:00:00Z',
+      },
+      nonPrimaryDocuments: [
+        {
+          documentId: 'doc-delete-1',
+          paperlessId: 202,
+          title: 'Synthetic Invoice Duplicate One',
+          correspondent: 'Synthetic Supplier',
+          createdDate: '2026-01-15T00:00:00Z',
+        },
+        {
+          documentId: 'doc-delete-2',
+          paperlessId: 303,
+          title: 'Synthetic Invoice Duplicate Two',
+          correspondent: null,
+          createdDate: null,
+        },
+      ],
+    });
+
+    const persisted = getReviewedMutationPlan(db, preview.token, 'duplicate_delete', now);
+    const stored = JSON.parse(persisted.payloadJson) as {
+      groups: Array<
+        Record<string, unknown> & { nonPrimaryDocuments: Array<Record<string, unknown>> }
+      >;
+    };
+    expect(stored.groups[0]).not.toHaveProperty('primaryDocument');
+    expect(stored.groups[0]).not.toHaveProperty('title');
+    expect(stored.groups[0]).not.toHaveProperty('correspondent');
+    expect(stored.groups[0]).not.toHaveProperty('createdDate');
+    expect(stored.groups[0].nonPrimaryDocuments).toEqual([
+      { documentId: 'doc-delete-1', paperlessId: 202 },
+      { documentId: 'doc-delete-2', paperlessId: 303 },
+    ]);
+    expect(persisted.payloadJson).not.toContain('Synthetic Invoice Primary');
+    expect(persisted.payloadJson).not.toContain('Synthetic Supplier');
+    expect(revalidateFrozenDuplicateGroup(db, preview.groups[0])).toEqual({ ok: true });
   });
 });

@@ -7,7 +7,9 @@ const logger = createLogger('ai-feedback');
 
 export interface AiFeedback {
   action: 'rejected' | 'corrected' | 'partial_applied';
-  rejectedFields?: ('title' | 'correspondent' | 'documentType' | 'tags' | 'customFields')[];
+  rejectedFields?: (
+    'title' | 'correspondent' | 'documentType' | 'tags' | 'created' | 'customFields'
+  )[];
   corrections?: {
     correspondent?: { suggested: string | null; corrected: string | null };
     documentType?: { suggested: string | null; corrected: string | null };

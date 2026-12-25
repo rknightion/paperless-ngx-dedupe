@@ -121,4 +121,65 @@ describe('duplicate inbox page load', () => {
       paginationMode: 'legacy',
     });
   });
+
+  it('keeps status=all on the legacy page query and empty URL on the review inbox', async () => {
+    const legacyAll = await load({
+      url: new URL('http://localhost/duplicates?status=all'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_URL: 'http://paperless.internal' },
+      },
+    } as never);
+
+    expect(mocks.listDuplicateInbox).not.toHaveBeenCalled();
+    expect(mocks.getDuplicateGroups).toHaveBeenCalledWith(
+      {},
+      { sortBy: 'confidence', sortOrder: 'desc' },
+      { limit: 50, offset: 0 },
+    );
+    expect(legacyAll).toMatchObject({
+      paginationMode: 'legacy',
+    });
+
+    vi.clearAllMocks();
+
+    const inboxDefault = await load({
+      url: new URL('http://localhost/duplicates'),
+      locals: {
+        db: {},
+        config: { PAPERLESS_URL: 'http://paperless.internal' },
+      },
+    } as never);
+
+    expect(mocks.getDuplicateGroups).not.toHaveBeenCalled();
+    expect(mocks.listDuplicateInbox).toHaveBeenCalledWith({}, { queue: 'pending', limit: 50 });
+    expect(inboxDefault).toMatchObject({
+      paginationMode: 'inbox',
+    });
+  });
+
+  it.each([
+    'queue=pending&minConfidence=99',
+    'queue=pending&maxConfidence=-0.5',
+    'queue=pending&minConfidence=0.8&maxConfidence=0.5',
+    'minConfidence=99',
+    'minConfidence=-0.1',
+    'maxConfidence=1.5',
+    'minConfidence=not-a-number',
+    'limit=999',
+    'offset=-1',
+  ])('rejects invalid query parameters with HTTP 400 (%s)', async (query) => {
+    await expect(
+      load({
+        url: new URL(`http://localhost/duplicates?${query}`),
+        locals: {
+          db: {},
+          config: { PAPERLESS_URL: 'http://paperless.internal' },
+        },
+      } as never),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.listDuplicateInbox).not.toHaveBeenCalled();
+    expect(mocks.getDuplicateGroups).not.toHaveBeenCalled();
+  });
 });

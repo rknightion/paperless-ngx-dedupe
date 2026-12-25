@@ -1,6 +1,8 @@
 ---
 title: API Reference
 description: Use the Paperless NGX Dedupe REST API for synchronization, duplicate analysis, AI processing, configuration, and review.
+kind: reference
+reader: integrator
 ---
 
 # API Reference
@@ -58,8 +60,7 @@ Errors return:
   each `path` is an array of strings and each `message` is a sanitized string.
 
 The fixed messages and validation issue contract are defined in
-`packages/core/src/contracts/api.ts`. The legacy `apiError(code, 'text')` form discards
-its message string; new code should use the context form described in `AGENTS.md`.
+`packages/core/src/contracts/api.ts`.
 
 ### Endpoints That Do Not Use the Envelope
 
@@ -148,6 +149,13 @@ Only server-thread metrics are exposed; worker sync, analysis and AI processing 
 ### GET /api/v1/dashboard
 
 Returns summary cards and top correspondents.
+
+### GET /api/v1/dashboard/readiness
+
+Runs a bounded Paperless connectivity probe (`timeout: 5000ms`, zero retries) asynchronously
+from initial dashboard rendering and returns `{ paperless, firstRunChecklist }`. When
+unavailable, `paperless` carries a redacted failure `category` and `message` without raw error
+text or credentials.
 
 ### GET /api/v1/dashboard/first-run-checklist
 
@@ -253,7 +261,7 @@ List jobs.
 
 Query params:
 
-- `type`: `sync | analysis | batch_operation | ai_processing | ai_apply | ai_revert | custom_field_discovery`
+- `type`: `sync | analysis | batch_operation | duplicate_restore | ai_processing | ai_apply | ai_revert | custom_field_discovery`
 - `status`: `pending | running | paused | completed | failed | cancelled`
 - `limit`: `1..200` in the legacy list mode, which returns a job array in `data`.
 - `active`: `true` returns only pending, running and paused jobs in the legacy list mode.
@@ -267,6 +275,11 @@ response. This mode validates `type` and `status` against the values above. Its 
 is an array of history items; `meta` contains `nextCursor` (null at the end), `pageSize`,
 `filters: { type, status }` (null for absent filters), and job-history `counts: { clearable: number }`.
 Invalid pagination, cursor or cursor-mode filters return `400 VALIDATION_FAILED`.
+Each history item contains `key`, `type`, `status`, `progress`, `startedAt`, `completedAt`,
+`createdAt`, `failureSummary` and `controls`. `failureSummary` is null unless the job failed;
+otherwise it contains a redacted `category` and `summary`. `controls` contains boolean
+`canCancel`, `canPause`, `canResume`, `canRetry` and `canDismiss` fields. The opaque `key`
+can identify the job in the control endpoints below, but not in the single-job or progress endpoints.
 
 ### DELETE /api/v1/jobs
 
@@ -325,7 +338,9 @@ Missing jobs return `404 NOT_FOUND`; stream events do not use the JSON envelope.
 
 ### POST /api/v1/jobs/:jobId/cancel
 
-Cancels a pending/running job.
+Cancels a pending, running or paused job. A running worker stops at its next checkpoint; work
+already completed is not undone. No body or query parameters are required. Returns `404 NOT_FOUND`
+for a missing job or `409 CONFLICT` when it cannot be cancelled.
 
 ```json
 { "data": { "jobId": "...", "status": "cancelled" } }
@@ -384,9 +399,9 @@ and invalid values are also rejected.
 
 ### POST /api/v1/config/test-connection
 
-Tests Paperless connectivity using the runtime environment configuration. The endpoint does not
-accept a request body, preventing browser-supplied connection credentials from entering server
-state or diagnostics.
+Tests Paperless connectivity using the runtime environment configuration. The endpoint ignores
+request bodies, so browser-supplied connection credentials do not enter server state or diagnostics.
+It queries statistics and the document count with a 5000ms timeout per request and no retries.
 
 Success:
 
@@ -399,6 +414,21 @@ Success:
   }
 }
 ```
+
+Failure (HTTP 200 with a redacted category, no raw error text or credentials):
+
+```json
+{
+  "data": {
+    "connected": false,
+    "category": "authentication",
+    "message": "Paperless-NGX authentication failed (authentication)",
+    "hint": "Check PAPERLESS_API_TOKEN or PAPERLESS_USERNAME and PAPERLESS_PASSWORD."
+  }
+}
+```
+
+Categories: `authentication`, `timeout`, `tls`, `unreachable`, `http_error`, `invalid_response`.
 
 ### GET /api/v1/config/dedup
 
@@ -625,7 +655,9 @@ The neighbour follows inbox order: confidence descending, creation time descendi
 descending. Its position is calculated from the current group even after that group's status
 changes. Confidence range filters do not affect this neighbour.
 
-The detail page defaults to the pending queue when opened without valid inbox return filters.
+The detail page defaults to the pending queue when opened without valid inbox return filters. Its
+[navigation controls](getting-started.md#5-review-duplicates) also respect valid confidence bounds,
+unlike this API neighbour.
 **Not a Duplicate** and **Keep All** advance by default; **Skip** advances without changing status.
 The **Go to next group after an action** preference is saved in this browser. The delete flow keeps
 its existing recycle-bin result screen.
@@ -773,7 +805,8 @@ Returns the full updated config.
 
 ### GET /api/v1/ai/models
 
-Returns the available OpenAI models. No query parameters are required or consumed.
+Returns the preset OpenAI models. Custom model IDs are also accepted in configuration. No query
+parameters are required or consumed.
 
 ```json
 {
@@ -784,6 +817,42 @@ Returns the available OpenAI models. No query parameters are required or consume
   ]
 }
 ```
+
+### POST /api/v1/ai/test-connection
+
+Tests the server-configured AI provider using a small synthetic structured-output extraction call
+on the configured `AI_OPENAI_API_STYLE` (`responses` or `chat`). It never reads or sends stored
+document content, and never accepts browser-supplied credentials or endpoint URLs. An optional
+strict JSON body `{ "model": "custom-model" }` overrides only the model ID for the check.
+
+The call has no retries and is capped at 15000ms, or the configured timeout if shorter. A success
+returns `{ connected: true, model, apiStyle, usage: { promptTokens, completionTokens } }`.
+When a positive monthly AI budget is configured under automation settings, the probe reserves and
+reconciles usage against it and refuses with `budget_exceeded` if the monthly budget is exhausted.
+If scheduled AI is enabled with no positive budget, the probe is also refused. Failed probes return
+`{ connected: false, category, message, hint }`
+with one of the redacted categories: `authentication`, `timeout`, `tls`, `unreachable`,
+`rate_limit`, `quota_exceeded`, `budget_exceeded`, `api_style_mismatch`, `invalid_response`,
+`http_error`, or `configuration`.
+
+### POST /api/v1/ai/prompt-preview
+
+Runs one synchronous extraction preview against one explicitly selected local document using an
+unsaved `promptTemplate` (and optional unsaved prompt, model, reference, or confidence overrides)
+without changing saved settings, stored AI results, or Paperless-NGX documents.
+
+Requires strict JSON with `documentId` (1 to 128 characters) and `promptTemplate` (1 to 50000
+characters). Disabled AI or missing document OCR content returns `400`; invalid JSON, schema
+errors, or invalid `tagAliasMap` YAML return `400 VALIDATION_FAILED`; a missing document returns
+`404 NOT_FOUND`; invalid custom-field policy returns `409 CONFLICT`; upstream Paperless errors
+return `502 BAD_GATEWAY`.
+
+On success, returns `{ ok: true, document, model, apiStyle, suggestions, confidence, gates, usage, estimatedCostUsd, durationMs }`.
+The response never includes raw OCR text, the assembled prompt, evidence quotes, or raw provider
+error details. When a positive monthly AI budget is configured or scheduled AI is enabled, the
+preview reserves and reconciles token usage against the monthly budget and returns
+`{ ok: false, category, message, hint }` with `budget_exceeded` when the budget is exhausted.
+Provider failures use the same redacted failure shape and categories as `POST /api/v1/ai/test-connection`.
 
 ### POST /api/v1/ai/process
 
@@ -837,7 +906,10 @@ Query params:
 - `minConfidence`, `maxConfidence`: filter by confidence range (`0..1`)
 - `provider`: filter by AI provider name
 - `model`: filter by AI model name
+- `changedOnly`: `true` includes results with a changed title, correspondent, document type or tags, or at least one suggested custom field
 - `limit`, `offset`
+
+Confidence filters use the four-field average described in [AI processing](ai-processing.md#confidence-thresholds).
 
 ```json
 {
@@ -848,7 +920,7 @@ Query params:
       "suggestedCorrespondent": "Amazon",
       "suggestedDocumentType": "Invoice",
       "suggestedTags": ["shopping", "2024"],
-      "confidence": { "correspondent": 0.95, "documentType": 0.90, "tags": 0.80 },
+      "confidence": { "title": 0.90, "correspondent": 0.95, "documentType": 0.90, "tags": 0.80 },
       "currentCorrespondent": null,
       "appliedStatus": "pending_review"
     }
@@ -865,7 +937,7 @@ Returns full details for a single result, including token counts and processing 
 
 ### POST /api/v1/ai/results/:id/reprocess
 
-Reprocesses one result synchronously on the standard tier and replaces the local suggestion;
+Reprocesses one result synchronously and replaces the local suggestion;
 it does not apply metadata to Paperless-NGX. No body is required. Optional `mode=inbox`
 selects the inbox error context. Returns `data: { reprocessed: true, resultId: string }`.
 Disabled AI or a missing provider key returns `400 BAD_REQUEST`; a missing result returns
@@ -1087,6 +1159,7 @@ Optional filter query params:
 - `status`, `search`, `failed` (`true`), `minConfidence`, `maxConfidence`, `provider`, `model`, `changedOnly` (`true`)
 
 Returns grouped result counts and summaries.
+Confidence bands and filters use the same average as the [AI review](ai-processing.md#confidence-thresholds).
 
 ### POST /api/v1/ai/results/:id/revert/preview
 
@@ -1383,7 +1456,10 @@ Requires JSON `{ "groupIds": ["group-id"] }`, with 1 to 50000 nonempty strings.
 Returns `data: { planToken, expiresAt, groupCount, documentCount, groups }`.
 `planToken` is the opaque token for execution, `expiresAt` is an ISO timestamp, and counts
 are numbers. Each group contains `groupId`, `updatedAt`, `primaryDocumentId`,
-`primaryPaperlessId` and `nonPrimaryDocuments: [{ documentId, paperlessId }]`.
+`primaryPaperlessId`, `primaryDocument` and `nonPrimaryDocuments`. Each document in the last
+two fields has `documentId`, `paperlessId`, `title`, `correspondent` and `createdDate`;
+`correspondent` and `createdDate` can be null. Display metadata is returned in the preview
+but is not stored in the frozen plan.
 For selections above 10000 groups, send sequential preview requests with at most 10000 IDs each.
 Include the previous response's `planToken` in each later request. Each response returns a new
 combined token and the full frozen selection, up to 50000 groups. Earlier plans are unchanged;

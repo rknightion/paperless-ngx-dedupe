@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  adaptCustomFieldDiscoveryV2ToLegacy,
   scanCustomFieldCandidatesV2,
   type CustomFieldDiscoveryPageSourceV2,
   type CustomFieldDiscoverySourceItemV2,
@@ -467,7 +466,6 @@ describe('scanCustomFieldCandidatesV2', () => {
       candidates: [],
     });
     expect(result.diagnostics.scan.truncation).toContain('source_changed');
-    expect(() => adaptCustomFieldDiscoveryV2ToLegacy(result)).toThrow(/incomplete|stale/i);
   });
 
   it('validates snapshots, detects cursor cycles and overreads, and honours cancellation', async () => {
@@ -606,7 +604,6 @@ describe('scanCustomFieldCandidatesV2', () => {
         },
       },
     });
-    expect(() => adaptCustomFieldDiscoveryV2ToLegacy(result)).toThrow(/incomplete|stale/i);
   });
 
   it('only exposes opaque source and domain identifiers and rejects sensitive labels', async () => {
@@ -938,22 +935,29 @@ describe('scanCustomFieldCandidatesV2', () => {
     });
   }, 20_000);
 
-  it('offers a safe compatibility projection without restoring OCR examples', async () => {
-    const { source } = pageSource(documents(3, () => 'Payment Status: Paid'));
-    const result = await scanCustomFieldCandidatesV2(source, { minimumGlobalDocuments: 3 });
+  it('excludes first-class Paperless metadata and configured existing custom fields', async () => {
+    const corpus = documents(5, (index) =>
+      [
+        `Account Number: ACC-${String(index + 1).padStart(4, '0')}`,
+        `Payment Status: ${index % 2 === 0 ? 'Paid' : 'Open'}`,
+        'Document Type: Invoice',
+        'Correspondent: Utility Co',
+      ].join('\n'),
+    );
 
-    const legacy = adaptCustomFieldDiscoveryV2ToLegacy(result);
-
-    expect(legacy).toMatchObject({
-      documentsScanned: 3,
-      documentsWithOcr: 3,
-      minimumDocumentCount: 3,
-      candidates: [
-        expect.objectContaining({
-          name: 'Payment Status',
-          examples: [],
-        }),
-      ],
+    const baseline = await scanCustomFieldCandidatesV2(pageSource(corpus).source, {
+      minimumGlobalDocuments: 3,
     });
+    const filtered = await scanCustomFieldCandidatesV2(pageSource(corpus).source, {
+      minimumGlobalDocuments: 3,
+      existingFieldNames: ['  account   number '],
+    });
+
+    expect(baseline.candidates).toHaveLength(2);
+    expect(baseline.candidates.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Account Number', 'Payment Status']),
+    );
+    expect(filtered.candidates.map(({ name }) => name)).toEqual(['Payment Status']);
+    expect(filtered.runKey).not.toBe(baseline.runKey);
   });
 });

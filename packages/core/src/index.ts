@@ -104,7 +104,6 @@ export { migrateDatabase } from './db/migrate.js';
 // Reviewed mutations
 export {
   claimDuplicateDeletionPlan,
-  consumeDuplicateDeletionPlan,
   completeDuplicateDeletionPlan,
   createDuplicateDeletionPlan,
   finalizeDuplicateGroupLocally,
@@ -236,6 +235,7 @@ export {
 export {
   createJob,
   getJob,
+  getJobByHistoryKey,
   listJobs,
   listJobHistory,
   getJobHistoryCounts,
@@ -256,8 +256,26 @@ export type {
   JobHistoryQuery,
   JobHistoryPage,
   JobHistoryItem,
+  LegacyJob,
 } from './jobs/manager.js';
 export { JobHistoryQueryError } from './jobs/manager.js';
+export {
+  AI_JOB_TYPES,
+  PAPERLESS_WRITING_JOB_TYPES,
+  RETRYABLE_JOB_TYPES,
+  getJobControls,
+  getJobRetryPolicyRejection,
+  isPublicHistoryKey,
+  summarizeJobFailure,
+} from './jobs/controls.js';
+export type {
+  JobControlCandidate,
+  JobControlPolicy,
+  JobControls,
+  JobFailureCategory,
+  JobFailureSummary,
+  JobRetryPolicyRejection,
+} from './jobs/controls.js';
 
 // Worker Infrastructure
 export { launchWorker } from './jobs/worker-launcher.js';
@@ -388,7 +406,6 @@ export {
   batchSetStatus,
   buildGroupWhere,
   archiveAndDeleteMembers,
-  backfillDeletedGroupArchives,
   removeMemberFromGroup,
   removeDocumentFromAllGroups,
   StatusTransitionError,
@@ -453,7 +470,12 @@ export {
   AI_CONFIG_PREFIX,
   aiFieldSelectionSchema,
 } from './ai/types.js';
-export type { AiConfig, AiBatchResult, AiFieldSelection } from './ai/types.js';
+export type {
+  AiConfig,
+  AiBatchResult,
+  AiFieldSelection,
+  AiFieldSelectionInput,
+} from './ai/types.js';
 export { DEFAULT_TAG_ALIAS_MAP } from './ai/tag-alias-defaults.js';
 export { validateTagAliasYaml } from './ai/tag-alias-validation.js';
 export type { TagAliasValidationResult } from './ai/tag-alias-validation.js';
@@ -466,7 +488,11 @@ export type {
   AiFailureType,
   RateLimitInfo,
 } from './ai/providers/types.js';
-export { AiExtractionError, aiExtractionResponseSchema } from './ai/providers/types.js';
+export {
+  AiExtractionError,
+  aiExtractionResponseSchema,
+  aiExtractionResponseParseSchema,
+} from './ai/providers/types.js';
 export { createAiProvider, createInteractiveAiProvider } from './ai/providers/factory.js';
 export { buildPromptParts, truncateContent } from './ai/prompt.js';
 export type { PromptParts, BuildPromptOptions } from './ai/prompt.js';
@@ -512,17 +538,13 @@ export type {
   UnprocessedDocument,
   UnprocessedDocumentFilters,
 } from './ai/queries.js';
-export { normalizeSuggestedLabel, normalizeSuggestedTags } from './ai/normalize.js';
-export { discoverCustomFieldCandidates } from './ai/custom-field-discovery.js';
-export type {
-  CustomFieldCandidate,
-  CustomFieldDiscoveryOptions,
-  CustomFieldDiscoveryResult,
-} from './ai/custom-field-discovery.js';
 export {
-  adaptCustomFieldDiscoveryV2ToLegacy,
-  scanCustomFieldCandidatesV2,
-} from './ai/custom-field-discovery-v2.js';
+  normalizeSuggestedLabel,
+  normalizeSuggestedTags,
+  normalizeSuggestedDate,
+  normalizePaperlessDate,
+} from './ai/normalize.js';
+export { scanCustomFieldCandidatesV2 } from './ai/custom-field-discovery-v2.js';
 export type {
   CustomFieldCandidateV2,
   CustomFieldDiscoveryOptionsV2,
@@ -616,6 +638,21 @@ export {
 } from './ai/budget.js';
 export type { AiBudgetReservationView } from './ai/budget.js';
 export { clearAiResultHistory, replaceAiResultWithRevision } from './ai/history.js';
+export {
+  previewAiPrompt,
+  promptPreviewInputSchema,
+  PromptPreviewDocumentNotFoundError,
+  PromptPreviewNoContentError,
+  PromptPreviewValidationError,
+} from './ai/prompt-preview.js';
+export type {
+  AiPromptPreviewCustomField,
+  AiPromptPreviewFailure,
+  AiPromptPreviewResult,
+  AiPromptPreviewSuccess,
+  PreviewAiPromptOptions,
+  PromptPreviewInput,
+} from './ai/prompt-preview.js';
 export { sendNotification } from './notifications/send.js';
 export type { NotificationConfig, NotificationDelivery } from './notifications/send.js';
 export type { NotificationEvent } from './notifications/format.js';
@@ -637,7 +674,7 @@ export {
 } from './review/restore.js';
 export type { CompletedDeletionRun } from './review/restore.js';
 
-export { getNextDuplicateGroupId } from './queries/duplicates.js';
+export { getNextDuplicateGroupId, getPreviousDuplicateGroupId } from './queries/duplicates.js';
 
 export { duplicatePairDecision } from './schema/sqlite/duplicates.js';
 export {

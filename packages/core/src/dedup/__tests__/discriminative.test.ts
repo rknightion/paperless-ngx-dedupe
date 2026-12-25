@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { extractDiscriminativeTokens, computeDiscriminativeScore } from '../discriminative.js';
+import {
+  extractDiscriminativeTokens,
+  computeDiscriminativeScore,
+  computeDiscriminativeScoreFromTokens,
+  emptyDiscriminativeTokens,
+} from '../discriminative.js';
 
 describe('extractDiscriminativeTokens', () => {
   // ── Dates ───────────────────────────────────────────────────────────
@@ -563,3 +568,37 @@ it('reads amounts without quadratic scanning of a long digit-and-comma run', () 
   );
   expect([...amounts]).toEqual(expect.arrayContaining(['1234.56', '2345.67', '12345678.90']));
 }, 120_000);
+
+describe('computeDiscriminativeScoreFromTokens', () => {
+  it('matches computeDiscriminativeScore across empty, identical, partial, and disjoint inputs', () => {
+    const cases: [string, string][] = [
+      ['plain text without tokens', 'another plain sentence'],
+      ['statement date 01/15/2024 total $500.00', 'plain text without tokens'],
+      [
+        'statement 01/15/2024 14:30 account 123456789 balance $1,234.56 out: lhr - jfk',
+        'statement 01/15/2024 14:30 account 123456789 balance $1,234.56 out: lhr - jfk',
+      ],
+      [
+        'invoice inv-2024-001 01/15/2024 09:00 $100.00 account 111111 from lhr to jfk',
+        'invoice inv-2024-002 02/15/2024 17:30 $200.00 account 222222 from cdg to ams',
+      ],
+      [
+        'statement 01/15/2024 account 123456789 balance $1,234.56',
+        'statement 01/15/2024 account 123456789 balance $2,345.67',
+      ],
+    ];
+
+    for (const [text1, text2] of cases) {
+      const fromText = computeDiscriminativeScore(text1, text2);
+      const fromTokens = computeDiscriminativeScoreFromTokens(
+        extractDiscriminativeTokens(text1),
+        extractDiscriminativeTokens(text2),
+      );
+      expect(Object.is(fromTokens, fromText)).toBe(true);
+    }
+
+    const empty = emptyDiscriminativeTokens();
+    expect(empty.total).toBe(0);
+    expect(computeDiscriminativeScoreFromTokens(empty, empty)).toBe(1.0);
+  });
+});
