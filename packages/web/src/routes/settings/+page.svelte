@@ -1003,6 +1003,8 @@
       <div class="border-soft mt-6 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showAdvanced}
           onclick={() => (showAdvanced = !showAdvanced)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1384,6 +1386,8 @@
       <div class="border-soft mt-6 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showPrompt}
           onclick={() => (showPrompt = !showPrompt)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1497,6 +1501,8 @@
           <div class="mt-3">
             <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
             <button
+              type="button"
+              aria-expanded={showTagAliases}
               onclick={() => (showTagAliases = !showTagAliases)}
               class="text-accent hover:text-accent-hover text-sm font-medium"
             >
@@ -1633,6 +1639,8 @@
       <div class="border-soft mt-4 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showAiAdvanced}
           onclick={() => (showAiAdvanced = !showAiAdvanced)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1750,6 +1758,8 @@
 
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showConfidenceFields}
           onclick={() => (showConfidenceFields = !showConfidenceFields)}
           class="text-accent hover:text-accent-hover mt-3 text-sm font-medium"
         >
