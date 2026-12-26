@@ -37,7 +37,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
       deletionRuns: listCompletedDeletionRuns(
         locals.db,
         page.items.length,
-        page.items.filter((group) => group.status === 'deleted').map((group) => group.id),
+        page.items.map((group) => group.id),
       ),
       total: totalByQueue[page.query.queue],
       limit: page.query.limit,
@@ -80,7 +80,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     deletionRuns: listCompletedDeletionRuns(
       locals.db,
       result.items.length,
-      result.items.filter((group) => group.status === 'deleted').map((group) => group.id),
+      result.items.map((group) => group.id),
     ),
     total: result.total,
     limit: result.limit,

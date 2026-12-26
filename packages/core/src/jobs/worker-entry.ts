@@ -7,6 +7,7 @@ import {
   completeJob,
   failJob,
   getJob,
+  recordCancelledJobResult,
   releaseCancelledJobLease,
 } from './manager.js';
 import { createLogger } from '../logger.js';
@@ -215,11 +216,18 @@ export async function runWorkerTaskWithData(
     });
   } catch (error) {
     if (error instanceof CancellationError) {
+      if (error.result !== undefined) {
+        recordCancelledJobResult(db, jobId, error.result);
+      }
       logger.info({ jobId }, 'Worker task cancelled');
       return;
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    failJob(db, jobId, errorMessage, executionToken);
+    const partialResult =
+      error instanceof Error && 'result' in error
+        ? (error as Error & { result?: unknown }).result
+        : undefined;
+    failJob(db, jobId, errorMessage, executionToken, partialResult);
     logger.error({ jobId, error: errorMessage }, 'Worker task failed');
     if (process.env.NOTIFY_URL) {
       try {
@@ -249,7 +257,10 @@ export async function runWorkerTaskWithData(
 }
 
 export class CancellationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    public readonly result?: unknown,
+  ) {
     super(message);
     this.name = 'CancellationError';
   }

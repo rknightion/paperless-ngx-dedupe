@@ -25,6 +25,7 @@
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
   import XCircleIcon from 'phosphor-svelte/lib/XCircleIcon';
   import DeletionPlanList from './DeletionPlanList.svelte';
+  import UndoDeletion from './UndoDeletion.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
 
@@ -225,7 +226,7 @@
             const outcome = resolveDeletionOutcome(event);
             deletionRun = outcome.deletionRun;
             showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-            if (outcome.outcome !== 'completed') {
+            if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
               feedback = {
                 tone: outcome.tone === 'error' ? 'error' : 'warning',
                 message: outcome.message,
@@ -328,6 +329,9 @@
     >
       {feedback.message}
     </span>
+    {#if !showRecycleBinPrompt && deletionRun}
+      <UndoDeletion run={deletionRun} />
+    {/if}
   {/if}
 </div>
 

@@ -19,6 +19,7 @@ import {
 } from '../scheduler/coordinator.js';
 import type { OperationKind } from '../scheduler/store.js';
 import { document } from '../schema/sqlite/documents.js';
+import { summarizeDuplicateDeletionCheckpoints } from '../review/mutation-plans.js';
 import { createLogger } from '../logger.js';
 import {
   getJobControls,
@@ -500,7 +501,13 @@ export function completeJob(
   if (transitioned && type) jobsTotal().add(1, { type, outcome: 'completed' });
 }
 
-export function failJob(db: AppDatabase, id: string, error: string, executionToken?: string): void {
+export function failJob(
+  db: AppDatabase,
+  id: string,
+  error: string,
+  executionToken?: string,
+  result?: unknown,
+): void {
   const existing = db
     .select({ type: job.type, attempt: job.attempt })
     .from(job)
@@ -519,6 +526,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
   const nowIso = now.toISOString();
   const attempt = existing?.attempt ?? 0;
   const retryable = classifyAutomatedFailure(error) === 'transient';
+  const resultJson = result !== undefined ? JSON.stringify(result) : undefined;
 
   if (existing && retryable && attempt < AUTOMATED_RETRY_DELAYS_MS.length) {
     const nextAttempt = attempt + 1;
@@ -538,6 +546,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
           attempt: nextAttempt,
           nextAttemptAt,
           terminalReason: null,
+          ...(resultJson !== undefined ? { resultJson } : {}),
         })
         .where(
           executionToken
@@ -576,6 +585,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
         completedAt: nowIso,
         executionToken: null,
         terminalReason,
+        ...(resultJson !== undefined ? { resultJson } : {}),
       })
       .where(
         executionToken
@@ -659,7 +669,7 @@ export function retryDeadLetterJob(db: AppDatabase, id: string): boolean {
         `UPDATE job
          SET status = 'pending', error_message = NULL, completed_at = NULL, attempt = 0,
              started_at = NULL, execution_token = NULL, next_attempt_at = NULL,
-             terminal_reason = NULL
+             terminal_reason = NULL, result_json = NULL
          WHERE id = ? AND status = 'failed'`,
       )
       .run(id);
@@ -781,6 +791,7 @@ export function resumeJob(db: AppDatabase, id: string): boolean {
 }
 
 export function cancelJob(db: AppDatabase, id: string): boolean {
+  const sqlite = sqliteFor(db);
   const cancelled = db.transaction(
     (tx) => {
       const existing = tx
@@ -790,9 +801,27 @@ export function cancelJob(db: AppDatabase, id: string): boolean {
         .get();
       if (!existing || ['completed', 'failed', 'cancelled'].includes(existing.status!)) return null;
 
+      let resultJson: string | undefined;
+      if (existing.type === 'batch_operation') {
+        const plan = sqlite
+          .prepare(
+            `SELECT id FROM reviewed_mutation_plan
+             WHERE claimed_by_job_id = ? AND operation = 'duplicate_delete'`,
+          )
+          .get(id) as { id: string } | undefined;
+        if (plan) {
+          resultJson = JSON.stringify(summarizeDuplicateDeletionCheckpoints(sqlite, plan.id));
+        }
+      }
+
       const now = new Date().toISOString();
       tx.update(job)
-        .set({ status: 'cancelled', completedAt: now, executionToken: null })
+        .set({
+          status: 'cancelled',
+          completedAt: now,
+          executionToken: null,
+          ...(resultJson !== undefined ? { resultJson } : {}),
+        })
         .where(eq(job.id, id))
         .run();
       tx.update(dispatchIntent)
@@ -810,6 +839,14 @@ export function cancelJob(db: AppDatabase, id: string): boolean {
   if (!cancelled) return false;
   if (cancelled.type) jobsTotal().add(1, { type: cancelled.type, outcome: 'cancelled' });
   return true;
+}
+
+/** Persist a final partial result snapshot produced while a cancelled worker unwinds. */
+export function recordCancelledJobResult(db: AppDatabase, id: string, result: unknown): void {
+  db.update(job)
+    .set({ resultJson: JSON.stringify(result) })
+    .where(and(eq(job.id, id), eq(job.status, 'cancelled')))
+    .run();
 }
 
 /** Release a cancelled worker's lease only after its task function has stopped. */

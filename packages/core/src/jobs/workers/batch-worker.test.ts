@@ -1119,6 +1119,88 @@ describe('reviewed duplicate deletion worker', () => {
     });
     expect(listCompletedDeletionRuns(local.db, 20).map((run) => run.planId)).toContain(retryPlanId);
 
+    // Running cancellation between groups records the unwound checkpoint summary and exposes undo once the lease is released.
+    seedGroup(local.db, 'group-5', 'doc-e1', 701, 'doc-e2', 702);
+    seedGroup(local.db, 'group-6', 'doc-f1', 801, 'doc-f2', 802);
+    const cancelPreview = createDuplicateDeletionPlan(local.db, ['group-5', 'group-6'], { now });
+    const cancelJobId = createJob(local.db, JobType.BATCH_OPERATION, {
+      planToken: cancelPreview.token,
+    });
+    let cancelledInFlight = false;
+    const cancelClient = {
+      deleteDocument: vi.fn(async () => undefined),
+    };
+    await runWorkerTaskWithData(
+      (ctx, onProgress) =>
+        executeReviewedDuplicateDeletion(ctx, onProgress, cancelClient, now, {
+          afterRemoteDelete: () => {
+            if (!cancelledInFlight) {
+              cancelledInFlight = cancelJob(ctx.db, cancelJobId);
+            }
+          },
+        }),
+      {
+        jobId: cancelJobId,
+        dbPath: databasePath,
+        executionToken: 'exec-partial-cancel',
+        taskData: { planToken: cancelPreview.token },
+      },
+      () => {},
+    );
+    expect(cancelledInFlight).toBe(true);
+    const unwoundCancelJob = getJob(local.db, cancelJobId);
+    expect(unwoundCancelJob?.status).toBe('cancelled');
+    const unwoundResult = JSON.parse(unwoundCancelJob?.resultJson ?? 'null');
+    expect(unwoundResult).toMatchObject({
+      planId: expect.any(String),
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 1,
+    });
+    expect(listCompletedDeletionRuns(local.db, 20)).toContainEqual(
+      expect.objectContaining({
+        planId: unwoundResult.planId,
+        documentsDeleted: 1,
+        groups: ['group-5'],
+      }),
+    );
+
+    // All-conflicted completion records 0 deleted, 1 conflict, and does not appear as a restorable run.
+    const conflictPreview = createDuplicateDeletionPlan(local.db, ['group-6'], { now });
+    local.db
+      .update(duplicateGroup)
+      .set({ updatedAt: '2026-07-24T12:00:00.000Z' })
+      .where(eq(duplicateGroup.id, 'group-6'))
+      .run();
+    const conflictJobId = createJob(local.db, JobType.BATCH_OPERATION, {
+      planToken: conflictPreview.token,
+    });
+    const noDeleteClient = { deleteDocument: vi.fn() };
+    await runWorkerTaskWithData(
+      (ctx, onProgress) => executeReviewedDuplicateDeletion(ctx, onProgress, noDeleteClient, now),
+      {
+        jobId: conflictJobId,
+        dbPath: databasePath,
+        executionToken: 'exec-all-conflict',
+        taskData: { planToken: conflictPreview.token },
+      },
+      () => {},
+    );
+    expect(noDeleteClient.deleteDocument).not.toHaveBeenCalled();
+    const conflictJob = getJob(local.db, conflictJobId);
+    expect(conflictJob?.status).toBe('completed');
+    const conflictResult = JSON.parse(conflictJob?.resultJson ?? 'null');
+    expect(conflictResult).toMatchObject({
+      deletedDocuments: 0,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 0,
+      conflicts: [{ groupId: 'group-6', reason: 'changed' }],
+      errors: [],
+    });
+    expect(listCompletedDeletionRuns(local.db, 20).map((run) => run.planId)).not.toContain(
+      conflictResult.planId,
+    );
+
     local.sqlite.close();
   });
 });

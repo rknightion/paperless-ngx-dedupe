@@ -18,6 +18,7 @@ import {
   resolveAiProcessingOutcome,
   resolveDeletionOutcome,
   resolveRestoreOutcome,
+  resolveWizardDeletionSummary,
   restoreDisconnectedOutcome,
   runJobControlRequest,
 } from './job-workflows';
@@ -333,6 +334,117 @@ describe('workflow terminal outcomes (AC2)', () => {
     expect(disconnected.deletionRun).toBeNull();
     expect(disconnected.tone).toBe('warning');
     expect(disconnected.message.toLowerCase()).not.toContain('failed');
+  });
+
+  it('builds honest wizard deletion summaries with actual processed and conflict counts', () => {
+    const clean = resolveWizardDeletionSummary(
+      resolveDeletionOutcome({
+        status: 'completed',
+        planId: 'plan-clean',
+        deletedDocuments: 2,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 2,
+        conflicts: [],
+      }),
+    );
+    expect(clean).toMatchObject({
+      outcome: 'completed',
+      success: true,
+      tone: 'success',
+      heading: 'Operation Complete',
+      processed: 2,
+      errors: [],
+    });
+
+    const allConflicted = resolveWizardDeletionSummary(
+      resolveDeletionOutcome({
+        status: 'completed',
+        planId: 'plan-all-conflict',
+        deletedDocuments: 0,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 0,
+        conflicts: [
+          { groupId: 'g1', reason: 'changed' },
+          { groupId: 'g2', reason: 'missing' },
+        ],
+      }),
+    );
+    expect(allConflicted).toMatchObject({
+      outcome: 'completed',
+      success: false,
+      tone: 'warning',
+      heading: 'No Documents Deleted',
+      processed: 0,
+    });
+    expect(allConflicted.summary).toContain('2');
+
+    const partialConflict = resolveWizardDeletionSummary(
+      resolveDeletionOutcome({
+        status: 'completed',
+        planId: 'plan-mixed',
+        deletedDocuments: 1,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 1,
+        conflicts: [{ groupId: 'g2', reason: 'changed' }],
+      }),
+    );
+    expect(partialConflict).toMatchObject({
+      outcome: 'completed',
+      success: false,
+      tone: 'warning',
+      heading: 'Completed with Conflicts',
+      processed: 1,
+    });
+
+    const alreadyMissingOnly = resolveDeletionOutcome({
+      status: 'completed',
+      planId: 'plan-missing',
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 1,
+      deletedGroups: 1,
+      conflicts: [],
+    });
+    expect(alreadyMissingOnly.openRecycleBinPrompt).toBe(false);
+    expect(alreadyMissingOnly.deletionRun).toBeNull();
+    expect(alreadyMissingOnly.tone).toBe('warning');
+    expect(resolveWizardDeletionSummary(alreadyMissingOnly)).toMatchObject({
+      outcome: 'completed',
+      success: false,
+      tone: 'warning',
+      processed: 1,
+    });
+
+    const partialFailed = resolveWizardDeletionSummary(
+      resolveDeletionOutcome({
+        status: 'failed',
+        planId: 'plan-partial-fail',
+        deletedDocuments: 1,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 1,
+        errors: [{ groupId: 'g2', code: 'paperless_delete_failed', retryable: false }],
+      }),
+    );
+    expect(partialFailed).toMatchObject({
+      outcome: 'failed',
+      success: false,
+      tone: 'error',
+      heading: 'Operation Failed',
+      processed: 1,
+    });
+
+    const withinGroupPartial = resolveDeletionOutcome({
+      status: 'failed',
+      planId: 'plan-within-group',
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 0,
+      errors: [{ groupId: 'g1', code: 'paperless_delete_failed', retryable: false }],
+    });
+    expect(withinGroupPartial.deletionRun).toEqual({
+      planId: 'plan-within-group',
+      documentsDeleted: 1,
+      groupCount: 1,
+    });
   });
 
   it('reports restore success only when the restore job completed', () => {
