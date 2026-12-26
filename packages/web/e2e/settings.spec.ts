@@ -261,6 +261,33 @@ test.describe('Settings Page', () => {
     await expect(page.locator('#num-perms')).not.toBeVisible();
   });
 
+  test('all five settings disclosures expose their expanded state', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+    const dedup = page.getByRole('tabpanel', { name: 'Deduplication' });
+    const dedupAdvanced = dedup.getByRole('button', { name: /Advanced Settings/ });
+    await expect(dedupAdvanced).toHaveAttribute('type', 'button');
+    await expect(dedupAdvanced).toHaveAttribute('aria-expanded', 'false');
+    await dedupAdvanced.click();
+    await expect(dedupAdvanced).toHaveAttribute('aria-expanded', 'true');
+
+    await page.getByRole('tab', { name: 'AI Processing' }).click();
+    await page.getByRole('checkbox', { name: 'Enable Tag Alias Mapping' }).check();
+    const ai = page.getByRole('tabpanel', { name: 'AI Processing' });
+    for (const name of [
+      /Prompt Template/,
+      /Tag Alias Map/,
+      /Advanced Settings/,
+      /Per-Field Thresholds/,
+    ]) {
+      const disclosure = ai.getByRole('button', { name });
+      await expect(disclosure).toHaveAttribute('type', 'button');
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+      await disclosure.click();
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    }
+  });
+
   test('deprecated autoAnalyze round trips while the settings form still saves', async ({
     page,
     request,

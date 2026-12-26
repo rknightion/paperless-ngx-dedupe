@@ -116,6 +116,10 @@ test.describe('Duplicates List Page', () => {
     await expect(sortSelect.locator('option[value="confidence"]')).toHaveText('Confidence');
     await expect(sortSelect.locator('option[value="created_at"]')).toHaveText('Created');
     await expect(sortSelect.locator('option[value="member_count"]')).toHaveText('Members');
+
+    await page.getByRole('button', { name: 'Sort order: descending' }).click();
+    await expect(page.getByRole('button', { name: 'Sort order: ascending' })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.searchParams.get('sortOrder') === 'asc');
   });
 
   test('confidence filter inputs exist', async ({ page }) => {

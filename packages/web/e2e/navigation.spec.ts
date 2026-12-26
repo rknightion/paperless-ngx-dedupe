@@ -2,6 +2,38 @@ import { expect, test } from './fixtures/test-app';
 
 test.afterEach(({ clearDB }) => clearDB());
 
+test('the theme radio group has one tab stop and arrows move and select', async ({
+  page,
+  seedDB,
+}) => {
+  seedDB();
+  await page.goto('/documents');
+  const group = page.getByRole('radiogroup', { name: 'Colour theme' });
+  const system = group.getByRole('radio', { name: 'System' });
+  const light = group.getByRole('radio', { name: 'Light' });
+  const dark = group.getByRole('radio', { name: 'Dark' });
+  const tabStop = group.getByRole('radio').and(page.locator('[tabindex="0"]'));
+
+  await expect(tabStop).toHaveCount(1);
+  await expect(system).toBeChecked();
+  await expect(system).toHaveAttribute('tabindex', '0');
+  await system.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(light).toBeFocused();
+  await expect(light).toBeChecked();
+  await page.keyboard.press('ArrowDown');
+  await expect(dark).toBeFocused();
+  await expect(dark).toBeChecked();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await expect(tabStop).toHaveCount(1);
+  await expect(dark).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('ArrowUp');
+  await expect(light).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(system).toBeFocused();
+  await expect(system).toBeChecked();
+});
+
 test('narrow navigation returns focus and blocks duplicate shortcuts', async ({ page, seedDB }) => {
   const seed = seedDB();
   await page.setViewportSize({ width: 390, height: 844 });
