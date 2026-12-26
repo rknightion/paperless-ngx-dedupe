@@ -1,4 +1,5 @@
 import { getAiResults } from '@paperless-dedupe/core';
+import { projectAiHistoryResult } from '@paperless-dedupe/core/ai/queries';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -20,7 +21,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const results = getAiResults(locals.db, { status: activeStatus, search, sort }, limit, offset);
 
   return {
-    results: results.items,
+    results: results.items.map(projectAiHistoryResult),
     total: results.total,
     limit,
     offset,

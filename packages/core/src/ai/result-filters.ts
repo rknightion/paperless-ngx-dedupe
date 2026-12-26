@@ -95,6 +95,20 @@ export function computeAiAverageConfidence(confidence: AiConfidenceScores | null
   );
 }
 
+/** Whether a stored result may enter the reviewed apply flow. */
+export function isReviewableAiResult({
+  appliedStatus,
+  failureType,
+}: {
+  appliedStatus: string | null;
+  failureType: string | null;
+}): boolean {
+  return (
+    appliedStatus === 'pending_review' ||
+    (appliedStatus === 'failed' && failureType === 'review_conflict')
+  );
+}
+
 export function buildAiResultFilterConditions(filters: AiResultFilters): SQL | undefined {
   const conditions: SQL[] = [];
 

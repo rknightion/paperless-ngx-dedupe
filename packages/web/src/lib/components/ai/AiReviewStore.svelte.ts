@@ -63,16 +63,19 @@ export function createDefaultBatchFieldSelection(): AiFieldSelection {
   };
 }
 
-/**
- * History retry-apply retries standard metadata fields without ever preselecting document date.
- */
-export function createRetryApplySelection(): AiFieldSelection {
+/** Retry standard metadata and suggested custom fields, but never the document date. */
+export function createRetryApplySelection(
+  result: Pick<AiResultSummary, 'suggestedCustomFields'>,
+): AiFieldSelection {
   return {
     ...createDefaultBatchFieldSelection(),
     title: true,
     correspondent: true,
     documentType: true,
     tags: true,
+    customFieldIds: [
+      ...new SvelteSet(result.suggestedCustomFields.map((field) => field.fieldId)),
+    ].sort((a, b) => a - b),
   };
 }
 
