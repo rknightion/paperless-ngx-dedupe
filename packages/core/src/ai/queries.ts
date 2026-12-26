@@ -12,6 +12,7 @@ import {
   aiChangedOnlyCondition,
   aiConfidenceScoreSql,
   buildAiResultFilterConditions,
+  isReviewableAiResult,
   parseAiConfidence,
   type AiConfidenceScores,
   type AiResultFilters,
@@ -145,6 +146,8 @@ export type AiInboxResultDetail = Omit<AiResultDetail, 'rawResponseJson'> & {
   truncation: AiInboxTruncation;
 };
 
+export type AiHistoryResultDetail = ReturnType<typeof projectAiHistoryResult<AiResultDetail>>;
+
 export interface AiStats {
   totalProcessed: number;
   unprocessed: number;
@@ -248,6 +251,37 @@ function safeFailureCategory(failureType: string | null): AiFailureCategory {
 function safeFailure(failureType: string | null): AiSafeFailure {
   const category = safeFailureCategory(failureType);
   return { category, label: FAILURE_LABELS[category] };
+}
+
+function historyFailureMessage(failureType: string | null): string {
+  switch (failureType) {
+    case 'review_conflict':
+      return 'The document changed after review';
+    case 'document_not_found':
+      return 'Document not found in Paperless';
+    case 'no_suggestions':
+      return 'No suggestions to apply';
+    default: {
+      const failure = safeFailure(failureType);
+      return failure.category === 'extraction'
+        ? 'AI processing could not be completed'
+        : failure.label;
+    }
+  }
+}
+
+/** Give history safe failure copy without changing its suggestions or audit fields. */
+export function projectAiHistoryResult<
+  T extends AiResultSummary & { rawResponseJson?: string | null },
+>(result: T) {
+  const { rawResponseJson: _rawResponseJson, ...history } = result;
+  const failed = result.appliedStatus === 'failed';
+  return {
+    ...history,
+    errorMessage: failed ? historyFailureMessage(result.failureType) : null,
+    failureType: null,
+    canRetryApply: failed && isReviewableAiResult(result),
+  };
 }
 
 interface AiInboxCursor {

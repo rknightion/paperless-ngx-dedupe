@@ -14,7 +14,7 @@
   import AiApplyAuditCard from '$lib/components/ai/AiApplyAuditCard.svelte';
   import { aiMutationCopy, resolveAiMutationOutcome } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
-  import { type AiResultDetail } from '@paperless-dedupe/core';
+  import { type AiHistoryResultDetail } from '@paperless-dedupe/core/ai/queries';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import ArrowUUpLeftIcon from 'phosphor-svelte/lib/ArrowUUpLeftIcon';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
@@ -47,7 +47,7 @@
 
   // ── Detail drawer state ──
   let activeResultId = $state<string | null>(null);
-  let activeResultDetail = $state<AiResultDetail | null>(null);
+  let activeResultDetail = $state<AiHistoryResultDetail | null>(null);
   let detailLoadState = $state<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   let isReverting = $state(false);
   let revertSseConnection: ReturnType<typeof connectJobSSE> | null = null;
@@ -100,8 +100,8 @@
     return new Date(dateStr).toLocaleString();
   }
 
-  function isExtractionFailure(result: AiResultDetail): boolean {
-    if (result.appliedStatus !== 'failed') return false;
+  function isExtractionFailure(result: AiHistoryResultDetail): boolean {
+    if (result.appliedStatus !== 'failed' || result.canRetryApply) return false;
     return (
       !result.suggestedTitle &&
       !result.suggestedCorrespondent &&
@@ -156,7 +156,9 @@
     detailLoadState = 'loading';
     activeResultDetail = null;
     try {
-      const res = await fetch(`/api/v1/ai/results/${id}`);
+      const res = await fetch(`/api/v1/ai/results/${id}`, {
+        headers: { 'X-Paperless-AI-View': 'history' },
+      });
       if (!res.ok) throw new Error('Failed to load result');
       const json = await res.json();
       if (activeResultId === id) {
@@ -177,7 +179,7 @@
   }
 
   // ── Revert Handler ──
-  function hasRevertSnapshot(detail: AiResultDetail): boolean {
+  function hasRevertSnapshot(detail: AiHistoryResultDetail): boolean {
     return (
       detail.preApplyTitle !== null ||
       detail.preApplyCorrespondentName !== null ||
@@ -188,7 +190,7 @@
     );
   }
 
-  async function handleRevert(detail: AiResultDetail) {
+  async function handleRevert(detail: AiHistoryResultDetail) {
     if (readOnly) return;
     const selection = createRevertSelectionFromAppliedFields(detail.appliedFields);
     if (!selection) {
@@ -245,8 +247,8 @@
     }
   }
 
-  async function handleRetryApply(detail: AiResultDetail) {
-    if (readOnly || isRetryingApply) return;
+  async function handleRetryApply(detail: AiHistoryResultDetail) {
+    if (readOnly || isRetryingApply || !detail.canRetryApply) return;
     const { id } = detail;
     isRetryingApply = true;
     try {
@@ -624,15 +626,9 @@
               <p class="text-ink text-sm font-semibold">
                 {isExtractionFailure(activeResultDetail) ? 'Extraction Failed' : 'Apply Failed'}
               </p>
-              {#if activeResultDetail.failureType}
-                <span class="border-ember text-ember border px-1.5 font-mono text-xs">
-                  {activeResultDetail.failureType}
-                </span>
-              {/if}
+              <p class="text-ink text-sm">{activeResultDetail.errorMessage}</p>
             </div>
           </div>
-          <pre
-            class="text-ink bg-canvas border-border border p-3 font-mono text-xs whitespace-pre-wrap">{activeResultDetail.errorMessage}</pre>
         </div>
       {/if}
 
@@ -725,18 +721,9 @@
         </Button>
       </div>
     {/if}
-    {#if activeResultDetail.appliedStatus === 'failed'}
+    {#if isExtractionFailure(activeResultDetail) || activeResultDetail.canRetryApply}
       <div class="border-border bg-surface sticky bottom-0 flex gap-3 border-t px-4 py-3">
-        {#if isExtractionFailure(activeResultDetail)}
-          <Button
-            fullWidth
-            icon={ArrowsClockwiseIcon}
-            loading={isRetryingExtraction}
-            onclick={() => activeResultDetail && handleRetryExtraction(activeResultDetail.id)}
-          >
-            {isRetryingExtraction ? 'Retrying Extraction...' : 'Retry Extraction'}
-          </Button>
-        {:else}
+        {#if activeResultDetail.canRetryApply}
           <Button
             fullWidth
             icon={ArrowsClockwiseIcon}
@@ -746,6 +733,15 @@
             onclick={() => activeResultDetail && handleRetryApply(activeResultDetail)}
           >
             {isRetryingApply ? 'Retrying...' : 'Retry Apply'}
+          </Button>
+        {:else}
+          <Button
+            fullWidth
+            icon={ArrowsClockwiseIcon}
+            loading={isRetryingExtraction}
+            onclick={() => activeResultDetail && handleRetryExtraction(activeResultDetail.id)}
+          >
+            {isRetryingExtraction ? 'Retrying Extraction...' : 'Retry Extraction'}
           </Button>
         {/if}
       </div>
