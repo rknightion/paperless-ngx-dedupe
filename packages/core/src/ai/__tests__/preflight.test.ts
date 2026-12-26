@@ -209,7 +209,15 @@ describe('computeApplyPreflight', () => {
       db,
       createMockClient(),
       { type: 'selected_result_ids', resultIds: [resultId, second.id] },
-      { customFieldIds: [72] },
+      {
+        title: false,
+        correspondent: false,
+        documentType: false,
+        tags: false,
+        created: false,
+        processedTag: false,
+        customFieldIds: [72],
+      },
     );
     expect(preflight).toMatchObject({
       totalDocuments: 2,

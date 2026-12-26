@@ -176,6 +176,22 @@ test.describe('AI history/cards, Settings tabs, and ProgressBar ARIA semantics',
     await expect(detail.getByRole('button', { name: 'Retry Extraction', exact: true })).toHaveCount(
       0,
     );
+
+    const preflight = await page.request.post('/api/v1/ai/results/preflight', {
+      data: {
+        scope: { type: 'selected_result_ids', resultIds: ['a11y-pending-one'] },
+        selection: {
+          title: true,
+          correspondent: false,
+          documentType: false,
+          tags: false,
+          created: false,
+          processedTag: false,
+          customFieldIds: [],
+        },
+      },
+    });
+    expect(preflight.status()).toBe(409);
   });
 
   test('Mobile AI review cards have no outer role=button or nested interactive descendants and open via keyboard', async ({
