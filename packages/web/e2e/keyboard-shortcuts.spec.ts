@@ -83,6 +83,7 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await expect(aiHelp).toBeHidden();
 
     await page.goto(`/duplicates/${seed.groupIds[0]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
     await expect(
       page.getByRole('button', { name: 'Keyboard shortcuts (?)', exact: true }),
     ).toBeVisible();
@@ -163,6 +164,7 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     // Duplicate review: all single-key shortcuts including ? are disabled
     const dupUrl = `/duplicates/${seed.groupIds[0]}?returnParams=queue%3Dpending`;
     await page.goto(dupUrl);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
     await expect(
       page.getByRole('button', { name: 'Keyboard shortcuts (?)', exact: true }),
     ).toBeVisible();

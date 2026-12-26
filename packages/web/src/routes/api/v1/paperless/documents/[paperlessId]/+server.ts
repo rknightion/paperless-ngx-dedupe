@@ -1,4 +1,5 @@
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
+import { buildPaperlessAuthHeaders } from '$lib/server/paperless-auth';
 import {
   document,
   deleteDocumentLocally,
@@ -10,19 +11,6 @@ import {
 } from '@paperless-dedupe/core';
 import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
-
-function buildAuthHeaders(config: App.Locals['config']): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (config.PAPERLESS_API_TOKEN) {
-    headers['Authorization'] = `Token ${config.PAPERLESS_API_TOKEN}`;
-  } else if (config.PAPERLESS_USERNAME && config.PAPERLESS_PASSWORD) {
-    const encoded = Buffer.from(
-      `${config.PAPERLESS_USERNAME}:${config.PAPERLESS_PASSWORD}`,
-    ).toString('base64');
-    headers['Authorization'] = `Basic ${encoded}`;
-  }
-  return headers;
-}
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {
   if (locals.config.PAPERLESS_READ_ONLY) {
@@ -59,7 +47,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     return await withDuplicateMutationLeaseAsync(locals.db, async () => {
       const upstream = await fetch(url, {
         method: 'DELETE',
-        headers: buildAuthHeaders(config),
+        headers: buildPaperlessAuthHeaders(config),
         signal: AbortSignal.timeout(15000),
       });
 
