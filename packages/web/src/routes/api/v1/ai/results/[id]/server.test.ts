@@ -21,9 +21,11 @@ describe('AI result detail modes', () => {
   });
 
   it('preserves the exact legacy detail response by default', async () => {
+    const url = new URL('http://localhost/api/v1/ai/results/result-1');
     const response = await GET({
       params: { id: 'result-1' },
-      url: new URL('http://localhost/api/v1/ai/results/result-1'),
+      url,
+      request: new Request(url),
       locals: { db: {} },
     } as never);
     await expect(response.json()).resolves.toEqual({
@@ -32,10 +34,12 @@ describe('AI result detail modes', () => {
     expect(mocks.getAiInboxResult).not.toHaveBeenCalled();
   });
 
-  it('uses the safe projection only when inbox mode is explicit', async () => {
+  it('uses the safe inbox projection when inbox mode is explicit', async () => {
+    const url = new URL('http://localhost/api/v1/ai/results/result-1?mode=inbox');
     const response = await GET({
       params: { id: 'result-1' },
-      url: new URL('http://localhost/api/v1/ai/results/result-1?mode=inbox'),
+      url,
+      request: new Request(url),
       locals: { db: {} },
     } as never);
     await expect(response.json()).resolves.toEqual({
@@ -46,9 +50,11 @@ describe('AI result detail modes', () => {
 
   it('adds signed media links only when media is requested', async () => {
     mocks.getAiInboxResult.mockReturnValue({ id: 'result-1', paperlessId: 7 });
+    const url = new URL('http://localhost/api/v1/ai/results/result-1?mode=inbox&includeMedia=true');
     const response = await GET({
       params: { id: 'result-1' },
-      url: new URL('http://localhost/api/v1/ai/results/result-1?mode=inbox&includeMedia=true'),
+      url,
+      request: new Request(url),
       locals: { db: {} },
     } as never);
     const { data } = await response.json();

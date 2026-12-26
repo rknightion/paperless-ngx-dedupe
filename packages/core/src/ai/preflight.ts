@@ -1,14 +1,10 @@
-import { createHash } from 'node:crypto';
-import type Database from 'better-sqlite3';
 import { eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
-import { document } from '../schema/sqlite/documents.js';
 import { type PaperlessClient } from '../paperless/client.js';
 import type { PaperlessDocument } from '../paperless/types.js';
 import type { AppDatabase } from '../db/client.js';
-import { reviewedMutationPlan } from '../schema/sqlite/review.js';
 import { resolveResultIdsForApplyScope } from './scopes.js';
 import type { ApplyScope } from './scopes.js';
 import {
@@ -23,14 +19,27 @@ import type { GateInput } from './gates.js';
 import type { AiApplyField } from './apply.js';
 import { AiApplyConflictError, applyAiResult } from './apply.js';
 import { finalizeStartedAiApply, type AppliedTagAudit } from './queries.js';
-import { computeAiAverageConfidence, parseAiConfidence } from './result-filters.js';
+import {
+  computeAiAverageConfidence,
+  isReviewableAiResult,
+  parseAiConfidence,
+} from './result-filters.js';
 import {
   aiFieldSelectionSchema,
   type AiFieldSelection,
   type AiFieldSelectionInput,
 } from './types.js';
-import { MutationPlanError, REVIEWED_MUTATION_PLAN_TTL_MS } from '../review/mutation-plans.js';
-import { PaperlessApiError, PaperlessConnectionError } from '../paperless/errors.js';
+import {
+  claimMutationPlan,
+  completeMutationPlan,
+  insertMutationPlan,
+  isTransientPaperlessFailure,
+  MutationPlanError,
+  REVIEWED_MUTATION_PLAN_TTL_MS,
+  sqliteFor,
+  stableHash,
+  syncSelectedLocalCache,
+} from '../review/mutation-plan-lifecycle.js';
 
 const PLAN_FETCH_CONCURRENCY = 4;
 
@@ -131,29 +140,6 @@ export interface AiMutationExecutionResult {
   }>;
 }
 
-function isTransientPaperlessFailure(error: unknown): boolean {
-  return (
-    (error instanceof PaperlessApiError && error.isRetryable) ||
-    error instanceof PaperlessConnectionError ||
-    (error instanceof Error &&
-      /network|timeout|timed out|econn|enotfound|socket|fetch failed/i.test(error.message))
-  );
-}
-
-function sqliteFor(db: AppDatabase): Database.Database {
-  const sqlite = (db as unknown as { $client?: Database.Database }).$client;
-  if (!sqlite) throw new Error('AppDatabase does not expose its SQLite client');
-  return sqlite;
-}
-
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-function stableHash(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
 function selectedState(
   document: PaperlessDocument,
   selection: AiFieldSelection,
@@ -203,13 +189,6 @@ function selectedSuggestionVersion(
     processedTag: selection.processedTag,
     customFields,
   });
-}
-
-function isReviewableAiResult(row: typeof aiProcessingResult.$inferSelect): boolean {
-  return (
-    row.appliedStatus === 'pending_review' ||
-    (row.appliedStatus === 'failed' && row.failureType === 'review_conflict')
-  );
 }
 
 function fieldsForSelection(selection: AiFieldSelection): AiApplyField[] {
@@ -304,6 +283,7 @@ export async function createAiApplyPlan(
     },
     {
       fields: fieldsForSelection(selection),
+      customFieldIds: selection.customFieldIds,
       allowClearing,
       createMissingEntities,
       processedTagName: selection.processedTag ? processedTagName : undefined,
@@ -324,16 +304,7 @@ export async function createAiApplyPlan(
     allowClearing,
     createMissingEntities,
   };
-  db.insert(reviewedMutationPlan)
-    .values({
-      id: nanoid(),
-      tokenHash: hashToken(token),
-      operation: 'ai_apply',
-      expiresAt,
-      payloadJson: JSON.stringify(payload),
-      consumedAt: null,
-    })
-    .run();
+  insertMutationPlan(db, token, 'ai_apply', expiresAt, payload);
   return { token, expiresAt, resultIds, selection, preflight };
 }
 
@@ -344,59 +315,15 @@ export function claimAiMutationPlan(
   jobId: string,
   now: Date = new Date(),
 ): ClaimedAiMutationPlan {
-  const sqlite = sqliteFor(db);
-  const nowIso = now.toISOString();
-  sqlite.exec('BEGIN IMMEDIATE');
-  try {
-    const claimed = sqlite
-      .prepare(
-        `UPDATE reviewed_mutation_plan
-         SET claimed_by_job_id = COALESCE(claimed_by_job_id, ?),
-             claimed_at = COALESCE(claimed_at, ?)
-         WHERE token_hash = ? AND operation = ?
-           AND ((claimed_by_job_id IS NULL AND consumed_at IS NULL AND expires_at > ?)
-                OR claimed_by_job_id = ?)
-         RETURNING id, payload_json AS payloadJson`,
-      )
-      .get(jobId, nowIso, hashToken(token), operation, nowIso, jobId) as
-      { id: string; payloadJson: string } | undefined;
-    if (!claimed) {
-      const existing = sqlite
-        .prepare(
-          `SELECT operation, expires_at AS expiresAt, consumed_at AS consumedAt,
-                  claimed_by_job_id AS claimedByJobId
-           FROM reviewed_mutation_plan WHERE token_hash = ?`,
-        )
-        .get(hashToken(token)) as
-        | {
-            operation: string;
-            expiresAt: string;
-            consumedAt: string | null;
-            claimedByJobId: string | null;
-          }
-        | undefined;
-      if (!existing) throw new MutationPlanError('not_found');
-      if (existing.operation !== operation) throw new MutationPlanError('operation_mismatch');
-      if (existing.claimedByJobId && existing.claimedByJobId !== jobId) {
-        throw new MutationPlanError('claimed');
-      }
-      if (existing.expiresAt <= nowIso) throw new MutationPlanError('expired');
-      throw new MutationPlanError('consumed');
-    }
-    let payload: unknown;
-    try {
-      payload = JSON.parse(claimed.payloadJson);
-    } catch {
-      throw new MutationPlanError('invalid_payload');
-    }
-    const parsed = aiMutationPayloadSchema.safeParse(payload);
-    if (!parsed.success) throw new MutationPlanError('invalid_payload');
-    sqlite.exec('COMMIT');
-    return { planId: claimed.id, operation, ...parsed.data };
-  } catch (error) {
-    sqlite.exec('ROLLBACK');
-    throw error;
-  }
+  const { planId, payload } = claimMutationPlan(
+    db,
+    token,
+    operation,
+    jobId,
+    now,
+    aiMutationPayloadSchema,
+  );
+  return { planId, operation, ...payload };
 }
 
 function differingReviewedFields(
@@ -441,42 +368,6 @@ function appliedSelection(
       appliedFields.some((field) => field === 'processedTag' || field.startsWith('processedTag:')),
     customFieldIds: requested.customFieldIds.filter((id) => applied.has(`customField:${id}`)),
   };
-}
-
-async function syncSelectedLocalCache(
-  db: AppDatabase,
-  client: PaperlessClient,
-  row: typeof aiProcessingResult.$inferSelect,
-  live: PaperlessDocument,
-  selection: AiFieldSelection,
-): Promise<void> {
-  const update: Record<string, unknown> = {};
-  if (selection.title) update.title = live.title;
-  if (selection.correspondent) {
-    const correspondents = await client.getCorrespondents();
-    update.correspondent = correspondents.find(({ id }) => id === live.correspondent)?.name ?? null;
-  }
-  if (selection.documentType) {
-    const documentTypes = await client.getDocumentTypes();
-    update.documentType = documentTypes.find(({ id }) => id === live.documentType)?.name ?? null;
-  }
-  if (selection.tags || selection.processedTag) {
-    const tags = await client.getTags();
-    update.tagsJson = JSON.stringify(
-      live.tags
-        .map((id) => tags.find((tag) => tag.id === id)?.name)
-        .filter((name): name is string => name !== undefined),
-    );
-  }
-  if (selection.created) {
-    update.createdDate = normalizePaperlessDate(live.created) ?? live.created;
-  }
-  if (selection.customFieldIds.length > 0) {
-    update.customFieldsJson = JSON.stringify(live.customFields);
-  }
-  if (Object.keys(update).length > 0) {
-    db.update(document).set(update).where(eq(document.id, row.documentId)).run();
-  }
 }
 
 function intendedAppliedState(
@@ -567,7 +458,7 @@ export async function executeClaimedAiApplyPlan(
           });
           continue;
         }
-        await syncSelectedLocalCache(db, client, row, live, actualSelection);
+        await syncSelectedLocalCache(db, client, row.documentId, live, actualSelection);
         output.applied++;
         output.results.push({ resultId: frozen.resultId, status: 'applied' });
         continue;
@@ -595,7 +486,7 @@ export async function executeClaimedAiApplyPlan(
         if (intended && differingReviewedFields(liveState, intended).length === 0) {
           const actualSelection = appliedSelection(plan.selection, storedAppliedFields);
           finalizeStartedAiApply(db, row.id, storedAppliedFields);
-          await syncSelectedLocalCache(db, client, row, live, actualSelection);
+          await syncSelectedLocalCache(db, client, row.documentId, live, actualSelection);
           output.applied++;
           output.results.push({ resultId: frozen.resultId, status: 'applied' });
           continue;
@@ -645,13 +536,7 @@ export async function executeClaimedAiApplyPlan(
       output.results.push({ resultId: frozen.resultId, status: 'failed' });
     }
   }
-  sqliteFor(db)
-    .prepare(
-      `UPDATE reviewed_mutation_plan
-       SET completed_at = COALESCE(completed_at, ?), consumed_at = COALESCE(consumed_at, ?)
-       WHERE id = ? AND claimed_by_job_id = ?`,
-    )
-    .run(new Date().toISOString(), new Date().toISOString(), plan.planId, jobId);
+  completeMutationPlan(sqliteFor(db), plan.planId, jobId, plan.operation);
   return output;
 }
 
@@ -661,6 +546,7 @@ export async function computeApplyPreflight(
   scope: ApplyScope,
   options: {
     fields: AiApplyField[];
+    customFieldIds?: readonly number[];
     allowClearing: boolean;
     createMissingEntities?: boolean;
     processedTagName?: string;
@@ -748,6 +634,7 @@ export async function computeApplyPreflight(
     ? existingTagNames.has(processedTag.toLowerCase())
     : false;
   const applySuggestedTags = options.fields.includes('tags');
+  const selectedCustomFieldIds = options.customFieldIds && new Set(options.customFieldIds);
   const protectedSet = new Set(
     aiConfig.protectedTagsEnabled
       ? aiConfig.protectedTagNames.map((name) => name.toLowerCase())
@@ -898,10 +785,14 @@ export async function computeApplyPreflight(
     }
 
     if (options.fields.includes('customFields')) {
-      const suggestions: unknown[] = row.suggestedCustomFieldsJson
+      const suggestions: Array<{ fieldId: number }> = row.suggestedCustomFieldsJson
         ? JSON.parse(row.suggestedCustomFieldsJson)
         : [];
-      if (suggestions.length > 0) {
+      if (
+        suggestions.some(
+          ({ fieldId }) => !selectedCustomFieldIds || selectedCustomFieldIds.has(fieldId),
+        )
+      ) {
         result.fieldsChanged.customFields++;
         isNoOp = false;
       }
