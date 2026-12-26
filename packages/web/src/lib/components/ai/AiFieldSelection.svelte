@@ -4,7 +4,13 @@
     AiInboxResultDetail,
     AiResultDetail,
   } from '@paperless-dedupe/core';
-  import type { AiFieldDraft } from './AiReviewStore.svelte';
+  import {
+    addTagToList,
+    areTagListsEqual,
+    normalizeTagDraft,
+    removeTagFromList,
+    type AiFieldDraft,
+  } from './AiReviewStore.svelte';
 
   interface Props {
     result: AiResultDetail | AiInboxResultDetail;
@@ -54,18 +60,61 @@
   }
 
   function updateDraftField(
-    key: 'title' | 'correspondent' | 'documentType' | 'tagsText' | 'created',
+    key: 'title' | 'correspondent' | 'documentType' | 'created',
     value: string,
   ): void {
     ondraftchange?.({ ...draft, [key]: value });
   }
 
   function resetDraftField(
-    key: 'title' | 'correspondent' | 'documentType' | 'tagsText' | 'created',
+    key: 'title' | 'correspondent' | 'documentType' | 'tags' | 'created',
   ): void {
     const next: AiFieldDraft = { ...draft };
     delete next[key];
     ondraftchange?.(next);
+  }
+
+  let pendingTagInput = $state('');
+
+  $effect(() => {
+    void result.id;
+    pendingTagInput = '';
+  });
+
+  const currentTagDraft = $derived(draft.tags ?? result.suggestedTags);
+
+  function updateDraftTags(nextTags: string[]): void {
+    if (areTagListsEqual(normalizeTagDraft(nextTags), normalizeTagDraft(result.suggestedTags))) {
+      resetDraftField('tags');
+      return;
+    }
+    ondraftchange?.({ ...draft, tags: nextTags });
+  }
+
+  function commitPendingTag(): void {
+    const trimmed = pendingTagInput.trim();
+    pendingTagInput = '';
+    if (!trimmed) return;
+    updateDraftTags(addTagToList(currentTagDraft, trimmed));
+  }
+
+  function removeTagAt(index: number): void {
+    updateDraftTags(removeTagFromList(currentTagDraft, index));
+  }
+
+  function resetTagsField(): void {
+    pendingTagInput = '';
+    resetDraftField('tags');
+  }
+
+  function handleTagInputKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitPendingTag();
+    } else if (e.key === 'Backspace' && pendingTagInput === '' && currentTagDraft.length > 0) {
+      e.preventDefault();
+      removeTagAt(currentTagDraft.length - 1);
+    }
   }
 
   function updateCustomFieldDraft(fieldId: number, value: string | boolean): void {
@@ -103,8 +152,8 @@
       draft.documentType.trim() !== (result.suggestedDocumentType ?? '').trim(),
   );
   const isTagsEdited = $derived(
-    draft.tagsText !== undefined &&
-      draft.tagsText.trim() !== result.suggestedTags.join(', ').trim(),
+    draft.tags !== undefined &&
+      !areTagListsEqual(normalizeTagDraft(draft.tags), normalizeTagDraft(result.suggestedTags)),
   );
   const isCreatedEdited = $derived(
     draft.created !== undefined && draft.created.trim() !== (result.suggestedCreated ?? '').trim(),
@@ -254,7 +303,7 @@
         {#if !disabled && isTagsEdited}
           <button
             type="button"
-            onclick={() => resetDraftField('tagsText')}
+            onclick={resetTagsField}
             aria-label="Reset tags"
             class="text-accent hover:text-accent-hover text-xs font-medium"
           >
@@ -262,18 +311,72 @@
           </button>
         {/if}
       </div>
-      <span class="text-muted text-sm">Current: {display(result.currentTags)}</span>
-      <span class="text-muted text-xs">Suggested: {display(result.suggestedTags)}</span>
+      <div class="text-muted flex flex-wrap items-center gap-1 text-sm">
+        <span>Current:</span>
+        {#if result.currentTags.length > 0}
+          {#each result.currentTags as tag, index (`current:${index}:${tag}`)}
+            <span class="border-border text-ink bg-canvas border px-1.5 font-mono text-xs">
+              {tag}
+            </span>
+          {/each}
+        {:else}
+          <span>(none)</span>
+        {/if}
+      </div>
+      <div class="text-muted flex flex-wrap items-center gap-1 text-xs">
+        <span>Suggested:</span>
+        {#each result.suggestedTags as tag, index (`suggested:${index}:${tag}`)}
+          <span class="border-border text-ink bg-canvas border px-1.5 font-mono text-xs">
+            {tag}
+          </span>
+        {/each}
+      </div>
       {#if !disabled}
-        <input
-          type="text"
-          value={draft.tagsText ?? result.suggestedTags.join(', ')}
-          oninput={(e) => updateDraftField('tagsText', e.currentTarget.value)}
-          aria-label="Edit tags"
-          placeholder="tag1, tag2"
-          class={inputClass}
-        />
-        <span class="text-muted text-xs">Separate tags with commas.</span>
+        <div class="space-y-2">
+          {#if currentTagDraft.length > 0}
+            <div class="flex flex-wrap gap-1.5" role="list" aria-label="Edited tags">
+              {#each currentTagDraft as tag, index (`${index}:${tag}`)}
+                <span
+                  role="listitem"
+                  class="border-border bg-canvas text-ink inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-xs"
+                >
+                  <span>{tag}</span>
+                  <button
+                    type="button"
+                    onclick={() => removeTagAt(index)}
+                    aria-label={`Remove tag ${tag}`}
+                    class="text-muted hover:text-ink px-0.5 font-sans leading-none"
+                  >
+                    ×
+                  </button>
+                </span>
+              {/each}
+            </div>
+          {:else}
+            <p class="text-muted text-xs">(no tags)</p>
+          {/if}
+          <div class="flex items-center gap-2">
+            <input
+              type="text"
+              bind:value={pendingTagInput}
+              onkeydown={handleTagInputKeydown}
+              onblur={commitPendingTag}
+              aria-label="Add tag"
+              placeholder="Add tag (commas allowed)"
+              class={inputClass}
+            />
+            <button
+              type="button"
+              onclick={commitPendingTag}
+              class="border-border text-ink hover:bg-canvas-deep h-8 shrink-0 rounded-md border px-2.5 text-xs font-medium"
+            >
+              Add
+            </button>
+          </div>
+          <span class="text-muted block text-xs">
+            Press Enter or Add to include a tag. Commas stay part of the tag name.
+          </span>
+        </div>
       {/if}
     </div>
   {/if}

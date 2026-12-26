@@ -86,9 +86,49 @@ export interface AiFieldDraft {
   title?: string;
   correspondent?: string;
   documentType?: string;
-  tagsText?: string;
+  tags?: string[];
   created?: string;
   customFields?: Record<number, string | boolean>;
+}
+
+export interface DescribedAiOverride {
+  key: string;
+  label: string;
+  value: string;
+  tokens?: string[];
+}
+
+export function normalizeTagDraft(tags: readonly string[]): string[] {
+  const seen = new SvelteSet<string>();
+  const normalized: string[] = [];
+  for (const entry of tags) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      normalized.push(trimmed);
+    }
+  }
+  return normalized;
+}
+
+export function areTagListsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
+}
+
+export function addTagToList(tags: readonly string[], rawTag: string): string[] {
+  const trimmed = rawTag.trim();
+  if (!trimmed) return [...tags];
+  const lower = trimmed.toLowerCase();
+  if (tags.some((existing) => existing.trim().toLowerCase() === lower)) {
+    return [...tags];
+  }
+  return [...tags, trimmed];
+}
+
+export function removeTagFromList(tags: readonly string[], index: number): string[] {
+  return tags.filter((_, i) => i !== index);
 }
 
 export const fieldDrafts = new SvelteMap<string, AiFieldDraft>();
@@ -99,7 +139,7 @@ export function setFieldDraft(resultId: string, draft: AiFieldDraft): void {
     draft.title === undefined &&
     draft.correspondent === undefined &&
     draft.documentType === undefined &&
-    draft.tagsText === undefined &&
+    draft.tags === undefined &&
     draft.created === undefined &&
     !hasCustom
   ) {
@@ -144,11 +184,11 @@ export function buildAiOverridesFromDraft(
       overrides.documentType = draft.documentType;
     }
   }
-  if (selection.tags && draft.tagsText !== undefined) {
-    const parsedTags =
-      draft.tagsText.trim() === '' ? [] : draft.tagsText.split(',').map((entry) => entry.trim());
-    if (JSON.stringify(parsedTags) !== JSON.stringify(result.suggestedTags)) {
-      overrides.tags = parsedTags;
+  if (selection.tags && draft.tags !== undefined) {
+    const normalizedTags = normalizeTagDraft(draft.tags);
+    const baselineTags = normalizeTagDraft(result.suggestedTags);
+    if (!areTagListsEqual(normalizedTags, baselineTags)) {
+      overrides.tags = normalizedTags;
     }
   }
   if (selection.created && draft.created !== undefined) {
@@ -192,13 +232,13 @@ export function buildAiOverridesFromDraft(
 export function describeAiOverrides(
   overridesByResultId: Record<string, AiFieldOverrides> | undefined,
   results: ReadonlyArray<Pick<AiResultSummary, 'id' | 'documentTitle' | 'suggestedCustomFields'>>,
-): Array<{ key: string; label: string; value: string }> {
+): DescribedAiOverride[] {
   if (!overridesByResultId) return [];
   const entries = Object.entries(overridesByResultId);
   if (entries.length === 0) return [];
   const multi = entries.length > 1;
   const byId = new SvelteMap(results.map((item) => [item.id, item]));
-  const items: Array<{ key: string; label: string; value: string }> = [];
+  const items: DescribedAiOverride[] = [];
 
   for (const [resultId, override] of entries) {
     const result = byId.get(resultId);
@@ -229,6 +269,7 @@ export function describeAiOverrides(
         key: `${resultId}:tags`,
         label: `${prefix}Tags`,
         value: override.tags.length > 0 ? override.tags.join(', ') : '(clear)',
+        ...(override.tags.length > 0 ? { tokens: [...override.tags] } : {}),
       });
     }
     if (override.created !== undefined) {

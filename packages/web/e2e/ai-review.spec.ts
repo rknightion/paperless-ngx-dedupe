@@ -861,7 +861,12 @@ test.describe('unified AI review inbox', () => {
       .getByRole('textbox', { name: 'Edit correspondent', exact: true })
       .fill('Bob Industries');
     await drawer.getByRole('textbox', { name: 'Edit document type', exact: true }).fill('Receipt');
-    await drawer.getByRole('textbox', { name: 'Edit tags', exact: true }).fill('tax, important');
+    await drawer.getByRole('button', { name: 'Remove tag finance', exact: true }).click();
+    const addTagInput = drawer.getByRole('textbox', { name: 'Add tag', exact: true });
+    await addTagInput.fill('tax');
+    await addTagInput.press('Enter');
+    await addTagInput.fill('important');
+    await addTagInput.press('Enter');
     await dateInput.fill('2024-06-20');
 
     await drawer.getByRole('button', { name: /^Apply \d+ fields?$/ }).click();
