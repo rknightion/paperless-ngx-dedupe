@@ -138,6 +138,46 @@ test.describe('AI history/cards, Settings tabs, and ProgressBar ARIA semantics',
     expect(axeResults.violations).toEqual([]);
   });
 
+  test('custom field parity: history explains a blocked apply without offering Retry Apply', async ({
+    page,
+    seedDB,
+  }) => {
+    const { documentIds } = seedDB();
+    seedAiResults(documentIds);
+    const db = new Database(DB_PATH);
+    const storedMessage = 'Synthetic upstream detail '.repeat(40);
+    try {
+      db.prepare(
+        `UPDATE ai_processing_result SET applied_status = 'failed', failure_type = 'document_not_found',
+           error_message = ?, raw_response_json = ? WHERE id = 'a11y-pending-one'`,
+      ).run(storedMessage, JSON.stringify({ fixture: 'Stored model output' }));
+    } finally {
+      db.close();
+    }
+
+    const navigation = await page.goto('/ai-processing/history');
+    expect(await navigation?.text()).not.toContain('Synthetic upstream detail');
+    const row = page.getByRole('row').filter({ hasText: 'Test Document 1' });
+    await expect(row.getByText('Document not found in Paperless', { exact: true })).toBeVisible();
+
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => res.url().endsWith('/api/v1/ai/results/a11y-pending-one')),
+      row.getByRole('button', { name: 'Test Document 1', exact: true }).click(),
+    ]);
+    const payload = (await response.json()).data;
+    expect(payload.errorMessage).toBe('Document not found in Paperless');
+    expect(payload.rawResponseJson).toBeUndefined();
+    const detail = page.getByRole('complementary', { name: 'AI result details' });
+    await expect(detail.getByText('Apply Failed', { exact: true })).toBeVisible();
+    await expect(
+      detail.getByText('Document not found in Paperless', { exact: true }),
+    ).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Retry Apply', exact: true })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Retry Extraction', exact: true })).toHaveCount(
+      0,
+    );
+  });
+
   test('Mobile AI review cards have no outer role=button or nested interactive descendants and open via keyboard', async ({
     page,
     seedDB,
