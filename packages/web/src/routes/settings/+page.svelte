@@ -124,6 +124,8 @@
   let aiIncludeCorrespondents = $state(initialAiConfig?.includeCorrespondents ?? false);
   let aiIncludeDocumentTypes = $state(initialAiConfig?.includeDocumentTypes ?? false);
   let aiIncludeTags = $state(initialAiConfig?.includeTags ?? false);
+  let aiIncludedTagNamesInput = $state((initialAiConfig?.includedTagNames ?? []).join('\n'));
+  let aiExcludedTagNamesInput = $state((initialAiConfig?.excludedTagNames ?? []).join('\n'));
   let aiReasoningEffort = $state(initialAiConfig?.reasoningEffort ?? 'low');
   let aiMaxRetries = $state(initialAiConfig?.maxRetries ?? 3);
   let aiExtractTitle = $state(initialAiConfig?.extractTitle ?? true);
@@ -224,6 +226,8 @@
     aiIncludeCorrespondents = aiConfig?.includeCorrespondents ?? false;
     aiIncludeDocumentTypes = aiConfig?.includeDocumentTypes ?? false;
     aiIncludeTags = aiConfig?.includeTags ?? false;
+    aiIncludedTagNamesInput = (aiConfig?.includedTagNames ?? []).join('\n');
+    aiExcludedTagNamesInput = (aiConfig?.excludedTagNames ?? []).join('\n');
     aiReasoningEffort = aiConfig?.reasoningEffort ?? 'low';
     aiMaxRetries = aiConfig?.maxRetries ?? 3;
     aiExtractTitle = aiConfig?.extractTitle ?? true;
@@ -486,6 +490,14 @@
           includeCorrespondents: aiIncludeCorrespondents,
           includeDocumentTypes: aiIncludeDocumentTypes,
           includeTags: aiIncludeTags,
+          includedTagNames: aiIncludedTagNamesInput
+            .split('\n')
+            .map((name) => name.trim())
+            .filter(Boolean),
+          excludedTagNames: aiExcludedTagNamesInput
+            .split('\n')
+            .map((name) => name.trim())
+            .filter(Boolean),
           reasoningEffort: aiReasoningEffort,
           maxRetries: aiMaxRetries,
           extractTitle: aiExtractTitle,
@@ -1220,6 +1232,35 @@
             position="top"
             label="More information about Protected tags"
           />
+        </div>
+      </div>
+
+      <div class="border-soft mt-6 border-t pt-4">
+        <h3 class="text-ink text-sm font-medium">Document tag scope</h3>
+        <p class="text-muted mt-1 text-xs" id="ai-tag-scope-help">
+          Enter one exact Paperless tag name per line, including capitalisation. Leave the include
+          list empty to allow all tags. A matching exclusion always wins. Save to apply the scope to
+          batch runs, reprocessing and prompt previews using the last synced tags.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <label class="text-muted space-y-1 text-sm">
+            <span>Include documents with any of these tags</span>
+            <textarea
+              bind:value={aiIncludedTagNamesInput}
+              aria-describedby="ai-tag-scope-help"
+              rows="3"
+              class="border-border-hover bg-surface-raised text-ink w-full rounded-sm border px-3 py-2"
+            ></textarea>
+          </label>
+          <label class="text-muted space-y-1 text-sm">
+            <span>Exclude documents with any of these tags</span>
+            <textarea
+              bind:value={aiExcludedTagNamesInput}
+              aria-describedby="ai-tag-scope-help"
+              rows="3"
+              class="border-border-hover bg-surface-raised text-ink w-full rounded-sm border px-3 py-2"
+            ></textarea>
+          </label>
         </div>
       </div>
 

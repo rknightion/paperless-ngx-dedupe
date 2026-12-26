@@ -52,6 +52,21 @@ describe('single AI result reprocessing revisions', () => {
 
   const client = {} as PaperlessClient;
 
+  it('refuses to reprocess a tag-excluded document without touching its result', async () => {
+    db.update(document).set({ tagsJson: '["Do not send"]' }).run();
+    const provider: AiProviderInterface = { provider: 'openai', extract: vi.fn() };
+    await expect(
+      reprocessSingleResult(db, 'result-1', {
+        provider,
+        client,
+        config: { ...DEFAULT_AI_CONFIG, excludedTagNames: ['Do not send'] },
+      }),
+    ).rejects.toThrow('Document is outside the saved AI processing tag scope');
+    expect(provider.extract).not.toHaveBeenCalled();
+    expect(db.select().from(aiProcessingResult).get()?.suggestedTitle).toBe('Old suggestion');
+    expect(db.select().from(aiResultRevision).all()).toEqual([]);
+  });
+
   it.each(['applied', 'partial'])(
     'rejects %s before network requests and preserves its snapshot',
     async (appliedStatus) => {

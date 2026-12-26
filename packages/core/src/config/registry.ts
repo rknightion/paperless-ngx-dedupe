@@ -1,4 +1,4 @@
-import { DEFAULT_AI_CONFIG } from '../ai/types.js';
+import { DEFAULT_AI_CONFIG, aiConfigSchema } from '../ai/types.js';
 import { validateTagAliasYaml } from '../ai/tag-alias-validation.js';
 import { DEFAULT_DEDUP_CONFIG, PRIMARY_STRATEGIES, dedupConfigBaseSchema } from '../dedup/types.js';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '../notifications/settings.js';
@@ -154,6 +154,20 @@ const entries: InternalRegistryEntry[] = [
   ),
   databaseEntry('ai.includeDocumentTypes', 'boolean', DEFAULT_AI_CONFIG.includeDocumentTypes, 'ai'),
   databaseEntry('ai.includeTags', 'boolean', DEFAULT_AI_CONFIG.includeTags, 'ai'),
+  databaseEntry(
+    'ai.includedTagNames',
+    'string-array',
+    DEFAULT_AI_CONFIG.includedTagNames,
+    'ai',
+    (value) => aiConfigSchema.shape.includedTagNames.safeParse(value).success,
+  ),
+  databaseEntry(
+    'ai.excludedTagNames',
+    'string-array',
+    DEFAULT_AI_CONFIG.excludedTagNames,
+    'ai',
+    (value) => aiConfigSchema.shape.excludedTagNames.safeParse(value).success,
+  ),
   databaseEntry(
     'ai.maxContentLength',
     'integer',

@@ -146,6 +146,8 @@ export const aiConfigSchema = z
     includeCorrespondents: z.boolean().default(false),
     includeDocumentTypes: z.boolean().default(false),
     includeTags: z.boolean().default(false),
+    includedTagNames: z.array(z.string().trim().min(1).max(200)).max(1_000).default([]),
+    excludedTagNames: z.array(z.string().trim().min(1).max(200)).max(1_000).default([]),
     reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).default('low'),
     maxRetries: z.number().int().min(0).max(20).default(10),
     maxOutputTokens: z.number().int().min(1).max(100000).default(1000),

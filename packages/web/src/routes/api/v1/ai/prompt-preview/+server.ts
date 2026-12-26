@@ -19,6 +19,7 @@ import {
   PromptPreviewNoContentError,
   PromptPreviewValidationError,
 } from '@paperless-dedupe/core/ai/prompt-preview';
+import { AiDocumentOutOfScopeError } from '@paperless-dedupe/core/ai/tag-scope';
 import { usesOpenAiApi } from '@paperless-dedupe/core/ai/providers/openai-capabilities';
 import type { RequestHandler } from './$types';
 
@@ -124,6 +125,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         ErrorCode.NOT_FOUND,
         { operation: 'preview_ai_prompt', retryable: false, correlationId },
         404,
+      );
+    }
+    if (error instanceof AiDocumentOutOfScopeError) {
+      return apiError(
+        ErrorCode.CONFLICT,
+        {
+          operation: 'preview_ai_prompt',
+          retryable: false,
+          correlationId,
+          validationIssues: [{ path: ['documentId'], message: error.message }],
+        },
+        409,
       );
     }
     if (error instanceof PromptPreviewNoContentError) {
