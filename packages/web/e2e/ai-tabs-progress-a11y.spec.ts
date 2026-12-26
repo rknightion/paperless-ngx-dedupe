@@ -194,6 +194,95 @@ test.describe('AI history/cards, Settings tabs, and ProgressBar ARIA semantics',
     expect(preflight.status()).toBe(409);
   });
 
+  test('custom field parity: returning from history keeps choices for selected documents on other cursor pages', async ({
+    page,
+    seedDB,
+  }) => {
+    const { documentIds } = seedDB();
+    seedAiResults(documentIds);
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        `INSERT INTO app_config (key, value, updated_at) VALUES ('ai.extractCustomFields', 'true', ?)`,
+      ).run(new Date().toISOString());
+      const suggest = db.prepare(
+        `UPDATE ai_processing_result SET applied_status = 'pending_review', applied_at = NULL,
+           suggested_custom_fields_json = ? WHERE id = ?`,
+      );
+      suggest.run(
+        JSON.stringify([
+          {
+            fieldId: 71,
+            fieldName: 'Sample reference',
+            value: 'REF-1',
+            confidence: 0.9,
+            evidence: 'Fixture',
+          },
+        ]),
+        'a11y-pending-one',
+      );
+      suggest.run(
+        JSON.stringify([
+          {
+            fieldId: 72,
+            fieldName: 'Supplier code',
+            value: 'CODE-2',
+            confidence: 0.9,
+            evidence: 'Fixture',
+          },
+        ]),
+        'a11y-applied-one',
+      );
+    } finally {
+      db.close();
+    }
+
+    await page.goto('/ai-processing/review?limit=1');
+    const first = page.getByRole('checkbox', { name: 'Select Test Document 1', exact: true });
+    const second = page.getByRole('checkbox', { name: 'Select Test Document 2', exact: true });
+    await first.check();
+    await page.getByRole('button', { name: 'Next AI results' }).click();
+    await second.check();
+    const fields = page.getByRole('group', { name: 'Fields for selected documents' });
+    const supplierCode = fields.getByRole('checkbox', { name: 'Supplier code', exact: true });
+    await expect(supplierCode).toBeVisible();
+
+    const sections = page.getByRole('navigation', { name: 'AI processing sections' });
+    await sections.getByRole('link', { name: /^History\b/ }).click();
+    await expect(page).toHaveURL(/\/ai-processing\/history\?limit=1$/);
+    await sections.getByRole('link', { name: /^Review\b/ }).click();
+    await expect(page).toHaveURL(/\/ai-processing\/review\?limit=1$/);
+    await expect(first).toBeChecked();
+    await expect(second).toHaveCount(0);
+    await expect(page.getByText('2 selected across pages', { exact: true })).toBeVisible();
+    await expect(supplierCode).toBeVisible();
+    await supplierCode.check();
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().endsWith('/api/v1/ai/results/preflight') && res.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Review selected fields' }).click(),
+    ]);
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      scope: { type: 'selected_result_ids', resultIds: ['a11y-pending-one', 'a11y-applied-one'] },
+      selection: { customFieldIds: [72] },
+    });
+    await page
+      .getByRole('dialog', { name: 'Apply to 2 documents' })
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await first.check();
+    await expect(
+      fields.getByRole('checkbox', { name: 'Sample reference', exact: true }),
+    ).toBeVisible();
+    await expect(supplierCode).toHaveCount(0);
+  });
+
   test('Mobile AI review cards have no outer role=button or nested interactive descendants and open via keyboard', async ({
     page,
     seedDB,
