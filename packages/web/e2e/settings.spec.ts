@@ -568,7 +568,9 @@ test.describe('Settings Page', () => {
         buffer: Buffer.from(JSON.stringify(importedBackup)),
       });
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.getByText(/Imported \d+ config keys and dedup settings/)).toBeVisible();
+      await expect(
+        page.getByRole('status').filter({ hasText: /Imported \d+ config keys and dedup settings/ }),
+      ).toBeVisible();
 
       await page.getByRole('tab', { name: 'Deduplication' }).click();
       await expect(page.locator('#threshold')).toHaveValue('88');
@@ -581,6 +583,9 @@ test.describe('Settings Page', () => {
       );
       await page.getByRole('button', { name: 'Save Configuration' }).click();
       expect((await dedupSave).ok()).toBe(true);
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Configuration saved' }),
+      ).toBeVisible();
 
       await page.getByRole('tab', { name: 'AI Processing' }).click();
       await expect(page.locator('#ai-model')).toHaveValue('gpt-5.4-mini');

@@ -650,6 +650,9 @@ test.describe('unified AI review inbox', () => {
     });
 
     await page.goto('/ai-processing/history');
+    const alerts = page.getByRole('alert');
+    await expect(alerts).toHaveText('');
+    const liveRegion = await alerts.elementHandle();
     const detailResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
     );
@@ -659,7 +662,11 @@ test.describe('unified AI review inbox', () => {
     const retryButton = page.getByRole('button', { name: 'Retry Apply', exact: true });
     await retryButton.click();
 
-    await expect(page.getByText('The request conflicts with the current state')).toBeVisible();
+    await expect(
+      page.getByText('The request conflicts with the current state').first(),
+    ).toBeVisible();
+    await expect(alerts).toHaveText('The request conflicts with the current state');
+    expect(await alerts.evaluate((node, original) => node === original, liveRegion)).toBe(true);
     await expect(retryButton).toBeEnabled();
   });
 });
