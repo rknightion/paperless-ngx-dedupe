@@ -84,11 +84,12 @@
       return;
     }
     if (event.key !== 'Tab' || !drawer) return;
-    const focusable = [
+    // Only the selected theme radio is in the Tab order.
+    const tabStops = [
       ...drawer.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
-    ].filter((element) => element.offsetParent !== null);
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    ].filter((element) => element.tabIndex >= 0 && element.offsetParent !== null);
+    const first = tabStops[0];
+    const last = tabStops[tabStops.length - 1];
     if (!first || !last) return;
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
