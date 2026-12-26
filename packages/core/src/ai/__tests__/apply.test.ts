@@ -14,6 +14,9 @@ import type { PaperlessClient } from '../../paperless/client.js';
 import { PaperlessApiError } from '../../paperless/errors.js';
 import { getAiResult } from '../queries.js';
 import { setAiConfig } from '../config.js';
+import { type TaskFunction } from '../../jobs/worker-entry.js';
+import { sqliteFor } from '../../review/mutation-plan-lifecycle.js';
+import { acquireOperation } from '../../scheduler/coordinator.js';
 
 vi.mock('../../telemetry/spans.js', () => ({
   withSpan: vi
@@ -942,6 +945,101 @@ describe('reviewed AI apply plans', () => {
     expect(stored.appliedFields).toEqual(['title', 'customField:7']);
     expect(stored.preApplyCustomFields).toEqual([{ field: 7, value: 'open-id' }]);
     expect(stored.appliedCustomFields).toEqual([{ field: 7, value: 'paid-id' }]);
+  });
+
+  describe('reviewed processed tag', () => {
+    const selection = { ...titleSelection, title: false, processedTag: true };
+
+    it('uses the reviewed existing tag in the worker after the setting changes', async () => {
+      const client = createMockClient();
+      setAiConfig(db, { processedTagName: 'finance' });
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        selection,
+      );
+      setAiConfig(db, { processedTagName: 'shopping' });
+      const sqlite = sqliteFor(db);
+      const jobId = 'reviewed-tag-job';
+      acquireOperation(sqlite, 'ai_apply', jobId);
+      const runWorkerTask = vi.fn<(task: TaskFunction) => void>();
+      vi.doMock('../../jobs/worker-entry.js', () => ({ runWorkerTask }));
+      vi.doMock('../../index.js', () => ({
+        parseConfig: () => ({}),
+        toPaperlessConfig: () => ({}),
+        PaperlessClient: vi.fn(function () {
+          return client;
+        }),
+      }));
+      try {
+        await import('../../jobs/workers/ai-apply-worker.js');
+        const [[task]] = runWorkerTask.mock.calls;
+        await task({ db, sqlite, jobId, taskData: { planToken: preview.token } }, vi.fn());
+        expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, { tags: [1] });
+        expect(getAiResult(db, resultId)!.appliedFields).toEqual(['processedTag:1']);
+      } finally {
+        vi.doUnmock('../../jobs/worker-entry.js');
+        vi.doUnmock('../../index.js');
+      }
+    });
+
+    it.each([true, false])(
+      'honours the reviewed missing tag with creation %s',
+      async (createMissingEntities) => {
+        const client = createMockClient();
+        setAiConfig(db, { processedTagName: 'reviewed', createMissingEntities });
+        const preview = await createAiApplyPlan(
+          db,
+          client,
+          { type: 'selected_result_ids', resultIds: [resultId] },
+          selection,
+        );
+        expect(preview.preflight.newEntitiesCreated.tags).toEqual(
+          createMissingEntities ? ['reviewed'] : [],
+        );
+        expect(preview.preflight.skippedEntities.tags).toEqual(
+          createMissingEntities ? [] : ['reviewed'],
+        );
+        setAiConfig(db, {
+          processedTagName: 'shopping',
+          createMissingEntities: !createMissingEntities,
+        });
+        const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'missing-tag-job');
+        const result = await executeClaimedAiApplyPlan(db, client, plan, 'missing-tag-job', {
+          processedTagName: 'shopping',
+        });
+        if (createMissingEntities) {
+          expect(client.createTag).toHaveBeenCalledExactlyOnceWith('reviewed');
+          expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, { tags: [99] });
+        } else {
+          expect(result.skipped).toBe(1);
+          expect(client.createTag).not.toHaveBeenCalled();
+          expect(client.updateDocument).not.toHaveBeenCalled();
+        }
+      },
+    );
+
+    it('rejects a legacy apply plan without the selected tag name', async () => {
+      const client = createMockClient();
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        selection,
+      );
+      const payload = JSON.parse(db.select().from(reviewedMutationPlan).get()!.payloadJson);
+      delete payload.processedTagName;
+      db.update(reviewedMutationPlan)
+        .set({ payloadJson: JSON.stringify(payload) })
+        .run();
+      const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'legacy-tag-job');
+      await expect(
+        executeClaimedAiApplyPlan(db, client, plan, 'legacy-tag-job'),
+      ).rejects.toMatchObject({ reason: 'invalid_payload' });
+      expect(client.createTag).not.toHaveBeenCalled();
+      expect(client.updateDocument).not.toHaveBeenCalled();
+    });
   });
 
   it('creates and adds the processed tag only when that field is explicitly selected', async () => {
