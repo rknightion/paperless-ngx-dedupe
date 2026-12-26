@@ -1,4 +1,8 @@
-import { extractDiscriminativeTokens, type DiscriminativeTokens } from './discriminative.js';
+import {
+  extractDiscriminativeTokens,
+  MAX_DISCRIMINATIVE_TEXT_CHARS,
+  type DiscriminativeTokens,
+} from './discriminative.js';
 
 const MAX_VALUES_PER_CATEGORY = 4;
 const MAX_DISPLAY_VALUE_LENGTH = 40;
@@ -98,12 +102,9 @@ function difference(left: Set<string>, right: Set<string>): Set<string> {
   return new Set([...left].filter((value) => !right.has(value)));
 }
 
-/** This runs on the request thread, so one very long document must not stall the server. */
-const MAX_EXPLANATION_TEXT_CHARS = 50_000;
-
 function explanationTokens(text: string | null | undefined) {
   return extractDiscriminativeTokens(
-    (text ?? '').slice(0, MAX_EXPLANATION_TEXT_CHARS).toLowerCase(),
+    (text ?? '').slice(0, MAX_DISCRIMINATIVE_TEXT_CHARS).toLowerCase(),
   );
 }
 

@@ -9,6 +9,13 @@
  * the same structured data, scoring high.
  */
 
+/**
+ * Maximum characters scanned per document for discriminative token extraction.
+ * Shared across Stage 6 analysis and request-thread match explanations so
+ * scoring inspects beyond the default fuzzy sample while remaining bounded.
+ */
+export const MAX_DISCRIMINATIVE_TEXT_CHARS = 50_000;
+
 // ── Regex patterns (operate on lowercased, whitespace-collapsed text) ───
 
 const MONTH_NAMES =

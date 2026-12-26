@@ -15,7 +15,11 @@ import { textToShingles } from './shingles.js';
 import { MinHash } from './minhash.js';
 import { LSHIndex } from './lsh.js';
 import { computeSimilarityScore } from './scoring.js';
-import { emptyDiscriminativeTokens, extractDiscriminativeTokens } from './discriminative.js';
+import {
+  emptyDiscriminativeTokens,
+  extractDiscriminativeTokens,
+  MAX_DISCRIMINATIVE_TEXT_CHARS,
+} from './discriminative.js';
 import { sampleText } from './fuzzy.js';
 import { UnionFind } from './union-find.js';
 import { getDedupConfig } from './config.js';
@@ -467,6 +471,10 @@ export async function runAnalysis(
 
     // Load sampled text for fuzzy and discriminative scoring
     if (weights.fuzzy > 0 || weights.discriminativePenaltyStrength > 0) {
+      const discriminativeSampleSize = Math.max(
+        config.fuzzySampleSize,
+        MAX_DISCRIMINATIVE_TEXT_CHARS,
+      );
       for (let i = 0; i < scoringDocIdArray.length; i += SQL_VARIABLE_LIMIT) {
         const batch = scoringDocIdArray.slice(i, i + SQL_VARIABLE_LIMIT);
         const rows = db
@@ -483,7 +491,9 @@ export async function runAnalysis(
           if (data && row.normalizedText) {
             data.normalizedText = sampleText(row.normalizedText, config.fuzzySampleSize);
             data.sortedTokens = data.normalizedText.split(/\s+/).filter(Boolean).sort().join(' ');
-            data.discriminativeTokens = extractDiscriminativeTokens(data.normalizedText);
+            data.discriminativeTokens = extractDiscriminativeTokens(
+              sampleText(row.normalizedText, discriminativeSampleSize),
+            );
           }
         }
 
