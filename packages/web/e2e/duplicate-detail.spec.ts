@@ -689,8 +689,10 @@ test.describe('Duplicate detail action safety (#1423)', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAccessibleDescription(new RegExp(firstSecondary.title));
 
-    let secondTabDisabledDuringDelete = false;
-    let secondTabPressedDuringDelete: string | null = null;
+    const observedDuringDelete: {
+      secondTabDisabled: boolean;
+      secondTabPressed: string | null;
+    } = { secondTabDisabled: false, secondTabPressed: null };
     const refreshed = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/duplicates/${groupId}/__data.json` &&
@@ -700,9 +702,9 @@ test.describe('Duplicate detail action safety (#1423)', () => {
       await dialog.getByRole('button', { name: 'Delete Document', exact: true }).click();
       await deleteStarted.promise;
 
-      secondTabDisabledDuringDelete = await secondTab.isDisabled();
+      observedDuringDelete.secondTabDisabled = await secondTab.isDisabled();
       await page.keyboard.press('2');
-      secondTabPressedDuringDelete = await secondTab.getAttribute('aria-pressed');
+      observedDuringDelete.secondTabPressed = await secondTab.getAttribute('aria-pressed');
     } finally {
       deleteGate.resolve();
     }
@@ -721,8 +723,8 @@ test.describe('Duplicate detail action safety (#1423)', () => {
     expect(remainingPaperlessIds).toEqual(expectedRemaining);
     expect(cleanupCalls).toEqual([]);
     expect(after.status).toBe('pending');
-    expect(secondTabDisabledDuringDelete).toBe(true);
-    expect(secondTabPressedDuringDelete).toBe('false');
+    expect(observedDuringDelete.secondTabDisabled).toBe(true);
+    expect(observedDuringDelete.secondTabPressed).toBe('false');
     await expect(
       page.getByRole('button', { name: 'Remove from Group', exact: true }),
     ).toBeEnabled();
@@ -758,28 +760,30 @@ test.describe('Duplicate detail action safety (#1423)', () => {
       .first()
       .locator('tbody tr')
       .filter({ hasText: firstSecondary.title });
-    let secondTabDisabled = false;
-    let secondTabPressed: string | null = null;
-    let removeDisabled = false;
+    const observedDuringPrimary: {
+      secondTabDisabled: boolean;
+      secondTabPressed: string | null;
+      removeDisabled: boolean;
+    } = { secondTabDisabled: false, secondTabPressed: null, removeDisabled: false };
     try {
       await firstSecondaryRow.getByRole('button', { name: 'Set as Primary', exact: true }).click();
       await primaryStarted.promise;
 
-      secondTabDisabled = await secondTab.isDisabled();
-      removeDisabled = await page
+      observedDuringPrimary.secondTabDisabled = await secondTab.isDisabled();
+      observedDuringPrimary.removeDisabled = await page
         .getByRole('button', { name: 'Remove from Group', exact: true })
         .isDisabled();
       await page.keyboard.press('2');
-      secondTabPressed = await secondTab.getAttribute('aria-pressed');
+      observedDuringPrimary.secondTabPressed = await secondTab.getAttribute('aria-pressed');
     } finally {
       primaryGate.resolve();
     }
 
     await expect(firstSecondaryRow.getByText('Primary', { exact: true })).toBeVisible();
 
-    expect(secondTabDisabled).toBe(true);
-    expect(removeDisabled).toBe(true);
-    expect(secondTabPressed).toBe('false');
+    expect(observedDuringPrimary.secondTabDisabled).toBe(true);
+    expect(observedDuringPrimary.removeDisabled).toBe(true);
+    expect(observedDuringPrimary.secondTabPressed).toBe('false');
   });
 
   test('Remove and Delete dialogs show Paperless document IDs for identically titled documents', async ({
