@@ -12,6 +12,8 @@
 
   let { jobs }: { jobs: ActivityJob[] } = $props();
 
+  const jobListId = $props.id();
+  let collapsed = $state(false);
   let pendingControl: { id: string; action: JobControlAction } | null = $state(null);
   let cancelTarget: ActivityJob | null = $state(null);
   const controlErrors = new SvelteMap<string, string>();
@@ -48,14 +50,37 @@
 
 {#if jobs.length > 0}
   <section
-    class="border-border-hover bg-surface-raised rounded-overlay fixed right-3 bottom-3 z-50 w-[min(24rem,calc(100vw-1.5rem))] border shadow-lg md:right-6 md:bottom-6"
+    class="border-border-hover bg-surface-raised rounded-overlay fixed right-3 bottom-3 z-50 border shadow-lg md:right-6 md:bottom-6 {collapsed
+      ? 'w-auto'
+      : 'w-[min(24rem,calc(100vw-1.5rem))]'}"
     aria-label="Activity"
   >
-    <div class="border-border flex items-center justify-between border-b px-4 py-3">
+    <div
+      class={[
+        'border-border flex items-center justify-between gap-2 px-4 py-3',
+        { 'border-b': !collapsed },
+      ]}
+    >
       <h2 class="text-ink text-lg font-semibold">Activity</h2>
-      <span class="text-muted font-mono text-xs">{jobs.length} active or recent</span>
+      {#if !collapsed}
+        <span class="text-muted font-mono text-xs">{jobs.length} active or recent</span>
+      {/if}
+      <Button
+        variant="outline"
+        size="sm"
+        ariaLabel={collapsed ? 'Expand Activity' : 'Collapse Activity'}
+        ariaExpanded={!collapsed}
+        ariaControls={jobListId}
+        onclick={() => (collapsed = !collapsed)}
+      >
+        {collapsed ? 'Expand' : 'Collapse'}
+      </Button>
     </div>
-    <ul class="divide-border max-h-[min(24rem,calc(100dvh-6rem))] divide-y overflow-y-auto">
+    <ul
+      id={jobListId}
+      hidden={collapsed}
+      class="divide-border max-h-[min(24rem,calc(100dvh-6rem))] divide-y overflow-y-auto"
+    >
       {#each jobs as job (job.id)}
         {@const word = jobStatusWord(job)}
         {@const percent = jobProgressPercent(job.progress)}

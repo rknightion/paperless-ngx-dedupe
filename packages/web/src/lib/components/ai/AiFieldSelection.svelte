@@ -162,7 +162,6 @@
         type="checkbox"
         checked={selection.processedTag}
         onchange={() => toggle('processedTag')}
-        aria-label="Add processed tag"
       />
       <span>
         <span class="text-ink block font-medium">Add AI processed tag</span>

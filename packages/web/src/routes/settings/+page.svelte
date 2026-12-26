@@ -72,6 +72,7 @@
   let { data } = $props();
   type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'accessibility' | 'system';
   let activeSettingsSection = $state<SettingsSection>('connection');
+  let settingsTabsHeight = $state(0);
 
   const initialDedup = untrack(() => data.dedupConfig);
 
@@ -710,7 +711,7 @@
   <title>Settings - Paperless NGX Dedupe</title>
 </svelte:head>
 
-<div class="space-y-6">
+<div class="settings-page space-y-6" style:--settings-tabs-height={`${settingsTabsHeight}px`}>
   <header class="space-y-1">
     <div class="flex flex-wrap items-center gap-3">
       <h1 class="text-ink text-2xl font-bold tracking-tight">Settings</h1>
@@ -745,7 +746,10 @@
   {/if}
 
   <!-- Sticky section nav on a solid canvas fill. -->
-  <div class="bg-canvas sticky top-0 z-10 -mx-3 px-3 py-2 md:-mx-6 md:px-6">
+  <div
+    class="bg-canvas sticky top-0 z-10 -mx-3 px-3 py-2 md:-mx-6 md:px-6"
+    bind:offsetHeight={settingsTabsHeight}
+  >
     <Tabs
       tabs={settingsTabs}
       active={activeSettingsSection}
@@ -1003,6 +1007,8 @@
       <div class="border-soft mt-6 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showAdvanced}
           onclick={() => (showAdvanced = !showAdvanced)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1128,7 +1134,10 @@
         {/if}
       </div>
       {#if dedupSaveStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
+        <div
+          role={dedupSaveStatus.type === 'error' ? 'alert' : 'status'}
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}"
+        >
           {dedupSaveStatus.message}
         </div>
       {/if}
@@ -1381,6 +1390,8 @@
       <div class="border-soft mt-6 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showPrompt}
           onclick={() => (showPrompt = !showPrompt)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1494,6 +1505,8 @@
           <div class="mt-3">
             <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
             <button
+              type="button"
+              aria-expanded={showTagAliases}
               onclick={() => (showTagAliases = !showTagAliases)}
               class="text-accent hover:text-accent-hover text-sm font-medium"
             >
@@ -1630,6 +1643,8 @@
       <div class="border-soft mt-4 border-t pt-4">
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showAiAdvanced}
           onclick={() => (showAiAdvanced = !showAiAdvanced)}
           class="text-accent hover:text-accent-hover text-sm font-medium"
         >
@@ -1747,6 +1762,8 @@
 
         <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
         <button
+          type="button"
+          aria-expanded={showConfidenceFields}
           onclick={() => (showConfidenceFields = !showConfidenceFields)}
           class="text-accent hover:text-accent-hover mt-3 text-sm font-medium"
         >
@@ -2002,10 +2019,28 @@
       </div>
       <DecisionBackup />
       {#if importStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[importStatus.type]}">
+        <div
+          role={importStatus.type === 'error' ? 'alert' : 'status'}
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[importStatus.type]}"
+        >
           {importStatus.message}
         </div>
       {/if}
     </div>
   </div>
 </div>
+
+<style>
+  .settings-page [role='tabpanel']:focus,
+  .settings-page [role='tabpanel'] :global(:focus) {
+    /* Clear the tab bar, the main padding and the focus outline. */
+    scroll-margin-top: calc(var(--settings-tabs-height) + 1rem);
+  }
+
+  @media (min-width: 48rem) {
+    .settings-page [role='tabpanel']:focus,
+    .settings-page [role='tabpanel'] :global(:focus) {
+      scroll-margin-top: calc(var(--settings-tabs-height) + 1.75rem);
+    }
+  }
+</style>

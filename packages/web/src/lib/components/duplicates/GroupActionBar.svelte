@@ -247,7 +247,7 @@
   {/if}
 
   {#if deleteProgress}
-    <div class="text-muted flex items-center gap-2 text-sm">
+    <div role="status" class="text-muted flex items-center gap-2 text-sm">
       <Spinner size="sm" label={null} class="text-accent" />
       <span class="font-mono text-xs tabular-nums">
         {deleteProgress.message || `${Math.round(deleteProgress.progress * 100)}%`}
@@ -285,7 +285,7 @@
       onchange={(checked) => previewMerge(checked)}
     />
     {#if mergeLoading}
-      <p class="text-muted mt-2 text-sm">Preparing metadata preview…</p>
+      <p role="status" class="text-muted mt-2 text-sm">Preparing metadata preview…</p>
     {:else if mergeError}
       <p role="alert" class="text-ember mt-2 text-sm">{mergeError}</p>
     {:else if mergePreview}
