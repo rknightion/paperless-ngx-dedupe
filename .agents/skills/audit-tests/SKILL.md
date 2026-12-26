@@ -12,7 +12,7 @@ less maintenance for the same or better confidence is.
 
 [write-tests](../write-tests/SKILL.md) owns how to write and falsify a test.
 This skill owns whether that test adds proof and where that proof belongs.
-[review](../review/SKILL.md) owns closing out the resulting changes.
+[pre-pr-review](../pre-pr-review/SKILL.md) owns closing out the resulting changes.
 
 ## Workflow
 
@@ -54,7 +54,7 @@ This skill owns whether that test adds proof and where that proof belongs.
    new failures. Run owner and sibling suites, then required repository checks.
    When replacing static checks, exercise the actual command or dry-run whose
    contract they claimed. Keep files stable while a runner reads them.
-7. **Close the batch.** Run [review](../review/SKILL.md), then reconcile the
+7. **Close the batch.** Run [pre-pr-review](../pre-pr-review/SKILL.md), then reconcile the
    evidence record with what shipped. Report unresolved failures and unrun
    checks explicitly. A clean smaller suite does not prove removed coverage
    was redundant; the contract map and preservation evidence do.
