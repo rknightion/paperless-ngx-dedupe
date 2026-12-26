@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { SvelteSet } from 'svelte/reactivity';
   import { invalidateAll, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { browser } from '$app/env';
@@ -22,6 +22,8 @@
     selectResult,
     removeSelection,
     toggleAiFieldSelection,
+    getSelectedBatchCustomFields,
+    syncSelectedBatchCustomFields,
   } from '$lib/components/ai/AiReviewStore.svelte';
   import {
     aiMutationCopy,
@@ -74,7 +76,6 @@
   let pendingApplyToken = $state<string | null>(null);
   let searchInputRef = $state<HTMLInputElement | null>(null);
   let batchSelection = $state<AiFieldSelection>(createDefaultBatchFieldSelection());
-  const batchFieldsByResult = new SvelteMap<string, AiResultSummary['suggestedCustomFields']>();
 
   // ── Mobile Detection ──
   let isMobile = $state(false);
@@ -89,31 +90,12 @@
   // ── Derived ──
   const results = $derived(data.results);
   const activeResultId = $derived(getActiveResultId());
-  const batchCustomFields = $derived.by(() => {
-    if (!data.extractEnabled.customFields) return [];
-    const names = new SvelteMap<number, string>();
-    for (const fields of batchFieldsByResult.values()) {
-      for (const { fieldId, fieldName } of fields) {
-        if (fieldName || !names.has(fieldId)) {
-          names.set(fieldId, fieldName || `Custom field #${fieldId}`);
-        }
-      }
-    }
-    return [...names].sort(([aId, aName], [bId, bName]) => aName.localeCompare(bName) || aId - bId);
-  });
+  const batchCustomFields = $derived(
+    data.extractEnabled.customFields ? getSelectedBatchCustomFields() : [],
+  );
 
-  // The loader only returns one cursor page, but selection spans pages.
   $effect(() => {
-    const ids = new SvelteSet(selectedIds);
-    const visible = results;
-    untrack(() => {
-      for (const id of batchFieldsByResult.keys()) {
-        if (!ids.has(id)) batchFieldsByResult.delete(id);
-      }
-      for (const result of visible) {
-        if (ids.has(result.id)) batchFieldsByResult.set(result.id, result.suggestedCustomFields);
-      }
-    });
+    syncSelectedBatchCustomFields(results);
   });
 
   $effect(() => {
