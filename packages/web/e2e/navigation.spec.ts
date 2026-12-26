@@ -34,6 +34,19 @@ test('the theme radio group has one tab stop and arrows move and select', async 
   await expect(system).toBeChecked();
 });
 
+test('the first Tab reveals a skip link that moves focus to main', async ({ page, seedDB }) => {
+  seedDB();
+  await page.goto('/documents');
+
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to main content' });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  expect((await skip.boundingBox())?.width).toBeGreaterThan(1);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+});
+
 test('narrow navigation returns focus and blocks duplicate shortcuts', async ({ page, seedDB }) => {
   const seed = seedDB();
   await page.setViewportSize({ width: 390, height: 844 });
