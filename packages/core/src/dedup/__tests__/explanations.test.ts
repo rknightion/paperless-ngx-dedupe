@@ -239,6 +239,56 @@ describe('buildMatchExplanation', () => {
       comparisons: [],
     });
   });
+
+  it('explains shared and differing normalized times', () => {
+    const shared = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Departure 2:30 pm' },
+        { documentId: 'comparison', text: 'Departure 14:30' },
+      ],
+      'primary',
+    );
+    expect(shared?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        values: ['14:30'],
+      }),
+    );
+
+    const differing = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Departure 9:30 am' },
+        { documentId: 'comparison', text: 'Departure 9:30 pm' },
+      ],
+      'primary',
+    );
+    expect(differing?.comparisons[0].differences).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        primaryValues: ['09:30'],
+        comparisonValues: ['21:30'],
+      }),
+    );
+  });
+
+  it('explains equivalent dates across ISO and month-name styles as shared', () => {
+    const explanation = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Statement date March 15, 2025' },
+        { documentId: 'comparison', text: 'Statement date 2025-03-15' },
+      ],
+      'primary',
+    );
+    expect(explanation?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'date',
+        values: ['2025-03-15'],
+      }),
+    );
+    expect(explanation?.comparisons[0].differences).toEqual([]);
+  });
 });
 
 it('bounds the text it scans on the request thread', () => {

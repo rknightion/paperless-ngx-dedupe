@@ -602,3 +602,39 @@ describe('computeDiscriminativeScoreFromTokens', () => {
     expect(computeDiscriminativeScoreFromTokens(empty, empty)).toBe(1.0);
   });
 });
+
+describe('canonical date and time normalization', () => {
+  it('distinguishes distinct month names on the same day of month', () => {
+    expect(computeDiscriminativeScore('january 15, 2025', 'february 15, 2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('statement march 2025', 'statement april 2025')).toBe(0.0);
+  });
+
+  it('distinguishes am and pm meridiem markers', () => {
+    expect(computeDiscriminativeScore('departure 9:30 am', 'departure 9:30 pm')).toBe(0.0);
+    expect(computeDiscriminativeScore('midnight 12:30 am', 'noon 12:30 pm')).toBe(0.0);
+
+    const evening = extractDiscriminativeTokens('departure 08:15 pm');
+    expect([...evening.times]).toEqual(['20:15']);
+  });
+
+  it('matches equivalent dates across ISO, month-name, and unambiguous numeric formats', () => {
+    expect(computeDiscriminativeScore('date 2025-03-15', 'date march 15, 2025')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15/01/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 01/15/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 05/05/2024', 'date 2024-05-05')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15 aug 2019', 'date 2019-08-15')).toBe(1.0);
+  });
+
+  it('matches equivalent times across 12-hour, 24-hour, and military formats', () => {
+    expect(computeDiscriminativeScore('departure 2:30 pm', 'departure 14:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('etd 0830h', 'etd 8:30 am')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 am', 'time 00:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 pm', 'time 12:30')).toBe(1.0);
+  });
+
+  it('keeps locale-ambiguous numeric dates deterministic without false merges', () => {
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 04/03/2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 2025-03-04')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 3/4/2025')).toBe(1.0);
+  });
+});
