@@ -1128,7 +1128,10 @@
         {/if}
       </div>
       {#if dedupSaveStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}">
+        <div
+          role={dedupSaveStatus.type === 'error' ? 'alert' : 'status'}
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[dedupSaveStatus.type]}"
+        >
           {dedupSaveStatus.message}
         </div>
       {/if}
@@ -2002,7 +2005,10 @@
       </div>
       <DecisionBackup />
       {#if importStatus}
-        <div class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[importStatus.type]}">
+        <div
+          role={importStatus.type === 'error' ? 'alert' : 'status'}
+          class="mt-3 border-l-2 py-1 pl-3 text-sm {statusClasses[importStatus.type]}"
+        >
           {importStatus.message}
         </div>
       {/if}

@@ -542,7 +542,7 @@
               <Spinner size="sm" class="text-accent" />
             {/if}
             {#if memberActionError}
-              <span class="text-ember text-xs">{memberActionError}</span>
+              <span role="alert" class="text-ember text-xs">{memberActionError}</span>
             {/if}
           </div>
         {/if}
