@@ -271,6 +271,22 @@ describe('buildMatchExplanation', () => {
         comparisonValues: ['21:30'],
       }),
     );
+
+    const equivalentWithSeconds = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Timestamp 08:15:00 am' },
+        { documentId: 'comparison', text: 'Timestamp 08:15:00' },
+      ],
+      'primary',
+    );
+    expect(equivalentWithSeconds?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        values: ['08:15:00'],
+      }),
+    );
+    expect(equivalentWithSeconds?.comparisons[0].differences).toEqual([]);
   });
 
   it('explains equivalent dates across ISO and month-name styles as shared', () => {

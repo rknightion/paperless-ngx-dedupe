@@ -632,6 +632,20 @@ describe('canonical date and time normalization', () => {
     expect(computeDiscriminativeScore('etd 0830h', 'etd 8:30 am')).toBe(1.0);
     expect(computeDiscriminativeScore('time 12:30 am', 'time 00:30')).toBe(1.0);
     expect(computeDiscriminativeScore('time 12:30 pm', 'time 12:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('timestamp 08:15:00 am', 'timestamp 08:15:00')).toBe(1.0);
+  });
+
+  it('does not backtrack 24-hour times into truncated prefixes of 12-hour or longer times', () => {
+    expect([...extractDiscriminativeTokens('08:15:00 am').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00 pm').times]).toEqual(['20:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00am 08:15:00pm').times]).toEqual([
+      '08:15:00',
+      '20:15:00',
+    ]);
+    expect([...extractDiscriminativeTokens('08:15 am').times]).toEqual(['08:15']);
+    expect([...extractDiscriminativeTokens('08:15:00').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('14:30:45').times]).toEqual(['14:30:45']);
+    expect([...extractDiscriminativeTokens('08:15:00:99 08:15:123 08:150').times]).toEqual([]);
   });
 
   it('keeps locale-ambiguous numeric dates deterministic without false merges', () => {
