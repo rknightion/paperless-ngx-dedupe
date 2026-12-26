@@ -11,7 +11,7 @@
   interface Props {
     open: boolean;
     preflight: ApplyPreflightResult | null;
-    editedFields?: Array<{ label: string; value: string }>;
+    editedFields?: Array<{ key: string; label: string; value: string }>;
     loading: boolean;
     onconfirm: () => void;
     oncancel: () => void;
@@ -157,7 +157,7 @@
           <div>
             <h3 class="text-ink mb-2 text-sm font-medium">Edited values</h3>
             <dl class="border-border bg-surface divide-border divide-y border">
-              {#each editedFields as item (item.label)}
+              {#each editedFields as item (item.key)}
                 <div class="flex items-baseline justify-between gap-4 px-3 py-2 text-sm">
                   <dt class="text-muted shrink-0">{item.label}</dt>
                   <dd class="text-ink text-right font-medium break-words">{item.value}</dd>

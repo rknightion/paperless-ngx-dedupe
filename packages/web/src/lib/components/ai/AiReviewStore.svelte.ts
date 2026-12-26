@@ -192,40 +192,51 @@ export function buildAiOverridesFromDraft(
 export function describeAiOverrides(
   overridesByResultId: Record<string, AiFieldOverrides> | undefined,
   results: ReadonlyArray<Pick<AiResultSummary, 'id' | 'documentTitle' | 'suggestedCustomFields'>>,
-): Array<{ label: string; value: string }> {
+): Array<{ key: string; label: string; value: string }> {
   if (!overridesByResultId) return [];
   const entries = Object.entries(overridesByResultId);
   if (entries.length === 0) return [];
   const multi = entries.length > 1;
   const byId = new SvelteMap(results.map((item) => [item.id, item]));
-  const items: Array<{ label: string; value: string }> = [];
+  const items: Array<{ key: string; label: string; value: string }> = [];
 
   for (const [resultId, override] of entries) {
     const result = byId.get(resultId);
     const prefix = multi && result ? `${result.documentTitle} · ` : '';
     if (override.title !== undefined) {
-      items.push({ label: `${prefix}Title`, value: override.title });
+      items.push({
+        key: `${resultId}:title`,
+        label: `${prefix}Title`,
+        value: override.title,
+      });
     }
     if (override.correspondent !== undefined) {
       items.push({
+        key: `${resultId}:correspondent`,
         label: `${prefix}Correspondent`,
         value: override.correspondent ?? '(clear)',
       });
     }
     if (override.documentType !== undefined) {
       items.push({
+        key: `${resultId}:documentType`,
         label: `${prefix}Document type`,
         value: override.documentType ?? '(clear)',
       });
     }
     if (override.tags !== undefined) {
       items.push({
+        key: `${resultId}:tags`,
         label: `${prefix}Tags`,
         value: override.tags.length > 0 ? override.tags.join(', ') : '(clear)',
       });
     }
     if (override.created !== undefined) {
-      items.push({ label: `${prefix}Document date`, value: override.created });
+      items.push({
+        key: `${resultId}:documentDate`,
+        label: `${prefix}Document date`,
+        value: override.created,
+      });
     }
     if (override.customFields !== undefined) {
       for (const cf of override.customFields) {
@@ -233,6 +244,7 @@ export function describeAiOverrides(
           (candidate) => candidate.fieldId === cf.fieldId,
         )?.fieldName;
         items.push({
+          key: `${resultId}:customField:${cf.fieldId}`,
           label: `${prefix}${fieldName ?? `Custom field #${cf.fieldId}`}`,
           value: Array.isArray(cf.value) ? cf.value.join(', ') : String(cf.value ?? ''),
         });

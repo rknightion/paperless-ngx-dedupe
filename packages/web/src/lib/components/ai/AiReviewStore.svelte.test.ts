@@ -223,14 +223,40 @@ describe('AI field selection', () => {
         },
       ]),
     ).toEqual([
-      { label: 'Correspondent', value: 'Bob Industries' },
-      { label: 'Tags', value: 'finance, tax' },
-      { label: 'Document date', value: '2026-02-30' },
-      { label: 'Amount', value: 'not-a-number' },
-      { label: 'Invoice number', value: 'INV-9' },
+      { key: 'result-1:correspondent', label: 'Correspondent', value: 'Bob Industries' },
+      { key: 'result-1:tags', label: 'Tags', value: 'finance, tax' },
+      { key: 'result-1:documentDate', label: 'Document date', value: '2026-02-30' },
+      { key: 'result-1:customField:3', label: 'Amount', value: 'not-a-number' },
+      { key: 'result-1:customField:9', label: 'Invoice number', value: 'INV-9' },
     ]);
 
     clearFieldDraft('result-1');
     expect(fieldDrafts.get('result-1')).toBeUndefined();
+  });
+
+  it('assigns distinct field keys when both document title and a custom field named Title are edited', () => {
+    const edited = describeAiOverrides(
+      {
+        'result-1': {
+          title: 'Edited document title',
+          customFields: [{ fieldId: 12, value: 'Dr.' }],
+        },
+      },
+      [
+        {
+          id: 'result-1',
+          documentTitle: 'Doc 1',
+          suggestedCustomFields: [
+            { fieldId: 12, fieldName: 'Title', value: 'Mr.', confidence: 0.9, evidence: 'Header' },
+          ],
+        },
+      ],
+    );
+
+    expect(edited).toEqual([
+      { key: 'result-1:title', label: 'Title', value: 'Edited document title' },
+      { key: 'result-1:customField:12', label: 'Title', value: 'Dr.' },
+    ]);
+    expect(new Set(edited.map((entry) => entry.key)).size).toBe(2);
   });
 });
