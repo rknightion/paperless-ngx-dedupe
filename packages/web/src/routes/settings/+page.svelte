@@ -134,6 +134,8 @@
   let aiExtractTags = $state(initialAiConfig?.extractTags ?? true);
   let aiExtractCreated = $state(initialAiConfig?.extractCreated ?? true);
   let aiExtractCustomFields = $state(initialAiConfig?.extractCustomFields ?? false);
+  let savedAiExtractCustomFields = $state(initialAiConfig?.extractCustomFields ?? false);
+  let customFieldPolicy = $state<ReturnType<typeof CustomFieldPolicySettings>>();
   let isDefaultPrompt = $state(untrack(() => data.isDefaultPrompt) ?? true);
   let showPrompt = $state(false);
   let showAiAdvanced = $state(false);
@@ -235,7 +237,7 @@
     aiExtractDocumentType = aiConfig?.extractDocumentType ?? true;
     aiExtractTags = aiConfig?.extractTags ?? true;
     aiExtractCreated = aiConfig?.extractCreated ?? true;
-    aiExtractCustomFields = aiConfig?.extractCustomFields ?? false;
+    aiExtractCustomFields = savedAiExtractCustomFields = aiConfig?.extractCustomFields ?? false;
     isDefaultPrompt = defaultPrompt;
     aiTagAliasesEnabled = aiConfig?.tagAliasesEnabled ?? false;
     aiTagAliasMap = aiConfig?.tagAliasMap ?? '';
@@ -455,6 +457,7 @@
   });
 
   async function saveAiConfig() {
+    if (isSavingAi) return;
     isSavingAi = true;
     aiSaveStatus = null;
     const trimmedModel = aiModel.trim();
@@ -475,63 +478,98 @@
       }
     }
     tagAliasValidationError = null;
+    const extractCustomFields = aiExtractCustomFields;
+    const body = JSON.stringify({
+      model: trimmedModel,
+      addProcessedTag: aiAddProcessedTag,
+      processedTagName: aiProcessedTagName,
+      promptTemplate: aiPromptTemplate,
+      maxContentLength: aiMaxContentLength,
+      batchSize: aiBatchSize,
+      rateDelayMs: aiRateDelayMs,
+      includeCorrespondents: aiIncludeCorrespondents,
+      includeDocumentTypes: aiIncludeDocumentTypes,
+      includeTags: aiIncludeTags,
+      includedTagNames: aiIncludedTagNamesInput
+        .split('\n')
+        .map((name) => name.trim())
+        .filter(Boolean),
+      excludedTagNames: aiExcludedTagNamesInput
+        .split('\n')
+        .map((name) => name.trim())
+        .filter(Boolean),
+      reasoningEffort: aiReasoningEffort,
+      maxRetries: aiMaxRetries,
+      extractTitle: aiExtractTitle,
+      extractCorrespondent: aiExtractCorrespondent,
+      extractDocumentType: aiExtractDocumentType,
+      extractTags: aiExtractTags,
+      extractCreated: aiExtractCreated,
+      extractCustomFields,
+      confidenceThresholdGlobal: aiConfidenceGlobal / 100,
+      confidenceThresholdTitle: aiConfidenceTitle / 100,
+      confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
+      confidenceThresholdDocumentType: aiConfidenceDocType / 100,
+      confidenceThresholdTags: aiConfidenceTags / 100,
+      confidenceThresholdCreated: aiConfidenceCreated / 100,
+      protectedTagsEnabled: aiProtectedTagsEnabled,
+      protectedTagNames: aiProtectedTagsInput
+        .split(',')
+        .map((s: string) => s.trim())
+        .filter((s: string) => s.length > 0),
+      tagAliasesEnabled: aiTagAliasesEnabled,
+      tagAliasMap: aiTagAliasMap,
+    });
+    // An enabled policy cannot be emptied. When disabling and clearing together,
+    // save the disabling config first so neither request breaks that invariant.
+    const clearAfterDisabling =
+      savedAiExtractCustomFields && !extractCustomFields && customFieldPolicy?.clearsPolicy();
+    let policySaved = false;
+    let configSaved = false;
+    let savingPolicy = false;
     try {
+      if (!clearAfterDisabling && customFieldPolicy) {
+        savingPolicy = true;
+        policySaved = await customFieldPolicy.savePolicy();
+        savingPolicy = false;
+      }
       const res = await fetch('/api/v1/ai/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: trimmedModel,
-          addProcessedTag: aiAddProcessedTag,
-          processedTagName: aiProcessedTagName,
-          promptTemplate: aiPromptTemplate,
-          maxContentLength: aiMaxContentLength,
-          batchSize: aiBatchSize,
-          rateDelayMs: aiRateDelayMs,
-          includeCorrespondents: aiIncludeCorrespondents,
-          includeDocumentTypes: aiIncludeDocumentTypes,
-          includeTags: aiIncludeTags,
-          includedTagNames: aiIncludedTagNamesInput
-            .split('\n')
-            .map((name) => name.trim())
-            .filter(Boolean),
-          excludedTagNames: aiExcludedTagNamesInput
-            .split('\n')
-            .map((name) => name.trim())
-            .filter(Boolean),
-          reasoningEffort: aiReasoningEffort,
-          maxRetries: aiMaxRetries,
-          extractTitle: aiExtractTitle,
-          extractCorrespondent: aiExtractCorrespondent,
-          extractDocumentType: aiExtractDocumentType,
-          extractTags: aiExtractTags,
-          extractCreated: aiExtractCreated,
-          extractCustomFields: aiExtractCustomFields,
-          confidenceThresholdGlobal: aiConfidenceGlobal / 100,
-          confidenceThresholdTitle: aiConfidenceTitle / 100,
-          confidenceThresholdCorrespondent: aiConfidenceCorrespondent / 100,
-          confidenceThresholdDocumentType: aiConfidenceDocType / 100,
-          confidenceThresholdTags: aiConfidenceTags / 100,
-          confidenceThresholdCreated: aiConfidenceCreated / 100,
-          protectedTagsEnabled: aiProtectedTagsEnabled,
-          protectedTagNames: aiProtectedTagsInput
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter((s: string) => s.length > 0),
-          tagAliasesEnabled: aiTagAliasesEnabled,
-          tagAliasMap: aiTagAliasMap,
-        }),
+        body,
       });
-      const json = await res.json();
-      if (res.ok) {
-        trackSettingsSaved('ai');
-        aiSaveStatus = { type: 'success', message: 'AI configuration saved' };
-      } else {
-        aiSaveStatus = { type: 'error', message: json.error?.message ?? 'Save failed' };
+      if (!res.ok) {
+        const json = await res.json();
+        aiSaveStatus = {
+          type: 'error',
+          message: policySaved
+            ? 'The custom-field selection was saved, but the AI configuration was not saved. Retry to finish.'
+            : (json.error?.message ?? 'Save failed'),
+        };
+        return;
       }
+      savedAiExtractCustomFields = extractCustomFields;
+      configSaved = true;
+      if (clearAfterDisabling && customFieldPolicy) {
+        savingPolicy = true;
+        await customFieldPolicy.savePolicy();
+      }
+      trackSettingsSaved('ai');
+      aiSaveStatus = { type: 'success', message: 'AI configuration saved' };
     } catch {
-      aiSaveStatus = { type: 'error', message: 'Save failed' };
+      aiSaveStatus = {
+        type: 'error',
+        message: configSaved
+          ? 'The AI configuration was saved, but the custom-field selection was not saved. Retry to finish.'
+          : savingPolicy
+            ? 'The custom-field selection was not saved. Check the selected fields and retry.'
+            : policySaved
+              ? 'The custom-field selection was saved, but the AI configuration was not saved. Retry to finish.'
+              : 'Save failed',
+      };
+    } finally {
+      isSavingAi = false;
     }
-    isSavingAi = false;
   }
 
   async function testAiProviderConnection() {
@@ -1292,7 +1330,11 @@
             <Checkbox bind:checked={aiExtractCreated} />
             Document Date
           </label>
-          <CustomFieldPolicySettings bind:enabled={aiExtractCustomFields} />
+          <CustomFieldPolicySettings
+            bind:this={customFieldPolicy}
+            bind:enabled={aiExtractCustomFields}
+            saving={isSavingAi}
+          />
         </div>
       </div>
 
