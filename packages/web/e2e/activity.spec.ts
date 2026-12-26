@@ -35,6 +35,27 @@ test.describe('Global activity', () => {
     await expect(page.getByTestId(`activity-job-${jobId}`)).toBeVisible();
   });
 
+  test('collapses and reopens the Activity panel from the keyboard', async ({ page }) => {
+    const jobId = nanoid();
+    await mockActivityJob(page, jobId);
+    await page.goto('/documents');
+
+    const panel = page.getByRole('region', { name: 'Activity', exact: true });
+    const toggle = panel.getByRole('button', { name: /Activity/ });
+    const job = page.getByTestId(`activity-job-${jobId}`);
+    await expect(job).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(job).toBeHidden();
+
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(job).toBeVisible();
+  });
+
   for (const terminalStatus of ['completed', 'failed'] as const) {
     test(`checks REST state after a dropped connection and announces ${terminalStatus}`, async ({
       page,

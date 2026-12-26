@@ -261,6 +261,33 @@ test.describe('Settings Page', () => {
     await expect(page.locator('#num-perms')).not.toBeVisible();
   });
 
+  test('Shift+Tab keeps a settings slider clear of the sticky tabs', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+
+    // Put the previous control where the pinned tabs would cover it after manual scrolling.
+    const slider = page.locator('#w-fuzzy');
+    await page
+      .getByRole('button', { name: 'More information about Discriminative Penalty strength' })
+      .focus();
+    await slider.evaluate((element) => {
+      const main = element.closest('main')!;
+      const top = main.getBoundingClientRect().top;
+      main.scrollTop += element.getBoundingClientRect().top - top - 12;
+    });
+    await page.keyboard.press('Shift+Tab');
+    await expect(slider).toBeFocused();
+    await expect
+      .poll(() =>
+        slider.evaluate((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return document.elementFromPoint(left + width / 2, top + height / 2) === element;
+        }),
+      )
+      .toBe(true);
+  });
+
   test('all five settings disclosures expose their expanded state', async ({ page }) => {
     await page.goto('/settings');
     await page.getByRole('tab', { name: 'Deduplication' }).click();

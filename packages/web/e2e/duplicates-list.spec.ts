@@ -73,6 +73,29 @@ test.describe('Duplicates List Page', () => {
     expect(rowCount).toBeGreaterThanOrEqual(1);
   });
 
+  test('Tab keeps a duplicate row checkbox clear of the sticky bulk actions', async ({ page }) => {
+    seedCursorInbox();
+    await page.setViewportSize({ width: 1280, height: 540 });
+    await page.goto('/duplicates');
+    const table = page.getByRole('table');
+    const selectAll = table.getByRole('checkbox', { name: 'Select all groups on this page' });
+    await selectAll.check();
+    await expect(page.getByRole('region', { name: 'Bulk actions' })).toBeVisible();
+    await selectAll.focus();
+
+    await page.keyboard.press('Tab');
+    const rowCheckbox = table.getByRole('checkbox', { name: 'Select Cursor Pending 0' });
+    await expect(rowCheckbox).toBeFocused();
+    await expect
+      .poll(() =>
+        rowCheckbox.evaluate((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return document.elementFromPoint(left + width / 2, top + height / 2) === element;
+        }),
+      )
+      .toBe(true);
+  });
+
   test('total count badge displays', async ({ page }) => {
     await page.goto('/duplicates');
 
