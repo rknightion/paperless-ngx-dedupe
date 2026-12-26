@@ -3,7 +3,8 @@ import { extractDiscriminativeTokens, type DiscriminativeTokens } from './discri
 const MAX_VALUES_PER_CATEGORY = 4;
 const MAX_DISPLAY_VALUE_LENGTH = 40;
 
-export type MatchExplanationCategory = 'date' | 'amount' | 'identifier' | 'reference' | 'route';
+export type MatchExplanationCategory =
+  'date' | 'time' | 'amount' | 'identifier' | 'reference' | 'route';
 
 export interface MatchExplanationShared {
   category: MatchExplanationCategory;
@@ -39,12 +40,13 @@ interface CategoryDefinition {
   label: string;
   tokens: keyof Pick<
     DiscriminativeTokens,
-    'dates' | 'amounts' | 'identifiers' | 'references' | 'routes'
+    'dates' | 'times' | 'amounts' | 'identifiers' | 'references' | 'routes'
   >;
 }
 
 const CATEGORIES: readonly CategoryDefinition[] = [
   { category: 'date', label: 'Dates', tokens: 'dates' },
+  { category: 'time', label: 'Times', tokens: 'times' },
   { category: 'amount', label: 'Amounts', tokens: 'amounts' },
   { category: 'identifier', label: 'Identifiers', tokens: 'identifiers' },
   { category: 'reference', label: 'References', tokens: 'references' },

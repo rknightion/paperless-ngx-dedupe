@@ -967,8 +967,8 @@ describe('getDuplicateGroup', () => {
           differences: expect.arrayContaining([
             expect.objectContaining({
               category: 'date',
-              primaryValues: ['15012024'],
-              comparisonValues: ['16012024'],
+              primaryValues: ['2024-01-15'],
+              comparisonValues: ['2024-01-16'],
             }),
           ]),
         }),

@@ -18,22 +18,61 @@ const DATE_PATTERNS = [
   // DD/MM/YYYY, MM/DD/YYYY, DD-MM-YY, etc.
   /\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b/g,
   // DD Mon YYYY, DD-Mon-YYYY, DD.Mon.YYYY (e.g. "22-nov-2024", "15 aug 2019", "30-apr-2016")
-  // Must appear before Month-DD pattern to avoid misparsing "15 aug 2019" as "aug 20, 19"
   new RegExp(`\\b\\d{1,2}[\\s/\\-.]+${MONTH_NAMES}[\\s/\\-.,]*\\d{2,4}\\b`, 'g'),
-  // Month DD, YYYY or Month DD YYYY (e.g. "january 15, 2024")
-  new RegExp(`\\b${MONTH_NAMES}\\s+\\d{1,2},?\\s*\\d{2,4}\\b`, 'g'),
+  // Month DD, YYYY or Month DD YYYY (e.g. "january 15, 2024"); require comma or whitespace before year
+  // so "15 aug 2019" and "march 2025" are not misparsed as day 20 + 2-digit year.
+  new RegExp(`\\b${MONTH_NAMES}\\s+\\d{1,2}(?:,\\s*|\\s+)\\d{2,4}\\b`, 'g'),
   // ISO format: YYYY-MM-DD or YYYY/MM/DD
   /\b\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}\b/g,
+  // Month YYYY without day (e.g. "march 2025"), skipping DD Mon YYYY matches
+  new RegExp(`(?<!\\b\\d{1,2}[\\s/\\-.]+)\\b${MONTH_NAMES}[\\s,]+(?:19|20)\\d{2}\\b`, 'g'),
 ];
 
 const TIME_PATTERNS = [
   // 12-hour with am/pm: 2:30 pm, 11:45am, 2:30:00 pm
   /\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)\b/g,
-  // 24-hour: 14:30, 08:15, 23:59:59 (requires leading zero or 1x/2x hour)
-  /\b(?:[01]\d|2[0-3]):\d{2}(?::\d{2})?\b/g,
+  // 24-hour: 14:30, 08:15, 23:59:59 (skip tokens followed by am/pm so 08:15 pm is not double-extracted)
+  /\b(?:[01]\d|2[0-3]):\d{2}(?::\d{2})?(?!\s*(?:am|pm)\b)/g,
   // Military/aviation: 0830h, 1430 hrs
   /\b\d{4}\s*(?:h|hrs?)\b/g,
 ];
+
+const MONTH_MAP: Record<string, string> = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+const ISO_DATE_RE = /^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/;
+const DD_MON_YYYY_RE = new RegExp(`^(\\d{1,2})[\\s/\\-.]+(${MONTH_NAMES})[\\s/\\-.,]*(\\d{2,4})$`);
+const MON_DD_YYYY_RE = new RegExp(`^(${MONTH_NAMES})\\s+(\\d{1,2})(?:,\\s*|\\s+)(\\d{2,4})$`);
+const MON_YYYY_RE = new RegExp(`^(${MONTH_NAMES})[\\s,]+(\\d{4})$`);
+const NUMERIC_DATE_RE = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/;
+
+const TIME_12H_RE = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/;
+const TIME_24H_RE = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+const TIME_MIL_RE = /^(\d{2})(\d{2})\s*(?:h|hrs?)$/;
 
 // Currency symbols: major global currencies
 const CURRENCY_SYMBOLS = '[$£€¥₹₩₽₺₴₱₫₦₵₡₿₸₼₾₮฿₪ƒ]';
@@ -199,14 +238,140 @@ function extractByCaptureGroups(text: string, patterns: RegExp[]): string[] {
   return tokens;
 }
 
-/** Normalize a date token to digits-only for comparison. */
-function normalizeDate(token: string): string {
-  return token.replace(/[^0-9]/g, '');
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
 }
 
-/** Normalize a time token to digits-only for comparison. */
+function expandYear(rawYear: string): number | null {
+  const parsed = Number.parseInt(rawYear, 10);
+  if (Number.isNaN(parsed)) return null;
+  if (rawYear.length === 4) return parsed;
+  if (rawYear.length === 2) return parsed >= 70 ? 1900 + parsed : 2000 + parsed;
+  return null;
+}
+
+function parseIsoDate(lower: string): string | null {
+  const isoMatch = ISO_DATE_RE.exec(lower);
+  if (!isoMatch) return null;
+  const year = Number.parseInt(isoMatch[1], 10);
+  const month = Number.parseInt(isoMatch[2], 10);
+  const day = Number.parseInt(isoMatch[3], 10);
+  if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    return `${year}-${pad2(month)}-${pad2(day)}`;
+  }
+  return null;
+}
+
+/**
+ * Canonicalize a date token into YYYY-MM-DD (or YYYY-MM for month+year),
+ * keeping a zero-padded positional fallback for locale-ambiguous numeric dates.
+ */
+function normalizeDate(token: string): string {
+  const lower = token.trim().toLowerCase();
+
+  const isoDate = parseIsoDate(lower);
+  if (isoDate) return isoDate;
+
+  const ddMonMatch = DD_MON_YYYY_RE.exec(lower);
+  if (ddMonMatch) {
+    const day = Number.parseInt(ddMonMatch[1], 10);
+    const month = MONTH_MAP[ddMonMatch[2]];
+    const year = expandYear(ddMonMatch[3]);
+    if (month && year !== null && day >= 1 && day <= 31) {
+      return `${year}-${month}-${pad2(day)}`;
+    }
+    return lower;
+  }
+
+  const monDdMatch = MON_DD_YYYY_RE.exec(lower);
+  if (monDdMatch) {
+    const month = MONTH_MAP[monDdMatch[1]];
+    const day = Number.parseInt(monDdMatch[2], 10);
+    const year = expandYear(monDdMatch[3]);
+    if (month && year !== null && day >= 1 && day <= 31) {
+      return `${year}-${month}-${pad2(day)}`;
+    }
+    return lower;
+  }
+
+  const monYearMatch = MON_YYYY_RE.exec(lower);
+  if (monYearMatch) {
+    const month = MONTH_MAP[monYearMatch[1]];
+    if (month) {
+      return `${monYearMatch[2]}-${month}`;
+    }
+    return lower;
+  }
+
+  const numericMatch = NUMERIC_DATE_RE.exec(lower);
+  if (numericMatch) {
+    const p1 = Number.parseInt(numericMatch[1], 10);
+    const p2 = Number.parseInt(numericMatch[2], 10);
+    const year = expandYear(numericMatch[3]);
+    if (year === null || p1 < 1 || p2 < 1 || p1 > 31 || p2 > 31) {
+      return lower;
+    }
+    if (p1 > 12 && p2 <= 12) {
+      return `${year}-${pad2(p2)}-${pad2(p1)}`;
+    }
+    if (p2 > 12 && p1 <= 12) {
+      return `${year}-${pad2(p1)}-${pad2(p2)}`;
+    }
+    if (p1 <= 12 && p2 <= 12) {
+      if (p1 === p2) {
+        return `${year}-${pad2(p1)}-${pad2(p2)}`;
+      }
+      // Locale-ambiguous numeric date (e.g. 03/04/2025): preserve part order without guessing DD/MM vs MM/DD.
+      return `${pad2(p1)}/${pad2(p2)}/${year}`;
+    }
+    return lower;
+  }
+
+  return lower;
+}
+
+/** Canonicalize a time token into 24-hour HH:MM or HH:MM:SS. */
 function normalizeTime(token: string): string {
-  return token.replace(/[^0-9]/g, '');
+  const lower = token.trim().toLowerCase();
+
+  const match12h = TIME_12H_RE.exec(lower);
+  if (match12h) {
+    const hour = Number.parseInt(match12h[1], 10);
+    const minute = Number.parseInt(match12h[2], 10);
+    const second = match12h[3] !== undefined ? Number.parseInt(match12h[3], 10) : null;
+    if (hour >= 1 && hour <= 12 && minute <= 59 && (second === null || second <= 59)) {
+      const hour24 = match12h[4] === 'am' ? (hour === 12 ? 0 : hour) : hour === 12 ? 12 : hour + 12;
+      return second !== null
+        ? `${pad2(hour24)}:${pad2(minute)}:${pad2(second)}`
+        : `${pad2(hour24)}:${pad2(minute)}`;
+    }
+    return lower;
+  }
+
+  const match24h = TIME_24H_RE.exec(lower);
+  if (match24h) {
+    const hour = Number.parseInt(match24h[1], 10);
+    const minute = Number.parseInt(match24h[2], 10);
+    const second = match24h[3] !== undefined ? Number.parseInt(match24h[3], 10) : null;
+    if (hour <= 23 && minute <= 59 && (second === null || second <= 59)) {
+      return second !== null
+        ? `${pad2(hour)}:${pad2(minute)}:${pad2(second)}`
+        : `${pad2(hour)}:${pad2(minute)}`;
+    }
+    return lower;
+  }
+
+  const matchMil = TIME_MIL_RE.exec(lower);
+  if (matchMil) {
+    const hour = Number.parseInt(matchMil[1], 10);
+    const minute = Number.parseInt(matchMil[2], 10);
+    if (hour <= 23 && minute <= 59) {
+      return `${pad2(hour)}:${pad2(minute)}`;
+    }
+    return lower;
+  }
+
+  return lower;
 }
 
 /** Normalize a monetary amount to digits + decimal point only. */
@@ -257,7 +422,10 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
     ...extractByCaptureGroups(text, CONTEXTUAL_MONEY_PATTERNS),
   ];
   const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS);
-  const rawReferences = extractByPatterns(text, REFERENCE_PATTERNS);
+  // Exclude ISO dates (YYYY-MM-DD) from segmented reference patterns so cross-format dates aren't double-counted.
+  const rawReferences = extractByPatterns(text, REFERENCE_PATTERNS).filter(
+    (token) => parseIsoDate(token.trim().toLowerCase()) === null,
+  );
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
 
   const dates = new Set(rawDates.map(normalizeDate).filter((t) => t.length > 0));

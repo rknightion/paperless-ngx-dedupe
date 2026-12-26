@@ -12,7 +12,7 @@ describe('buildMatchExplanation', () => {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',
       comparisonText: 'Invoice date 15/01/2024',
-      shared: '15012024',
+      shared: '2024-01-15',
     },
     {
       category: 'amount',
@@ -68,8 +68,8 @@ describe('buildMatchExplanation', () => {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',
       comparisonText: 'Invoice date 16/01/2024',
-      primary: '15012024',
-      comparison: '16012024',
+      primary: '2024-01-15',
+      comparison: '2024-01-16',
     },
     {
       category: 'amount',
