@@ -103,7 +103,10 @@
   {:else if loadState === 'loading'}
     <p class="text-muted text-sm">Loading OCR text...</p>
   {:else if loadState === 'error'}
-    <p class="text-ember text-sm">{errorMessage}</p>
+    <p role="alert" class="text-ember text-sm">{errorMessage}</p>
+    <button type="button" class="text-accent mt-1 text-sm underline" onclick={fetchContent}>
+      Retry OCR text
+    </button>
   {:else if bothNull || bothNoContent}
     <p class="text-muted text-sm">No OCR text available for either document.</p>
   {:else if oneNull}

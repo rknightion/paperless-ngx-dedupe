@@ -77,13 +77,51 @@ test.describe('Duplicate Detail Page', () => {
     await expect(page.getByRole('button', { name: 'Set as Primary' })).toBeVisible();
   });
 
-  test('selected primary persists after a reload', async ({ page }) => {
+  test('review recovery: a failed primary update is announced', async ({ page }) => {
+    const groupId = seed.groupIds[0];
+    const primaryEndpoint = `**/api/v1/duplicates/${groupId}/primary`;
+    await page.route(primaryEndpoint, (route) => route.fulfill({ status: 500 }));
+    await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    const setPrimary = page.getByRole('button', { name: 'Set as Primary', exact: true });
+    const rejected = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/duplicates/${groupId}/primary`) &&
+        response.request().method() === 'PUT',
+    );
+    await setPrimary.click();
+    expect((await rejected).status()).toBe(500);
+    await expect(page.getByRole('main').getByRole('alert')).toContainText(
+      'Failed to set primary document',
+    );
+    await expect(setPrimary).toBeEnabled();
+    await expect(page.getByRole('heading', { name: 'Test Document 1', exact: true })).toBeVisible();
+  });
+
+  test('review recovery: selected primary stays busy through refresh and persists', async ({
+    page,
+  }) => {
     const groupId = seed.groupIds[0];
     await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
 
+    const refreshURL = `**/duplicates/${groupId}/__data.json*`;
+    const refresh = Promise.withResolvers<void>();
+    await page.route(refreshURL, async (route) => {
+      await refresh.promise;
+      await route.continue();
+    });
     const members = page.locator('table').first().locator('tbody tr');
     const promotedTitle = (await members.nth(1).locator('td').first().textContent())?.trim();
-    await members.nth(1).getByRole('button', { name: 'Set as Primary' }).click();
+    try {
+      const refreshing = page.waitForRequest(refreshURL);
+      await members.nth(1).getByRole('button', { name: 'Set as Primary' }).click();
+      await refreshing;
+      await expect(members.nth(1).getByRole('button', { name: 'Setting...' })).toBeDisabled();
+    } finally {
+      refresh.resolve();
+    }
     const promotedRow = page
       .locator('table')
       .first()
@@ -106,6 +144,45 @@ test.describe('Duplicate Detail Page', () => {
 
     await expect(page.getByText('Document Comparison')).toBeVisible();
   });
+
+  test('review recovery: retry loads the OCR diff after a failed request', async ({ page }) => {
+    const groupId = seed.groupIds[0];
+    await page.route(
+      `**/api/v1/duplicates/${groupId}/content?*`,
+      (route) =>
+        route.fulfill({
+          status: 500,
+        }),
+      { times: 1 },
+    );
+    await page.goto(`/duplicates/${groupId}`);
+
+    await page.getByRole('heading', { name: 'OCR Text Comparison' }).scrollIntoViewIfNeeded();
+    const retry = page.getByRole('button', { name: 'Retry OCR text', exact: true });
+    await expect(retry).toBeVisible();
+    const alert = page.getByRole('main').getByRole('alert');
+    await expect(alert).toContainText('Failed to load content');
+    const diffLoaded = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === `/api/v1/duplicates/${groupId}/content`,
+    );
+    await retry.click();
+    expect((await diffLoaded).status()).toBe(200);
+    await expect(page.locator('pre')).toContainText('content of test document');
+    await expect(alert).toHaveCount(0);
+  });
+
+  for (const action of ['Remove from Group', 'Delete from Paperless']) {
+    test(`review recovery: ${action} names the compared document`, async ({ page }) => {
+      await page.goto(`/duplicates/${seed.groupIds[0]}`);
+      await expect(page.getByText('Loading file metadata…')).toBeHidden();
+      await page.getByRole('button', { name: action, exact: true }).click();
+
+      const dialog = page.getByRole('dialog', { name: action, exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAccessibleDescription(/Test Document 2/);
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+  }
 
   test('visual comparison uses browser-authorized thumbnail and PDF proxy URLs', async ({
     page,
@@ -373,6 +450,25 @@ test.describe('Next duplicate in the review queue', () => {
     await expect(page).toHaveURL(`/duplicates/${seed.groupIds[0]}?returnParams=${filteredParams}`);
     await expect(previousButton).toBeDisabled();
   });
+
+  for (const [action, from, to, title] of [
+    ['Skip', 0, 1, 'Test Document 1'],
+    ['Previous', 1, 0, 'Test Document 3'],
+  ] as const) {
+    test(`review recovery: ${action} keeps the Documents return link`, async ({ page }) => {
+      const returnTo = '/documents?library=true&tag=important';
+      await page.goto(returnTo);
+      await page.getByRole('link', { name: `Review duplicates for ${title}`, exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === `/duplicates/${seed.groupIds[from]}`);
+      await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+      await page.getByRole('button', { name: action, exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === `/duplicates/${seed.groupIds[to]}`);
+      await expect(page).toHaveURL((url) => url.searchParams.get('returnTo') === returnTo);
+      await page.getByRole('link', { name: 'Back to Documents', exact: true }).click();
+      await expect(page).toHaveURL(returnTo);
+    });
+  }
 
   test('Previous stays disabled at the start of a maxConfidence-filtered queue', async ({
     page,
