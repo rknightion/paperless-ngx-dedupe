@@ -663,7 +663,7 @@ test.describe('unified AI review inbox', () => {
     await retryButton.click();
 
     await expect(
-      page.getByText('The request conflicts with the current state').first(),
+      page.getByText('The request conflicts with the current state', { exact: true }),
     ).toBeVisible();
     await expect(alerts).toHaveText('The request conflicts with the current state');
     expect(await alerts.evaluate((node, original) => node === original, liveRegion)).toBe(true);
