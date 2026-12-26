@@ -358,8 +358,18 @@ describe('duplicate inbox contract', () => {
     });
   });
 
-  it('filters groups and queue counts by member correspondent', () => {
+  it('filters groups and queue counts by member correspondent while keeping totalDeleted global', () => {
     insertTestData(db);
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-deleted',
+        confidenceScore: 0.7,
+        algorithmVersion: 'v1',
+        status: 'deleted',
+        createdAt: '2024-04-10T00:00:00Z',
+        updatedAt: '2024-04-10T00:00:00Z',
+      })
+      .run();
 
     const page = duplicateQueries.listDuplicateInbox(db, {
       queue: 'pending',
@@ -375,10 +385,21 @@ describe('duplicate inbox contract', () => {
       ignored: 0,
       deleted: 0,
     });
+    expect(page.totalDeleted).toBe(1);
   });
 
-  it('applies inbox confidence filters to items and queue counts', () => {
+  it('applies inbox confidence filters to items and queue counts while keeping totalDeleted global', () => {
     insertTestData(db);
+    db.insert(duplicateGroup)
+      .values({
+        id: 'grp-deleted',
+        confidenceScore: 0.7,
+        algorithmVersion: 'v1',
+        status: 'deleted',
+        createdAt: '2024-04-10T00:00:00Z',
+        updatedAt: '2024-04-10T00:00:00Z',
+      })
+      .run();
 
     const page = duplicateQueries.listDuplicateInbox(db, {
       queue: 'pending',
@@ -395,6 +416,7 @@ describe('duplicate inbox contract', () => {
       ignored: 0,
       deleted: 0,
     });
+    expect(page.totalDeleted).toBe(1);
   });
 
   it('uses a stable confidence, creation time, and id cursor without offset scans', () => {

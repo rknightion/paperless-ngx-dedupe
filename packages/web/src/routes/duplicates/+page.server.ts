@@ -48,7 +48,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
       query: page.query,
       filters: page.query,
       paperlessUrl: locals.config.PAPERLESS_URL,
-      deletedGroupCount: page.counts.deleted,
+      deletedGroupCount: page.totalDeleted,
     };
   }
 

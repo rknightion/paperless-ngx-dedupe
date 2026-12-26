@@ -326,6 +326,14 @@ export function listDuplicateInbox(
     ignored: 0,
     deleted: 0,
   };
+  const totalDeleted =
+    correspondentWhere === undefined && confidenceWhere === undefined
+      ? counts.deleted
+      : (db
+          .select({ value: count() })
+          .from(duplicateGroup)
+          .where(eq(duplicateGroup.status, 'deleted'))
+          .get()?.value ?? 0);
   const lastItem = items.at(-1);
 
   return {
@@ -339,6 +347,7 @@ export function listDuplicateInbox(
           })
         : null,
     counts,
+    totalDeleted,
     query,
   };
 }
