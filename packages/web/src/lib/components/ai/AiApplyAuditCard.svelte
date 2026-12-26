@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRightIcon';
-  import { type AiInboxResultDetail, type AiResultDetail } from '@paperless-dedupe/core';
-  import { type AiHistoryResultDetail } from '@paperless-dedupe/core/ai/queries';
+  import type { AiInboxResultDetail, AiResultDetail } from '@paperless-dedupe/core';
+  import type { AiHistoryResultDetail } from '@paperless-dedupe/core/ai/queries';
 
   interface Props {
     result: AiResultDetail | AiInboxResultDetail | AiHistoryResultDetail;

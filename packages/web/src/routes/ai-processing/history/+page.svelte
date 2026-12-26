@@ -14,7 +14,7 @@
   import AiApplyAuditCard from '$lib/components/ai/AiApplyAuditCard.svelte';
   import { aiMutationCopy, resolveAiMutationOutcome } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
-  import { type AiHistoryResultDetail } from '@paperless-dedupe/core/ai/queries';
+  import type { AiHistoryResultDetail } from '@paperless-dedupe/core/ai/queries';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import ArrowUUpLeftIcon from 'phosphor-svelte/lib/ArrowUUpLeftIcon';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
