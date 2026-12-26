@@ -202,7 +202,7 @@ describe('connectJobSSE connection state, disconnect, and options', () => {
 });
 
 describe('workflow terminal outcomes (AC2)', () => {
-  it('opens the recycle-bin prompt only when a deletion job completed', () => {
+  it('opens the recycle-bin prompt only when a completed deletion actually deleted documents', () => {
     const completed = resolveDeletionOutcome({
       status: 'completed',
       planId: 'plan-1',
@@ -211,6 +211,7 @@ describe('workflow terminal outcomes (AC2)', () => {
       deletedGroups: 2,
     });
     expect(completed.outcome).toBe('completed');
+    expect(completed.tone).toBe('success');
     expect(completed.openRecycleBinPrompt).toBe(true);
     expect(completed.deletionRun).toEqual({
       planId: 'plan-1',
@@ -218,17 +219,112 @@ describe('workflow terminal outcomes (AC2)', () => {
       groupCount: 2,
     });
 
-    for (const status of ['failed', 'cancelled', 'running', 'unknown']) {
-      const nonCompleted = resolveDeletionOutcome({
+    // Source: rknightion/paperless-ngx-dedupe#1425 — conflict-only completions must not claim
+    // success or open the recycle-bin prompt when nothing was deleted.
+    const allConflicted = resolveDeletionOutcome({
+      status: 'completed',
+      planId: 'plan-conflict',
+      deletedDocuments: 0,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 0,
+      conflicts: [
+        { groupId: 'g-1', reason: 'changed' },
+        { groupId: 'g-2', reason: 'missing' },
+      ] as unknown as number,
+    });
+    expect(allConflicted.outcome).toBe('completed');
+    expect(allConflicted.tone).toBe('warning');
+    expect(allConflicted.openRecycleBinPrompt).toBe(false);
+    expect(allConflicted.deletionRun).toBeNull();
+    expect(allConflicted.message).toContain('2');
+    expect(allConflicted.message.toLowerCase()).toContain('conflict');
+
+    const partialConflict = resolveDeletionOutcome({
+      status: 'completed',
+      planId: 'plan-partial-conflict',
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 1,
+      conflicts: [{ groupId: 'g-2', reason: 'changed' }] as unknown as number,
+    });
+    expect(partialConflict.outcome).toBe('completed');
+    expect(partialConflict.tone).toBe('warning');
+    expect(partialConflict.openRecycleBinPrompt).toBe(true);
+    expect(partialConflict.deletionRun).toEqual({
+      planId: 'plan-partial-conflict',
+      documentsDeleted: 1,
+      groupCount: 1,
+    });
+    expect(partialConflict.message).toContain('1');
+    expect(partialConflict.message.toLowerCase()).toContain('conflict');
+
+    // Source: rknightion/paperless-ngx-dedupe#1425 — failed or cancelled runs that deleted
+    // documents still offer in-app undo without opening the recycle-bin prompt or claiming success.
+    const partialFailed = resolveDeletionOutcome({
+      status: 'failed',
+      planId: 'plan-failed',
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 1,
+    });
+    expect(partialFailed.outcome).toBe('failed');
+    expect(partialFailed.tone).toBe('error');
+    expect(partialFailed.openRecycleBinPrompt).toBe(false);
+    expect(partialFailed.deletionRun).toEqual({
+      planId: 'plan-failed',
+      documentsDeleted: 1,
+      groupCount: 1,
+    });
+    expect(partialFailed.message).toContain('1');
+
+    const partialCancelled = resolveDeletionOutcome({
+      status: 'cancelled',
+      planId: 'plan-cancelled',
+      deletedDocuments: 2,
+      alreadyMissingDocuments: 1,
+      deletedGroups: 1,
+    });
+    expect(partialCancelled.outcome).toBe('cancelled');
+    expect(partialCancelled.tone).toBe('warning');
+    expect(partialCancelled.openRecycleBinPrompt).toBe(false);
+    expect(partialCancelled.deletionRun).toEqual({
+      planId: 'plan-cancelled',
+      documentsDeleted: 1,
+      groupCount: 1,
+    });
+    expect(partialCancelled.message).toContain('1');
+
+    for (const status of ['failed', 'cancelled']) {
+      const zeroDeleted = resolveDeletionOutcome({
+        status,
+        planId: 'plan-zero',
+        deletedDocuments: 0,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 0,
+      });
+      expect(zeroDeleted.openRecycleBinPrompt).toBe(false);
+      expect(zeroDeleted.deletionRun).toBeNull();
+      expect(deletionRunFromCompletion({ status, planId: 'plan-zero' })).toBeNull();
+    }
+
+    for (const status of ['pending', 'running', 'paused', 'unknown']) {
+      const nonTerminal = resolveDeletionOutcome({
         status,
         planId: 'plan-1',
         deletedDocuments: 3,
         deletedGroups: 2,
       });
-      expect(nonCompleted.openRecycleBinPrompt).toBe(false);
-      expect(nonCompleted.deletionRun).toBeNull();
-      expect(nonCompleted.outcome).not.toBe('completed');
-      expect(deletionRunFromCompletion({ status, planId: 'plan-1' })).toBeNull();
+      expect(nonTerminal.openRecycleBinPrompt).toBe(false);
+      expect(nonTerminal.deletionRun).toBeNull();
+      expect(nonTerminal.outcome).not.toBe('completed');
+      expect(
+        deletionRunFromCompletion({
+          status,
+          planId: 'plan-1',
+          deletedDocuments: 3,
+          deletedGroups: 2,
+        }),
+      ).toBeNull();
     }
 
     const disconnected = deletionDisconnectedOutcome();
