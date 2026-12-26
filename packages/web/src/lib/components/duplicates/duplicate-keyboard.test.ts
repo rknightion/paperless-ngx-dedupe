@@ -56,4 +56,12 @@ describe('resolveDuplicateShortcut', () => {
       ),
     ).toBeNull();
   });
+
+  it('blocks comparison tab selection, primary promotion, and review actions while selection is locked', () => {
+    const locked = { ...baseState, selectionLocked: true };
+    for (const key of ['1', '2', '3', 'p', 'n', 'k', 'd', 's']) {
+      expect(resolveDuplicateShortcut({ key }, locked)).toBeNull();
+    }
+    expect(resolveDuplicateShortcut({ key: '?' }, locked)).toBe('help');
+  });
 });
