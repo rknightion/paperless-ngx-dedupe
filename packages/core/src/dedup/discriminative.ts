@@ -38,8 +38,8 @@ const DATE_PATTERNS = [
 const TIME_PATTERNS = [
   // 12-hour with am/pm: 2:30 pm, 11:45am, 2:30:00 pm
   /\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)\b/g,
-  // 24-hour: 14:30, 08:15, 23:59:59 (skip tokens followed by am/pm so 08:15 pm is not double-extracted)
-  /\b(?:[01]\d|2[0-3]):\d{2}(?::\d{2})?(?!\s*(?:am|pm)\b)/g,
+  // 24-hour: 14:30, 08:15, 23:59:59 (reject partial colon/digit prefixes and tokens followed by am/pm)
+  /(?<!\d:)\b(?:[01]\d|2[0-3]):\d{2}(?::\d{2})?\b(?!:\d|\s*(?:am|pm)\b)/g,
   // Military/aviation: 0830h, 1430 hrs
   /\b\d{4}\s*(?:h|hrs?)\b/g,
 ];
