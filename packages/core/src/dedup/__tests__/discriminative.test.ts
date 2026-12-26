@@ -12,25 +12,27 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts dates in numeric formats', () => {
     const tokens = extractDiscriminativeTokens('statement date 01/15/2024 due date 02/15/2024');
     expect(tokens.dates.size).toBe(2);
-    expect(tokens.dates.has('01152024')).toBe(true);
-    expect(tokens.dates.has('02152024')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
+    expect(tokens.dates.has('2024-02-15')).toBe(true);
   });
 
   it('extracts dates with dash separators', () => {
     const tokens = extractDiscriminativeTokens('date: 15-01-2024');
     expect(tokens.dates.size).toBe(1);
-    expect(tokens.dates.has('15012024')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
   });
 
   it('extracts ISO format dates', () => {
     const tokens = extractDiscriminativeTokens('created 2024-01-15');
     expect(tokens.dates.size).toBe(1);
-    expect(tokens.dates.has('20240115')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
   });
 
   it('extracts month-name dates', () => {
     const tokens = extractDiscriminativeTokens('january 15, 2024 and december 3, 2023');
     expect(tokens.dates.size).toBe(2);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
+    expect(tokens.dates.has('2023-12-03')).toBe(true);
   });
 
   // ── Times ───────────────────────────────────────────────────────────
@@ -38,28 +40,28 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts 12-hour times with am/pm', () => {
     const tokens = extractDiscriminativeTokens('departure 2:30 pm arrival 11:45am');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('230')).toBe(true);
-    expect(tokens.times.has('1145')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
+    expect(tokens.times.has('11:45')).toBe(true);
   });
 
   it('extracts 24-hour times', () => {
     const tokens = extractDiscriminativeTokens('scheduled 14:30 and 08:15');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('1430')).toBe(true);
-    expect(tokens.times.has('0815')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
+    expect(tokens.times.has('08:15')).toBe(true);
   });
 
   it('extracts 24-hour times with seconds', () => {
     const tokens = extractDiscriminativeTokens('timestamp 23:59:59');
     expect(tokens.times.size).toBe(1);
-    expect(tokens.times.has('235959')).toBe(true);
+    expect(tokens.times.has('23:59:59')).toBe(true);
   });
 
   it('extracts military/aviation times', () => {
     const tokens = extractDiscriminativeTokens('etd 0830h eta 1430 hrs');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('0830')).toBe(true);
-    expect(tokens.times.has('1430')).toBe(true);
+    expect(tokens.times.has('08:30')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
   });
 
   // ── Amounts ─────────────────────────────────────────────────────────
@@ -600,5 +602,64 @@ describe('computeDiscriminativeScoreFromTokens', () => {
     const empty = emptyDiscriminativeTokens();
     expect(empty.total).toBe(0);
     expect(computeDiscriminativeScoreFromTokens(empty, empty)).toBe(1.0);
+  });
+});
+
+describe('canonical date and time normalization', () => {
+  it('distinguishes distinct month names on the same day of month', () => {
+    expect(computeDiscriminativeScore('january 15, 2025', 'february 15, 2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('statement march 2025', 'statement april 2025')).toBe(0.0);
+  });
+
+  it('distinguishes am and pm meridiem markers', () => {
+    expect(computeDiscriminativeScore('departure 9:30 am', 'departure 9:30 pm')).toBe(0.0);
+    expect(computeDiscriminativeScore('midnight 12:30 am', 'noon 12:30 pm')).toBe(0.0);
+
+    const evening = extractDiscriminativeTokens('departure 08:15 pm');
+    expect([...evening.times]).toEqual(['20:15']);
+  });
+
+  it('matches equivalent dates across ISO, month-name, and unambiguous numeric formats', () => {
+    expect(computeDiscriminativeScore('date 2025-03-15', 'date march 15, 2025')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15/01/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 01/15/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 05/05/2024', 'date 2024-05-05')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15 aug 2019', 'date 2019-08-15')).toBe(1.0);
+  });
+
+  it('matches equivalent times across 12-hour, 24-hour, and military formats', () => {
+    expect(computeDiscriminativeScore('departure 2:30 pm', 'departure 14:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('etd 0830h', 'etd 8:30 am')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 am', 'time 00:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 pm', 'time 12:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('timestamp 08:15:00 am', 'timestamp 08:15:00')).toBe(1.0);
+  });
+
+  it('does not backtrack 24-hour times into truncated prefixes of 12-hour or longer times', () => {
+    expect([...extractDiscriminativeTokens('08:15:00 am').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00 pm').times]).toEqual(['20:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00am 08:15:00pm').times]).toEqual([
+      '08:15:00',
+      '20:15:00',
+    ]);
+    expect([...extractDiscriminativeTokens('08:15 am').times]).toEqual(['08:15']);
+    expect([...extractDiscriminativeTokens('08:15:00').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('14:30:45').times]).toEqual(['14:30:45']);
+    expect([...extractDiscriminativeTokens('08:15:00:99 08:15:123 08:150').times]).toEqual([]);
+  });
+
+  it('keeps locale-ambiguous numeric dates deterministic without false merges', () => {
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 04/03/2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 2025-03-04')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 3/4/2025')).toBe(1.0);
+  });
+
+  it('expands two-digit years and falls back cleanly on invalid parsed times', () => {
+    expect(computeDiscriminativeScore('date 15 aug 24', 'date 2024-08-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 01/15/24', 'date 2024-01-15')).toBe(1.0);
+    expect(extractDiscriminativeTokens('15 aug 2019').dates).toEqual(new Set(['2019-08-15']));
+    expect(extractDiscriminativeTokens('window 25:00 pm 2500h').times).toEqual(
+      new Set(['25:00 pm', '2500h']),
+    );
   });
 });

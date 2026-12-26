@@ -12,7 +12,7 @@ describe('buildMatchExplanation', () => {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',
       comparisonText: 'Invoice date 15/01/2024',
-      shared: '15012024',
+      shared: '2024-01-15',
     },
     {
       category: 'amount',
@@ -68,8 +68,8 @@ describe('buildMatchExplanation', () => {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',
       comparisonText: 'Invoice date 16/01/2024',
-      primary: '15012024',
-      comparison: '16012024',
+      primary: '2024-01-15',
+      comparison: '2024-01-16',
     },
     {
       category: 'amount',
@@ -238,6 +238,72 @@ describe('buildMatchExplanation', () => {
       primaryDocumentId: 'primary',
       comparisons: [],
     });
+  });
+
+  it('explains shared and differing normalized times', () => {
+    const shared = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Departure 2:30 pm' },
+        { documentId: 'comparison', text: 'Departure 14:30' },
+      ],
+      'primary',
+    );
+    expect(shared?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        values: ['14:30'],
+      }),
+    );
+
+    const differing = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Departure 9:30 am' },
+        { documentId: 'comparison', text: 'Departure 9:30 pm' },
+      ],
+      'primary',
+    );
+    expect(differing?.comparisons[0].differences).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        primaryValues: ['09:30'],
+        comparisonValues: ['21:30'],
+      }),
+    );
+
+    const equivalentWithSeconds = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Timestamp 08:15:00 am' },
+        { documentId: 'comparison', text: 'Timestamp 08:15:00' },
+      ],
+      'primary',
+    );
+    expect(equivalentWithSeconds?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'time',
+        label: 'Times',
+        values: ['08:15:00'],
+      }),
+    );
+    expect(equivalentWithSeconds?.comparisons[0].differences).toEqual([]);
+  });
+
+  it('explains equivalent dates across ISO and month-name styles as shared', () => {
+    const explanation = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Statement date March 15, 2025' },
+        { documentId: 'comparison', text: 'Statement date 2025-03-15' },
+      ],
+      'primary',
+    );
+    expect(explanation?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'date',
+        values: ['2025-03-15'],
+      }),
+    );
+    expect(explanation?.comparisons[0].differences).toEqual([]);
   });
 });
 

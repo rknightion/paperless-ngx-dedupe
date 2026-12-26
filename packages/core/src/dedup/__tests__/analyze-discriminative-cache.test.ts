@@ -9,6 +9,7 @@ import { setDedupConfig } from '../config.js';
 import { computeSimilarityScore } from '../scoring.js';
 import { extractDiscriminativeTokens } from '../discriminative.js';
 import { sampleText } from '../fuzzy.js';
+import { ALGORITHM_VERSION } from '../types.js';
 
 let db: AppDatabase;
 
@@ -245,5 +246,76 @@ describe('runAnalysis discriminative token caching', () => {
     const groups = db.select().from(duplicateGroup).all();
     expect(groups).toHaveLength(1);
     expect(groups[0].discriminativeScore).toBe(1.0);
+  });
+
+  it('extracts discriminative tokens past fuzzySampleSize up to the 50k discriminative scan bound', async () => {
+    setDedupConfig(db, {
+      numPermutations: 256,
+      numBands: 64,
+      similarityThreshold: 0.75,
+      confidenceWeightJaccard: 60,
+      confidenceWeightFuzzy: 40,
+      discriminativePenaltyStrength: 70,
+      fuzzySampleSize: 10000,
+    });
+
+    // ~10,800 chars of shared boilerplate with no discriminative tokens before char 10,500
+    const sharedPrefix = Array.from(
+      { length: 140 },
+      (_, idx) =>
+        `master services agreement clause ${idx} governing confidentiality indemnification liability terms`,
+    ).join(' ');
+    expect(sharedPrefix.length).toBeGreaterThan(10_500);
+    expect(sharedPrefix.length).toBeLessThan(50_000);
+
+    const docAText = `${sharedPrefix} appendix effective 2025-01-15 invoice inv-2025-101 retainer $1,200.00`;
+    const docBText = `${sharedPrefix} appendix effective 2025-07-01 invoice inv-2025-202 retainer $2,400.00`;
+
+    seedDocument(db, 1, 'Amended Contract A', docAText);
+    seedDocument(db, 2, 'Amended Contract B', docBText);
+
+    const result = await runAnalysis(db, { force: true });
+
+    expect(result.candidatePairsFound).toBeGreaterThanOrEqual(1);
+    expect(result.groupsCreated).toBe(0);
+    expect(db.select().from(duplicateGroup).all()).toHaveLength(0);
+    expect(ALGORITHM_VERSION).not.toBe('1.2.0');
+  });
+
+  it('bounds Stage 6 discriminative regex scanning at 50,000 characters', async () => {
+    setDedupConfig(db, {
+      numPermutations: 256,
+      numBands: 64,
+      similarityThreshold: 0.75,
+      confidenceWeightJaccard: 60,
+      confidenceWeightFuzzy: 40,
+      discriminativePenaltyStrength: 70,
+      fuzzySampleSize: 10000,
+    });
+
+    const longPrefix = Array.from(
+      { length: 700 },
+      (_, idx) =>
+        `standard archival appendix clause ${idx} governing general archival retention procedures`,
+    ).join(' ');
+    expect(longPrefix.length).toBeGreaterThan(50_000);
+
+    seedDocument(
+      db,
+      10,
+      'Very Long Doc A',
+      `${longPrefix} tail effective 2025-01-15 retainer $1,200.00`,
+    );
+    seedDocument(
+      db,
+      11,
+      'Very Long Doc B',
+      `${longPrefix} tail effective 2025-07-01 retainer $2,400.00`,
+    );
+
+    const result = await runAnalysis(db, { force: true });
+    expect(result.candidatePairsFound).toBeGreaterThanOrEqual(1);
+    expect(result.groupsCreated).toBe(1);
+    expect(db.select().from(duplicateGroup).all()[0].discriminativeScore).toBe(1.0);
   });
 });
