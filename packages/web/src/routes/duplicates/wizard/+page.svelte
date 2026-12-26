@@ -1140,7 +1140,7 @@
           <section aria-label="Reviewed deletion plan" class="space-y-3">
             <h3 class="text-ink text-sm font-semibold">Review documents to delete</h3>
             {#if deletionPreviewLoading && !deletionPreview}
-              <p class="text-muted text-sm">Preparing exact deletion preview…</p>
+              <p role="status" class="text-muted text-sm">Preparing exact deletion preview…</p>
             {:else if deletionPreviewError}
               <div
                 role="alert"
@@ -1214,7 +1214,10 @@
         <div class="flex flex-col items-center text-center">
           <CheckCircleIcon class="text-success h-6 w-6" />
           <h2 class="text-success mt-2 text-lg font-semibold">Operation Complete</h2>
-          <div class="border-success bg-success-light text-success mt-4 border px-4 py-3 text-sm">
+          <div
+            role="status"
+            class="border-success bg-success-light text-success mt-4 border px-4 py-3 text-sm"
+          >
             <span class="font-mono font-semibold tabular-nums">{executionResult.processed}</span>
             <span>groups processed successfully.</span>
           </div>

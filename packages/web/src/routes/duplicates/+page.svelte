@@ -29,6 +29,7 @@
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
   let pageHeading = $state<HTMLHeadingElement | null>(null);
+  let bulkActionsHeight = $state(0);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let previewGroup = $state<{
@@ -156,7 +157,10 @@
   <title>Duplicates - Paperless NGX Dedupe</title>
 </svelte:head>
 
-<div class="space-y-4">
+<div
+  class={['duplicates-page space-y-4', { 'has-bulk-actions': selectedIds.size > 0 }]}
+  style:--bulk-actions-height={`${bulkActionsHeight}px`}
+>
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
     <div class="flex items-baseline gap-3">
       <h1 bind:this={pageHeading} tabindex="-1" class="text-ink text-2xl font-bold tracking-tight">
@@ -261,6 +265,7 @@
     <section
       class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5"
       aria-label="Bulk actions"
+      bind:offsetHeight={bulkActionsHeight}
     >
       <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
       <Button
@@ -342,3 +347,16 @@
     onclose={() => (previewGroup = null)}
   />
 {/if}
+
+<style>
+  .duplicates-page.has-bulk-actions :global(tbody :focus) {
+    /* Clear the bulk bar, the main padding and the focus outline. */
+    scroll-margin-bottom: calc(var(--bulk-actions-height) + 1rem);
+  }
+
+  @media (min-width: 48rem) {
+    .duplicates-page.has-bulk-actions :global(tbody :focus) {
+      scroll-margin-bottom: calc(var(--bulk-actions-height) + 1.75rem);
+    }
+  }
+</style>

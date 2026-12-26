@@ -458,7 +458,9 @@ test.describe('Next duplicate in the review queue', () => {
     test(`review recovery: ${action} keeps the Documents return link`, async ({ page }) => {
       const returnTo = '/documents?library=true&tag=important';
       await page.goto(returnTo);
-      await page.getByRole('link', { name: `Review duplicates for ${title}`, exact: true }).click();
+      await page
+        .getByRole('link', { name: `1 group, review duplicates for ${title}`, exact: true })
+        .click();
       await expect(page).toHaveURL((url) => url.pathname === `/duplicates/${seed.groupIds[from]}`);
       await expect(page.getByText('Loading file metadata…')).toBeHidden();
 

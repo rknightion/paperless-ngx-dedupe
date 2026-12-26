@@ -104,10 +104,10 @@
     {#if loadState === 'loading'}
       <div class="py-12 text-center">
         <Spinner label={null} class="text-accent" />
-        <p class="text-muted mt-2 text-sm">Loading members...</p>
+        <p role="status" class="text-muted mt-2 text-sm">Loading members...</p>
       </div>
     {:else if loadState === 'error'}
-      <div class="border-ember bg-ember-light text-ember border px-4 py-3 text-sm">
+      <div role="alert" class="border-ember bg-ember-light text-ember border px-4 py-3 text-sm">
         {errorMessage}
       </div>
     {:else if loadState === 'loaded' && primaryMember && selectedSecondary}
