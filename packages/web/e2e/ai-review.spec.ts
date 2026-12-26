@@ -812,4 +812,121 @@ test.describe('unified AI review inbox', () => {
     expect(await alerts.evaluate((node, original) => node === original, liveRegion)).toBe(true);
     await expect(retryButton).toBeEnabled();
   });
+
+  test('previews and applies inline edits, refuses invalid overrides at preflight, and leaves nothing changed on cancel', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    db.prepare(
+      `UPDATE ai_processing_result
+       SET suggested_document_type = 'Invoice',
+           suggested_created = '2024-03-15',
+           confidence_json = '{"title":0.9,"correspondent":0.8,"documentType":0.7,"tags":0.9,"created":0.95}'
+       WHERE id = 'ai-review-one'`,
+    ).run();
+    db.close();
+
+    await page.goto('/ai-processing/review?queue=review&limit=20');
+    await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
+
+    const drawer = page.getByRole('complementary', { name: 'AI result details' });
+    const titleInput = drawer.getByRole('textbox', { name: 'Edit title', exact: true });
+    await expect(titleInput).toHaveValue('Reviewed title one');
+
+    // Leaving without applying changes nothing
+    await titleInput.fill('Discarded Draft Title');
+    await drawer.getByRole('button', { name: /^Apply \d+ fields?$/ }).click();
+    const preflightDialog = page.getByRole('dialog', { name: 'Apply to 1 document' });
+    await expect(preflightDialog.getByText('Discarded Draft Title')).toBeVisible();
+    await preflightDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+
+    await page.reload();
+    await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
+    await expect(drawer.getByRole('textbox', { name: 'Edit title', exact: true })).toHaveValue(
+      'Reviewed title one',
+    );
+
+    // Invalid override value is refused at preflight
+    const dateInput = drawer.getByRole('textbox', { name: 'Edit document date', exact: true });
+    await dateInput.fill('2026-02-30');
+    const invalidPreflight = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/v1/ai/results/preflight') && res.request().method() === 'POST',
+    );
+    await drawer.getByRole('button', { name: /^Apply \d+ fields?$/ }).click();
+    expect((await invalidPreflight).status()).toBe(400);
+    await expect(page.getByText('Document date must be a valid YYYY-MM-DD date')).toBeVisible();
+    await expect(preflightDialog).toBeHidden();
+
+    // Reset restores the original suggestion, then valid edits preview and apply exactly
+    await drawer.getByRole('button', { name: 'Reset document date', exact: true }).click();
+    await expect(dateInput).toHaveValue('2024-03-15');
+
+    await titleInput.fill('Manually Edited Title');
+    await drawer
+      .getByRole('textbox', { name: 'Edit correspondent', exact: true })
+      .fill('Bob Industries');
+    await drawer.getByRole('textbox', { name: 'Edit document type', exact: true }).fill('Receipt');
+    await drawer.getByRole('button', { name: 'Remove tag finance', exact: true }).click();
+    const addTagInput = drawer.getByRole('textbox', { name: 'Add tag', exact: true });
+    await addTagInput.fill('tax');
+    await addTagInput.press('Enter');
+    await addTagInput.fill('important');
+    await addTagInput.press('Enter');
+    await dateInput.fill('2024-06-20');
+
+    await drawer.getByRole('button', { name: /^Apply \d+ fields?$/ }).click();
+    await expect(preflightDialog).toBeVisible();
+    await expect(preflightDialog.getByText('Manually Edited Title')).toBeVisible();
+    await expect(preflightDialog.getByText('Bob Industries')).toBeVisible();
+    await expect(preflightDialog.getByText('2024-06-20')).toBeVisible();
+    await preflightDialog.getByRole('button', { name: 'Apply 1 document', exact: true }).click();
+
+    await expect
+      .poll(async () => {
+        const res = await fetch('http://localhost:18923/api/documents/1/', {
+          headers: { Authorization: 'Token test-token-e2e' },
+        });
+        const doc = (await res.json()) as {
+          title: string;
+          correspondent: number | null;
+          document_type: number | null;
+          tags: number[];
+          created: string;
+        };
+        return {
+          title: doc.title,
+          correspondent: doc.correspondent,
+          document_type: doc.document_type,
+          tags: doc.tags,
+          created: doc.created,
+        };
+      })
+      .toEqual({
+        title: 'Manually Edited Title',
+        correspondent: 2,
+        document_type: 2,
+        tags: [2, 3],
+        created: '2024-06-20T00:00:00Z',
+      });
+
+    const verifyDb = new Database(DB_PATH);
+    try {
+      const row = verifyDb
+        .prepare(
+          'SELECT suggested_title, applied_status, feedback_json FROM ai_processing_result WHERE id = ?',
+        )
+        .get('ai-review-one') as {
+        suggested_title: string;
+        applied_status: string;
+        feedback_json: string;
+      };
+      expect(row.suggested_title).toBe('Reviewed title one');
+      expect(row.applied_status).toBe('applied');
+      expect(row.feedback_json).toContain('"action":"corrected"');
+    } finally {
+      verifyDb.close();
+    }
+  });
 });

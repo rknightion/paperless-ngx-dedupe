@@ -1,16 +1,23 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  addTagToList,
+  buildAiOverridesFromDraft,
+  clearFieldDraft,
   createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
   createRetryApplySelection,
   createRevertSelectionFromAppliedFields,
+  describeAiOverrides,
+  fieldDrafts,
   fieldSelections,
   initializeFieldSelection,
+  removeTagFromList,
   resetStore,
   clearSelection,
   removeSelection,
   selectAllIds,
   selectedIds,
+  setFieldDraft,
   toggleAiFieldSelection,
   type AiResultSummary,
 } from './AiReviewStore.svelte';
@@ -168,5 +175,151 @@ describe('AI field selection', () => {
     removeSelection('rejected');
 
     expect([...selectedIds]).toEqual(['keep']);
+  });
+
+  it('builds apply-time overrides only for checked edited fields and discards cleared drafts', () => {
+    const selection = createDefaultFieldSelection(result);
+
+    // Unedited draft yields undefined
+    expect(buildAiOverridesFromDraft(result, selection, {})).toBeUndefined();
+    expect(
+      buildAiOverridesFromDraft(result, selection, {
+        title: 'New title',
+        tags: ['finance'],
+      }),
+    ).toBeUndefined();
+
+    // Edited fields respect selection checkboxes and pass invalid values through to preflight
+    setFieldDraft('result-1', {
+      title: 'Edited title',
+      correspondent: 'Bob Industries',
+      tags: ['finance', 'tax'],
+      created: '2026-02-30',
+      customFields: {
+        3: 'not-a-number',
+        9: 'INV-9',
+      },
+    });
+    const withoutTitleSelection = { ...selection, title: false };
+    const overrides = buildAiOverridesFromDraft(
+      result,
+      withoutTitleSelection,
+      fieldDrafts.get('result-1'),
+    );
+    expect(overrides).toEqual({
+      correspondent: 'Bob Industries',
+      tags: ['finance', 'tax'],
+      created: '2026-02-30',
+      customFields: [
+        { fieldId: 3, value: 'not-a-number' },
+        { fieldId: 9, value: 'INV-9' },
+      ],
+    });
+
+    expect(
+      describeAiOverrides({ 'result-1': overrides! }, [
+        {
+          id: 'result-1',
+          documentTitle: 'Doc 1',
+          suggestedCustomFields: (result as AiResultSummary).suggestedCustomFields,
+        },
+      ]),
+    ).toEqual([
+      { key: 'result-1:correspondent', label: 'Correspondent', value: 'Bob Industries' },
+      {
+        key: 'result-1:tags',
+        label: 'Tags',
+        value: 'finance, tax',
+        tokens: ['finance', 'tax'],
+      },
+      { key: 'result-1:documentDate', label: 'Document date', value: '2026-02-30' },
+      { key: 'result-1:customField:3', label: 'Amount', value: 'not-a-number' },
+      { key: 'result-1:customField:9', label: 'Invoice number', value: 'INV-9' },
+    ]);
+
+    clearFieldDraft('result-1');
+    expect(fieldDrafts.get('result-1')).toBeUndefined();
+  });
+
+  it('preserves commas inside individual tag names across draft edits, overrides, and preflight preview', () => {
+    const commaResult = {
+      suggestedTitle: 'New title',
+      suggestedCorrespondent: 'Alice',
+      suggestedDocumentType: null,
+      suggestedTags: ['Accounts, Europe', 'invoice'],
+      suggestedCreated: '2024-03-15',
+      suggestedCustomFields: [],
+    } as never;
+    const selection = createDefaultFieldSelection(commaResult);
+
+    // Removing 'invoice' and adding 'receipt' keeps 'Accounts, Europe' intact as one token
+    const afterRemove = removeTagFromList(['Accounts, Europe', 'invoice'], 1);
+    const afterAdd = addTagToList(afterRemove, 'receipt');
+    expect(afterAdd).toEqual(['Accounts, Europe', 'receipt']);
+
+    // Adding a comma-containing tag or duplicate/blank tag preserves token boundaries cleanly
+    expect(addTagToList(afterAdd, ' ACCOUNTS, europe ')).toEqual(['Accounts, Europe', 'receipt']);
+    expect(addTagToList(afterAdd, '   ')).toEqual(['Accounts, Europe', 'receipt']);
+
+    setFieldDraft('result-comma', { tags: afterAdd });
+    const overrides = buildAiOverridesFromDraft(
+      commaResult,
+      selection,
+      fieldDrafts.get('result-comma'),
+    );
+    expect(overrides).toEqual({
+      tags: ['Accounts, Europe', 'receipt'],
+    });
+
+    const described = describeAiOverrides({ 'result-comma': overrides! }, [
+      {
+        id: 'result-comma',
+        documentTitle: 'Doc Comma',
+        suggestedCustomFields: [],
+      },
+    ]);
+    expect(described).toEqual([
+      {
+        key: 'result-comma:tags',
+        label: 'Tags',
+        value: 'Accounts, Europe, receipt',
+        tokens: ['Accounts, Europe', 'receipt'],
+      },
+    ]);
+
+    // Clearing all tags still emits an empty array override and '(clear)' description
+    const cleared = buildAiOverridesFromDraft(commaResult, selection, { tags: [] });
+    expect(cleared).toEqual({ tags: [] });
+    expect(
+      describeAiOverrides({ 'result-comma': cleared! }, [
+        { id: 'result-comma', documentTitle: 'Doc Comma', suggestedCustomFields: [] },
+      ]),
+    ).toEqual([{ key: 'result-comma:tags', label: 'Tags', value: '(clear)' }]);
+  });
+
+  it('assigns distinct field keys when both document title and a custom field named Title are edited', () => {
+    const edited = describeAiOverrides(
+      {
+        'result-1': {
+          title: 'Edited document title',
+          customFields: [{ fieldId: 12, value: 'Dr.' }],
+        },
+      },
+      [
+        {
+          id: 'result-1',
+          documentTitle: 'Doc 1',
+          suggestedCustomFields: [
+            { fieldId: 12, fieldName: 'Title', value: 'Mr.', confidence: 0.9, evidence: 'Header' },
+          ],
+        },
+      ],
+    );
+
+    expect(edited).toEqual([
+      { key: 'result-1:title', label: 'Title', value: 'Edited document title' },
+      { key: 'result-1:customField:12', label: 'Title', value: 'Dr.' },
+    ]);
+    expect(new Set(edited.map((entry) => entry.key)).size).toBe(2);
   });
 });

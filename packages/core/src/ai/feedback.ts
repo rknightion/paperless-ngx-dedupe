@@ -11,9 +11,12 @@ export interface AiFeedback {
     'title' | 'correspondent' | 'documentType' | 'tags' | 'created' | 'customFields'
   )[];
   corrections?: {
+    title?: { suggested: string | null; corrected: string | null };
     correspondent?: { suggested: string | null; corrected: string | null };
     documentType?: { suggested: string | null; corrected: string | null };
     tags?: { suggested: string[]; corrected: string[] };
+    created?: { suggested: string | null; corrected: string | null };
+    customFields?: { suggested: string | null; corrected: string | null };
   };
   reason?: string;
   timestamp: string;

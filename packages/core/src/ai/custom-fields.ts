@@ -7,7 +7,7 @@ function isIsoDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function normalizeValue(
+export function normalizeCustomFieldValue(
   field: PaperlessCustomField,
   value: PaperlessCustomFieldValue,
 ): PaperlessCustomFieldValue | undefined {
@@ -75,7 +75,7 @@ export function normalizeCustomFieldRecommendations(
     const field = definitions.get(recommendation.fieldId);
     if (!field) continue;
 
-    const value = normalizeValue(field, recommendation.value);
+    const value = normalizeCustomFieldValue(field, recommendation.value);
     if (value === undefined) continue;
 
     seen.add(field.id);
@@ -83,8 +83,8 @@ export function normalizeCustomFieldRecommendations(
       fieldId: field.id,
       fieldName: field.name,
       value,
-      confidence: Math.min(1, Math.max(0, recommendation.confidence)),
-      evidence: recommendation.evidence.replace(/\s+/g, ' ').trim().slice(0, 500),
+      confidence: Math.min(1, Math.max(0, recommendation.confidence ?? 0)),
+      evidence: (recommendation.evidence ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
     });
   }
 

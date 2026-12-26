@@ -1,6 +1,12 @@
 import { untrack } from 'svelte';
 import { SvelteSet, SvelteMap } from 'svelte/reactivity';
-import type { AiResultSummary, AiResultDetail, AiFieldSelection } from '@paperless-dedupe/core';
+import type {
+  AiFieldOverrides,
+  AiFieldSelection,
+  AiInboxResultDetail,
+  AiResultDetail,
+  AiResultSummary,
+} from '@paperless-dedupe/core';
 
 // Re-export core types for convenience
 export type { AiResultSummary, AiResultDetail };
@@ -54,7 +60,7 @@ export function getSelectedBatchCustomFields(): Array<[number, string]> {
 // ── Active Detail State ──
 export const activeReviewState = $state<{
   resultId: string | null;
-  detail: AiResultDetail | null;
+  detail: (AiResultDetail | AiInboxResultDetail) | null;
   loadState: 'idle' | 'loading' | 'loaded' | 'error';
 }>({
   resultId: null,
@@ -74,6 +80,221 @@ export function getToasts(): Toast[] {
 
 // ── Field Selections for Partial Apply ──
 export const fieldSelections = new SvelteMap<string, AiFieldSelection>();
+
+// ── Apply-Time Inline Draft Overrides (never persisted until preflight + apply) ──
+export interface AiFieldDraft {
+  title?: string;
+  correspondent?: string;
+  documentType?: string;
+  tags?: string[];
+  created?: string;
+  customFields?: Record<number, string | boolean>;
+}
+
+export interface DescribedAiOverride {
+  key: string;
+  label: string;
+  value: string;
+  tokens?: string[];
+}
+
+export function normalizeTagDraft(tags: readonly string[]): string[] {
+  const seen = new SvelteSet<string>();
+  const normalized: string[] = [];
+  for (const entry of tags) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      normalized.push(trimmed);
+    }
+  }
+  return normalized;
+}
+
+export function areTagListsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
+}
+
+export function addTagToList(tags: readonly string[], rawTag: string): string[] {
+  const trimmed = rawTag.trim();
+  if (!trimmed) return [...tags];
+  const lower = trimmed.toLowerCase();
+  if (tags.some((existing) => existing.trim().toLowerCase() === lower)) {
+    return [...tags];
+  }
+  return [...tags, trimmed];
+}
+
+export function removeTagFromList(tags: readonly string[], index: number): string[] {
+  return tags.filter((_, i) => i !== index);
+}
+
+export const fieldDrafts = new SvelteMap<string, AiFieldDraft>();
+
+export function setFieldDraft(resultId: string, draft: AiFieldDraft): void {
+  const hasCustom = draft.customFields !== undefined && Object.keys(draft.customFields).length > 0;
+  if (
+    draft.title === undefined &&
+    draft.correspondent === undefined &&
+    draft.documentType === undefined &&
+    draft.tags === undefined &&
+    draft.created === undefined &&
+    !hasCustom
+  ) {
+    fieldDrafts.delete(resultId);
+    return;
+  }
+  fieldDrafts.set(resultId, draft);
+}
+
+export function clearFieldDraft(resultId: string): void {
+  fieldDrafts.delete(resultId);
+}
+
+export function buildAiOverridesFromDraft(
+  result: Pick<
+    AiResultSummary,
+    | 'suggestedTitle'
+    | 'suggestedCorrespondent'
+    | 'suggestedDocumentType'
+    | 'suggestedTags'
+    | 'suggestedCreated'
+    | 'suggestedCustomFields'
+  >,
+  selection: AiFieldSelection,
+  draft: AiFieldDraft | undefined,
+): AiFieldOverrides | undefined {
+  if (!draft) return undefined;
+  const overrides: AiFieldOverrides = {};
+
+  if (selection.title && draft.title !== undefined) {
+    if (draft.title.trim() !== (result.suggestedTitle ?? '').trim()) {
+      overrides.title = draft.title;
+    }
+  }
+  if (selection.correspondent && draft.correspondent !== undefined) {
+    if (draft.correspondent.trim() !== (result.suggestedCorrespondent ?? '').trim()) {
+      overrides.correspondent = draft.correspondent;
+    }
+  }
+  if (selection.documentType && draft.documentType !== undefined) {
+    if (draft.documentType.trim() !== (result.suggestedDocumentType ?? '').trim()) {
+      overrides.documentType = draft.documentType;
+    }
+  }
+  if (selection.tags && draft.tags !== undefined) {
+    const normalizedTags = normalizeTagDraft(draft.tags);
+    const baselineTags = normalizeTagDraft(result.suggestedTags);
+    if (!areTagListsEqual(normalizedTags, baselineTags)) {
+      overrides.tags = normalizedTags;
+    }
+  }
+  if (selection.created && draft.created !== undefined) {
+    if (draft.created.trim() !== (result.suggestedCreated ?? '').trim()) {
+      overrides.created = draft.created.trim();
+    }
+  }
+  if (draft.customFields) {
+    const customOverrides: NonNullable<AiFieldOverrides['customFields']> = [];
+    for (const fieldId of selection.customFieldIds) {
+      if (!Object.hasOwn(draft.customFields, fieldId)) continue;
+      const rawValue = draft.customFields[fieldId];
+      const original = result.suggestedCustomFields.find((field) => field.fieldId === fieldId);
+      if (typeof original?.value === 'boolean') {
+        const nextValue = Boolean(rawValue);
+        if (nextValue !== original.value) {
+          customOverrides.push({ fieldId, value: nextValue });
+        }
+      } else if (typeof original?.value === 'number') {
+        const trimmed = String(rawValue).trim();
+        const nextValue =
+          trimmed !== '' && Number.isFinite(Number(trimmed)) ? Number(trimmed) : String(rawValue);
+        if (nextValue !== original.value) {
+          customOverrides.push({ fieldId, value: nextValue });
+        }
+      } else {
+        const nextValue = String(rawValue);
+        if (nextValue.trim() !== String(original?.value ?? '').trim()) {
+          customOverrides.push({ fieldId, value: nextValue });
+        }
+      }
+    }
+    if (customOverrides.length > 0) {
+      overrides.customFields = customOverrides;
+    }
+  }
+
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
+}
+
+export function describeAiOverrides(
+  overridesByResultId: Record<string, AiFieldOverrides> | undefined,
+  results: ReadonlyArray<Pick<AiResultSummary, 'id' | 'documentTitle' | 'suggestedCustomFields'>>,
+): DescribedAiOverride[] {
+  if (!overridesByResultId) return [];
+  const entries = Object.entries(overridesByResultId);
+  if (entries.length === 0) return [];
+  const multi = entries.length > 1;
+  const byId = new SvelteMap(results.map((item) => [item.id, item]));
+  const items: DescribedAiOverride[] = [];
+
+  for (const [resultId, override] of entries) {
+    const result = byId.get(resultId);
+    const prefix = multi && result ? `${result.documentTitle} · ` : '';
+    if (override.title !== undefined) {
+      items.push({
+        key: `${resultId}:title`,
+        label: `${prefix}Title`,
+        value: override.title,
+      });
+    }
+    if (override.correspondent !== undefined) {
+      items.push({
+        key: `${resultId}:correspondent`,
+        label: `${prefix}Correspondent`,
+        value: override.correspondent ?? '(clear)',
+      });
+    }
+    if (override.documentType !== undefined) {
+      items.push({
+        key: `${resultId}:documentType`,
+        label: `${prefix}Document type`,
+        value: override.documentType ?? '(clear)',
+      });
+    }
+    if (override.tags !== undefined) {
+      items.push({
+        key: `${resultId}:tags`,
+        label: `${prefix}Tags`,
+        value: override.tags.length > 0 ? override.tags.join(', ') : '(clear)',
+        ...(override.tags.length > 0 ? { tokens: [...override.tags] } : {}),
+      });
+    }
+    if (override.created !== undefined) {
+      items.push({
+        key: `${resultId}:documentDate`,
+        label: `${prefix}Document date`,
+        value: override.created,
+      });
+    }
+    if (override.customFields !== undefined) {
+      for (const cf of override.customFields) {
+        const fieldName = result?.suggestedCustomFields.find(
+          (candidate) => candidate.fieldId === cf.fieldId,
+        )?.fieldName;
+        items.push({
+          key: `${resultId}:customField:${cf.fieldId}`,
+          label: `${prefix}${fieldName ?? `Custom field #${cf.fieldId}`}`,
+          value: Array.isArray(cf.value) ? cf.value.join(', ') : String(cf.value ?? ''),
+        });
+      }
+    }
+  }
+
+  return items;
+}
 
 interface ExtractEnabled {
   title: boolean;
@@ -313,4 +534,5 @@ export function resetStore(): void {
   activeReviewState.loadState = 'idle';
   _toasts = [];
   fieldSelections.clear();
+  fieldDrafts.clear();
 }
