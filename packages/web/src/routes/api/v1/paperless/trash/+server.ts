@@ -1,19 +1,7 @@
 import { z } from 'zod';
 import { apiError, apiSuccess, ErrorCode } from '$lib/server/api';
+import { buildPaperlessAuthHeaders } from '$lib/server/paperless-auth';
 import type { RequestHandler } from './$types';
-
-function buildAuthHeaders(config: App.Locals['config']): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (config.PAPERLESS_API_TOKEN) {
-    headers['Authorization'] = `Token ${config.PAPERLESS_API_TOKEN}`;
-  } else if (config.PAPERLESS_USERNAME && config.PAPERLESS_PASSWORD) {
-    const encoded = Buffer.from(
-      `${config.PAPERLESS_USERNAME}:${config.PAPERLESS_PASSWORD}`,
-    ).toString('base64');
-    headers['Authorization'] = `Basic ${encoded}`;
-  }
-  return headers;
-}
 
 export const GET: RequestHandler = async ({ locals }) => {
   const config = locals.config;
@@ -22,7 +10,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
   try {
     const upstream = await fetch(url, {
-      headers: buildAuthHeaders(config),
+      headers: buildPaperlessAuthHeaders(config),
       signal: AbortSignal.timeout(15000),
     });
 
@@ -60,7 +48,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const upstream = await fetch(url, {
       method: 'POST',
       headers: {
-        ...buildAuthHeaders(config),
+        ...buildPaperlessAuthHeaders(config),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ action: 'empty' }),
