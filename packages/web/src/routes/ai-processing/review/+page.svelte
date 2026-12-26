@@ -13,6 +13,11 @@
   import AiFailureQueue from '$lib/components/ai/AiFailureQueue.svelte';
   import { trackAiResultAction, trackAiBulkAction } from '$lib/faro-events';
   import {
+    activeReviewState,
+    buildAiOverridesFromDraft,
+    clearFieldDraft,
+    describeAiOverrides,
+    fieldDrafts,
     selectedIds,
     getActiveResultId,
     closeDetail,
@@ -32,6 +37,7 @@
   } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import type {
+    AiFieldOverrides,
     AiResultSummary,
     ApplyPreflightResult,
     AiFieldSelection,
@@ -66,6 +72,8 @@
   // ── Bulk Apply State ──
   let showPreflight = $state(false);
   let preflightData = $state<ApplyPreflightResult | null>(null);
+  let preflightOverrides = $state<Record<string, AiFieldOverrides> | undefined>(undefined);
+  let preflightScopeIds = $state<string[]>([]);
   let preflightLoading = $state(false);
   let _applyJobId = $state<string | null>(null);
   let activeOperation = $state<AiMutationOperation>('apply');
@@ -119,7 +127,7 @@
   async function handleApply(
     id: string,
     selection: AiFieldSelection,
-    options: { allowClearing: boolean },
+    options: { allowClearing: boolean; overrides?: Record<string, AiFieldOverrides> },
   ) {
     if (readOnly) return;
     const fieldsApplied = [
@@ -185,10 +193,14 @@
   async function runPreflight(
     scope: Record<string, unknown>,
     selection: AiFieldSelection,
-    options = { allowClearing: false },
+    options: { allowClearing: boolean; overrides?: Record<string, AiFieldOverrides> } = {
+      allowClearing: false,
+    },
   ) {
     preflightLoading = true;
     preflightData = null;
+    preflightOverrides = undefined;
+    preflightScopeIds = [];
     showPreflight = true;
     try {
       const res = await fetch('/api/v1/ai/results/preflight', {
@@ -201,9 +213,15 @@
         const preview = json.data as AiMutationPlanPreview;
         preflightData = preview.preflight;
         pendingApplyToken = preview.token;
+        preflightOverrides = preview.overrides;
+        preflightScopeIds = preview.resultIds;
       } else {
         showPreflight = false;
-        addToast('error', json.error?.message ?? 'Failed to compute preflight');
+        const message =
+          json.error?.validationIssues?.[0]?.message ??
+          json.error?.message ??
+          'Failed to compute preflight';
+        addToast('error', message);
       }
     } catch {
       showPreflight = false;
@@ -239,6 +257,9 @@
         addToast(outcome.toastType, outcome.message);
         if (outcome.clearSelection) {
           selectedIds.clear();
+          for (const appliedId of preflightScopeIds) {
+            clearFieldDraft(appliedId);
+          }
         }
         invalidateAll();
       },
@@ -290,6 +311,8 @@
   function handlePreflightCancel() {
     showPreflight = false;
     preflightData = null;
+    preflightOverrides = undefined;
+    preflightScopeIds = [];
     pendingApplyToken = null;
   }
 
@@ -436,7 +459,19 @@
 
   <AiKeyboardHandler
     {results}
-    onapply={(id, selection) => handleApply(id, selection, { allowClearing: false })}
+    onapply={(id, selection) => {
+      const detail =
+        activeReviewState.resultId === id && activeReviewState.detail
+          ? activeReviewState.detail
+          : results.find((item: AiResultSummary) => item.id === id);
+      const overrides = detail
+        ? buildAiOverridesFromDraft(detail, selection, fieldDrafts.get(id))
+        : undefined;
+      return handleApply(id, selection, {
+        allowClearing: false,
+        ...(overrides ? { overrides: { [id]: overrides } } : {}),
+      });
+    }}
     onreject={handleReject}
     {searchInputRef}
   />
@@ -654,6 +689,10 @@
 <AiPreflightDialog
   open={showPreflight}
   preflight={preflightData}
+  editedFields={describeAiOverrides(
+    preflightOverrides,
+    activeReviewState.detail ? [...results, activeReviewState.detail] : results,
+  )}
   loading={preflightLoading}
   onconfirm={handlePreflightConfirm}
   oncancel={handlePreflightCancel}

@@ -11,12 +11,13 @@
   interface Props {
     open: boolean;
     preflight: ApplyPreflightResult | null;
+    editedFields?: Array<{ label: string; value: string }>;
     loading: boolean;
     onconfirm: () => void;
     oncancel: () => void;
   }
 
-  let { open, preflight, loading, onconfirm, oncancel }: Props = $props();
+  let { open, preflight, editedFields = [], loading, onconfirm, oncancel }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let showNewEntities = $state(false);
@@ -151,6 +152,20 @@
             </div>
           </div>
         </div>
+
+        {#if editedFields.length > 0}
+          <div>
+            <h3 class="text-ink mb-2 text-sm font-medium">Edited values</h3>
+            <dl class="border-border bg-surface divide-border divide-y border">
+              {#each editedFields as item (item.label)}
+                <div class="flex items-baseline justify-between gap-4 px-3 py-2 text-sm">
+                  <dt class="text-muted shrink-0">{item.label}</dt>
+                  <dd class="text-ink text-right font-medium break-words">{item.value}</dd>
+                </div>
+              {/each}
+            </dl>
+          </div>
+        {/if}
 
         <!-- Confidence distribution -->
         <div>

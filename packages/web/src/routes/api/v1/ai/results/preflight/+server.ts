@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
 import {
   aiFieldSelectionSchema,
+  AiOverrideValidationError,
+  aiResultOverridesMapSchema,
   createAiApplyPlan,
   getAiConfig,
   PaperlessClient,
@@ -41,6 +43,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return apiError(ErrorCode.BAD_REQUEST, { operation: 'ai_preflight', retryable: false });
   }
 
+  const parsedOverrides =
+    body?.overrides !== undefined ? aiResultOverridesMapSchema.safeParse(body.overrides) : null;
+  if (parsedOverrides && !parsedOverrides.success) {
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'ai_preflight',
+      retryable: false,
+      validationIssues: parsedOverrides.error.issues.map((issue) => ({
+        path: ['overrides', ...issue.path.map(String)],
+        message: issue.message,
+      })),
+    });
+  }
+
   const allowClearing = body.allowClearing === true;
   const createMissingEntities =
     typeof body.createMissingEntities === 'boolean' ? body.createMissingEntities : undefined;
@@ -54,10 +69,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       allowClearing,
       createMissingEntities,
       processedTagName: aiConfig.processedTagName,
+      ...(parsedOverrides?.data ? { overrides: parsedOverrides.data } : {}),
     });
 
     return apiSuccess(preflight);
   } catch (error) {
+    if (error instanceof AiOverrideValidationError) {
+      return apiError(ErrorCode.VALIDATION_FAILED, {
+        operation: 'ai_preflight',
+        retryable: false,
+        validationIssues: error.issues,
+      });
+    }
     if (
       error instanceof Error &&
       /not pending review|matched the reviewed scope|no longer exist/i.test(error.message)

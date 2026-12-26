@@ -468,11 +468,17 @@ export {
   DEFAULT_AI_CONFIG,
   OPENAI_MODELS,
   AI_CONFIG_PREFIX,
+  aiCustomFieldOverrideSchema,
+  aiFieldOverridesSchema,
   aiFieldSelectionSchema,
+  aiResultOverridesMapSchema,
 } from './ai/types.js';
 export type {
   AiConfig,
   AiBatchResult,
+  AiCustomFieldOverride,
+  AiFieldOverrides,
+  AiFieldOverridesInput,
   AiFieldSelection,
   AiFieldSelectionInput,
 } from './ai/types.js';
@@ -566,7 +572,10 @@ export type {
   CustomFieldDiscoveryTaskData,
   RunCustomFieldDiscoveryOperationOptions,
 } from './ai/custom-field-discovery-operation.js';
-export { normalizeCustomFieldRecommendations } from './ai/custom-fields.js';
+export {
+  normalizeCustomFieldRecommendations,
+  normalizeCustomFieldValue,
+} from './ai/custom-fields.js';
 export {
   CustomFieldPolicyError,
   getCustomFieldPolicy,
@@ -598,6 +607,7 @@ export type { ProcessScope, ApplyScope } from './ai/scopes.js';
 export { getAiResultGroups } from './ai/grouping.js';
 export type { GroupByField, AiResultGroup, AiGroupedResults } from './ai/grouping.js';
 export {
+  AiOverrideValidationError,
   claimAiMutationPlan,
   computeApplyPreflight,
   createAiApplyPlan,

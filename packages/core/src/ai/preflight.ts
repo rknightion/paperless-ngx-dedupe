@@ -3,10 +3,12 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { type PaperlessClient } from '../paperless/client.js';
-import type { PaperlessDocument } from '../paperless/types.js';
+import type { PaperlessCustomField, PaperlessDocument } from '../paperless/types.js';
 import type { AppDatabase } from '../db/client.js';
+import type { ValidationIssue } from '../contracts/api.js';
 import { resolveResultIdsForApplyScope } from './scopes.js';
 import type { ApplyScope } from './scopes.js';
+import { normalizeCustomFieldValue } from './custom-fields.js';
 import {
   normalizePaperlessDate,
   normalizeSuggestedDate,
@@ -25,7 +27,12 @@ import {
   parseAiConfidence,
 } from './result-filters.js';
 import {
+  aiFieldOverridesSchema,
   aiFieldSelectionSchema,
+  aiResultOverridesMapSchema,
+  type AiCustomFieldOverride,
+  type AiFieldOverrides,
+  type AiFieldOverridesInput,
   type AiFieldSelection,
   type AiFieldSelectionInput,
 } from './types.js';
@@ -86,7 +93,15 @@ type FrozenAiResult = {
   documentId: string;
   paperlessId: number;
   reviewedState: FrozenReviewedState;
+  overrides?: AiFieldOverrides;
 };
+
+export class AiOverrideValidationError extends Error {
+  constructor(public readonly issues: ValidationIssue[]) {
+    super(issues.map((issue) => issue.message).join('; ') || 'Invalid AI field overrides');
+    this.name = 'AiOverrideValidationError';
+  }
+}
 
 const frozenReviewedStateSchema = z.object({
   title: z.string().optional(),
@@ -95,6 +110,10 @@ const frozenReviewedStateSchema = z.object({
   tags: z.array(z.number().int()).optional(),
   created: z.string().nullable().optional(),
   customFields: z.array(z.object({ field: z.number().int(), value: z.unknown() })).optional(),
+});
+
+const aiFrozenFieldOverridesSchema = aiFieldOverridesSchema.extend({
+  created: z.string().optional(),
 });
 
 const aiMutationPayloadSchema = z.object({
@@ -107,6 +126,7 @@ const aiMutationPayloadSchema = z.object({
       documentId: z.string().min(1),
       paperlessId: z.number().int().nonnegative(),
       reviewedState: frozenReviewedStateSchema,
+      overrides: aiFrozenFieldOverridesSchema.optional(),
     }),
   ),
   allowClearing: z.boolean(),
@@ -126,6 +146,257 @@ export interface AiMutationPlanPreview {
   resultIds: string[];
   selection: AiFieldSelection;
   preflight: ApplyPreflightResult;
+  overrides?: Record<string, AiFieldOverrides>;
+}
+
+const MAX_PAPERLESS_NAME_LENGTH = 128;
+
+async function validateAndNormalizeAiOverrides(
+  rawOverrides: Record<string, AiFieldOverridesInput> | undefined,
+  resultIds: readonly string[],
+  options: {
+    allowClearing: boolean;
+    customFieldIds?: readonly number[];
+    getCustomFields: () => Promise<PaperlessCustomField[]>;
+  },
+): Promise<Map<string, AiFieldOverrides>> {
+  const normalizedMap = new Map<string, AiFieldOverrides>();
+  if (!rawOverrides) return normalizedMap;
+
+  const parsedMap = aiResultOverridesMapSchema.safeParse(rawOverrides);
+  if (!parsedMap.success) {
+    throw new AiOverrideValidationError(
+      parsedMap.error.issues.map((issue) => ({
+        path: ['overrides', ...issue.path.map(String)],
+        message: issue.message,
+      })),
+    );
+  }
+
+  const resultIdSet = new Set(resultIds);
+  const selectedCustomFieldSet = options.customFieldIds ? new Set(options.customFieldIds) : null;
+  const issues: ValidationIssue[] = [];
+  const pendingCustomFields: Array<{
+    resultId: string;
+    entries: AiCustomFieldOverride[];
+    target: AiFieldOverrides;
+  }> = [];
+
+  for (const [resultId, raw] of Object.entries(parsedMap.data)) {
+    if (!resultIdSet.has(resultId)) {
+      issues.push({
+        path: ['overrides', resultId],
+        message: `Override target is not part of the reviewed selection: ${resultId}`,
+      });
+      continue;
+    }
+
+    const normalized: AiFieldOverrides = {};
+
+    if (raw.title !== undefined) {
+      const trimmed = raw.title.trim();
+      if (trimmed.length === 0) {
+        issues.push({ path: ['overrides', resultId, 'title'], message: 'Title cannot be empty' });
+      } else if (trimmed.length > MAX_PAPERLESS_NAME_LENGTH) {
+        issues.push({
+          path: ['overrides', resultId, 'title'],
+          message: `Title must be ${MAX_PAPERLESS_NAME_LENGTH} characters or fewer`,
+        });
+      } else {
+        normalized.title = trimmed;
+      }
+    }
+
+    if (raw.correspondent !== undefined) {
+      if (raw.correspondent === null) {
+        if (!options.allowClearing) {
+          issues.push({
+            path: ['overrides', resultId, 'correspondent'],
+            message: 'Correspondent cannot be cleared unless clearing is allowed',
+          });
+        } else {
+          normalized.correspondent = null;
+        }
+      } else {
+        const trimmed = raw.correspondent.trim();
+        if (trimmed.length === 0) {
+          issues.push({
+            path: ['overrides', resultId, 'correspondent'],
+            message: 'Correspondent cannot be empty',
+          });
+        } else if (trimmed.length > MAX_PAPERLESS_NAME_LENGTH) {
+          issues.push({
+            path: ['overrides', resultId, 'correspondent'],
+            message: `Correspondent must be ${MAX_PAPERLESS_NAME_LENGTH} characters or fewer`,
+          });
+        } else {
+          normalized.correspondent = trimmed;
+        }
+      }
+    }
+
+    if (raw.documentType !== undefined) {
+      if (raw.documentType === null) {
+        if (!options.allowClearing) {
+          issues.push({
+            path: ['overrides', resultId, 'documentType'],
+            message: 'Document type cannot be cleared unless clearing is allowed',
+          });
+        } else {
+          normalized.documentType = null;
+        }
+      } else {
+        const trimmed = raw.documentType.trim();
+        if (trimmed.length === 0) {
+          issues.push({
+            path: ['overrides', resultId, 'documentType'],
+            message: 'Document type cannot be empty',
+          });
+        } else if (trimmed.length > MAX_PAPERLESS_NAME_LENGTH) {
+          issues.push({
+            path: ['overrides', resultId, 'documentType'],
+            message: `Document type must be ${MAX_PAPERLESS_NAME_LENGTH} characters or fewer`,
+          });
+        } else {
+          normalized.documentType = trimmed;
+        }
+      }
+    }
+
+    if (raw.tags !== undefined) {
+      const seen = new Set<string>();
+      const deduped: string[] = [];
+      let hasTagIssue = false;
+      for (const [index, tag] of raw.tags.entries()) {
+        const trimmed = tag.trim();
+        if (trimmed.length === 0) {
+          hasTagIssue = true;
+          issues.push({
+            path: ['overrides', resultId, 'tags', String(index)],
+            message: 'Tags cannot contain empty entries',
+          });
+          continue;
+        }
+        if (trimmed.length > MAX_PAPERLESS_NAME_LENGTH) {
+          hasTagIssue = true;
+          issues.push({
+            path: ['overrides', resultId, 'tags', String(index)],
+            message: `Tag must be ${MAX_PAPERLESS_NAME_LENGTH} characters or fewer`,
+          });
+          continue;
+        }
+        const lower = trimmed.toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          deduped.push(trimmed);
+        }
+      }
+      if (!hasTagIssue) {
+        if (deduped.length === 0 && !options.allowClearing) {
+          issues.push({
+            path: ['overrides', resultId, 'tags'],
+            message: 'At least one tag is required unless clearing is allowed',
+          });
+        } else {
+          normalized.tags = deduped;
+        }
+      }
+    }
+
+    if (raw.created !== undefined) {
+      const validDate =
+        typeof raw.created === 'string' ? normalizeSuggestedDate(raw.created) : null;
+      if (!validDate) {
+        issues.push({
+          path: ['overrides', resultId, 'created'],
+          message: 'Document date must be a valid YYYY-MM-DD date',
+        });
+      } else {
+        normalized.created = validDate;
+      }
+    }
+
+    if (raw.customFields !== undefined) {
+      const seenFieldIds = new Set<number>();
+      let hasStructuralIssue = false;
+      for (const [index, entry] of raw.customFields.entries()) {
+        if (seenFieldIds.has(entry.fieldId)) {
+          hasStructuralIssue = true;
+          issues.push({
+            path: ['overrides', resultId, 'customFields', String(index), 'fieldId'],
+            message: `Duplicate custom field override for field ${entry.fieldId}`,
+          });
+          continue;
+        }
+        seenFieldIds.add(entry.fieldId);
+        if (selectedCustomFieldSet && !selectedCustomFieldSet.has(entry.fieldId)) {
+          hasStructuralIssue = true;
+          issues.push({
+            path: ['overrides', resultId, 'customFields', String(index), 'fieldId'],
+            message: `Custom field ${entry.fieldId} is not selected for apply`,
+          });
+        }
+      }
+      if (!hasStructuralIssue && raw.customFields.length > 0) {
+        pendingCustomFields.push({
+          resultId,
+          entries: raw.customFields,
+          target: normalized,
+        });
+      }
+    }
+
+    normalizedMap.set(resultId, normalized);
+  }
+
+  if (pendingCustomFields.length > 0) {
+    const definitions = await options.getCustomFields();
+    const defsById = new Map(definitions.map((field) => [field.id, field]));
+    for (const { resultId, entries, target } of pendingCustomFields) {
+      const validatedEntries: AiCustomFieldOverride[] = [];
+      for (const [index, entry] of entries.entries()) {
+        const def = defsById.get(entry.fieldId);
+        if (!def) {
+          issues.push({
+            path: ['overrides', resultId, 'customFields', String(index), 'fieldId'],
+            message: `Unknown custom field ID: ${entry.fieldId}`,
+          });
+          continue;
+        }
+        if (def.dataType === 'documentlink') {
+          issues.push({
+            path: ['overrides', resultId, 'customFields', String(index), 'value'],
+            message: `Custom field ${def.name} cannot be edited`,
+          });
+          continue;
+        }
+        const normalizedVal = normalizeCustomFieldValue(def, entry.value);
+        if (normalizedVal === undefined) {
+          issues.push({
+            path: ['overrides', resultId, 'customFields', String(index), 'value'],
+            message: `Invalid value for custom field ${def.name}`,
+          });
+          continue;
+        }
+        validatedEntries.push({ fieldId: def.id, value: normalizedVal });
+      }
+      if (validatedEntries.length > 0) {
+        target.customFields = validatedEntries;
+      }
+    }
+  }
+
+  if (issues.length > 0) {
+    throw new AiOverrideValidationError(issues);
+  }
+
+  for (const [resultId, override] of normalizedMap) {
+    if (Object.keys(override).length === 0) {
+      normalizedMap.delete(resultId);
+    }
+  }
+
+  return normalizedMap;
 }
 
 export interface AiMutationExecutionResult {
@@ -223,6 +494,7 @@ export async function createAiApplyPlan(
     ttlMs?: number;
     tokenFactory?: () => string;
     processedTagName?: string;
+    overrides?: Record<string, AiFieldOverridesInput>;
   } = {},
 ): Promise<AiMutationPlanPreview> {
   const selection = aiFieldSelectionSchema.parse(rawSelection);
@@ -246,6 +518,13 @@ export async function createAiApplyPlan(
     }
   }
 
+  const allowClearing = options.allowClearing ?? false;
+  const normalizedOverrides = await validateAndNormalizeAiOverrides(options.overrides, resultIds, {
+    allowClearing,
+    customFieldIds: selection.customFieldIds,
+    getCustomFields: () => client.getCustomFields(),
+  });
+
   const aiConfig = getAiConfig(db);
   const processedTagName = options.processedTagName ?? aiConfig.processedTagName;
   const processedTagId = selection.processedTag
@@ -262,18 +541,19 @@ export async function createAiApplyPlan(
         const resultId = resultIds[index];
         const row = rows.get(resultId)!;
         const live = await client.getDocumentMetadata(row.paperlessId);
+        const override = normalizedOverrides.get(resultId);
         frozenResults[index] = {
           resultId,
           resultVersion: selectedSuggestionVersion(row, selection),
           documentId: row.documentId,
           paperlessId: row.paperlessId,
           reviewedState: selectedState(live, selection, processedTagId),
+          ...(override ? { overrides: override } : {}),
         };
       }
     }),
   );
 
-  const allowClearing = options.allowClearing ?? false;
   const createMissingEntities = options.createMissingEntities ?? aiConfig.createMissingEntities;
   const preflight = await computeApplyPreflight(
     db,
@@ -291,6 +571,7 @@ export async function createAiApplyPlan(
       reviewedStates: new Map(
         frozenResults.map(({ resultId, reviewedState }) => [resultId, reviewedState]),
       ),
+      overrides: normalizedOverrides,
     },
   );
   const now = options.now ?? new Date();
@@ -307,7 +588,14 @@ export async function createAiApplyPlan(
     processedTagName: selection.processedTag ? processedTagName : undefined,
   };
   insertMutationPlan(db, token, 'ai_apply', expiresAt, payload);
-  return { token, expiresAt, resultIds, selection, preflight };
+  return {
+    token,
+    expiresAt,
+    resultIds,
+    selection,
+    preflight,
+    ...(normalizedOverrides.size > 0 ? { overrides: Object.fromEntries(normalizedOverrides) } : {}),
+  };
 }
 
 export function claimAiMutationPlan(
@@ -514,6 +802,7 @@ export async function executeClaimedAiApplyPlan(
         customFieldIds: plan.selection.customFieldIds,
         liveDocument: live,
         auditFields,
+        overrides: frozen.overrides,
         afterIntentPersisted: () => options.afterIntentPersisted?.(frozen.resultId),
         afterRemoteMutation: () => options.afterRemoteMutation?.(frozen.resultId),
         revalidateLiveDocument: (document) =>
@@ -548,6 +837,12 @@ export async function executeClaimedAiApplyPlan(
   return output;
 }
 
+function isOverridesMap(
+  value: ReadonlyMap<string, AiFieldOverrides> | Record<string, AiFieldOverridesInput> | undefined,
+): value is ReadonlyMap<string, AiFieldOverrides> {
+  return value instanceof Map;
+}
+
 export async function computeApplyPreflight(
   db: AppDatabase,
   client: PaperlessClient,
@@ -559,9 +854,20 @@ export async function computeApplyPreflight(
     createMissingEntities?: boolean;
     processedTagName?: string;
     reviewedStates?: ReadonlyMap<string, FrozenReviewedState>;
+    overrides?: ReadonlyMap<string, AiFieldOverrides> | Record<string, AiFieldOverridesInput>;
   },
 ): Promise<ApplyPreflightResult> {
   const resultIds = resolveResultIdsForApplyScope(db, scope);
+
+  const normalizedOverrides: ReadonlyMap<string, AiFieldOverrides> = isOverridesMap(
+    options.overrides,
+  )
+    ? options.overrides
+    : await validateAndNormalizeAiOverrides(options.overrides, resultIds, {
+        allowClearing: options.allowClearing,
+        customFieldIds: options.customFieldIds,
+        getCustomFields: () => client.getCustomFields(),
+      });
 
   if (resultIds.length === 0) {
     return {
@@ -650,13 +956,25 @@ export async function computeApplyPreflight(
   );
 
   for (const row of allResults) {
-    const sugTitle = normalizeSuggestedLabel(row.suggestedTitle);
-    const sugCorr = normalizeSuggestedLabel(row.suggestedCorrespondent);
-    const sugDocType = normalizeSuggestedLabel(row.suggestedDocumentType);
-    const sugTags = normalizeSuggestedTags(
-      row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : [],
-    );
-    const sugCreated = normalizeSuggestedDate(row.suggestedCreated);
+    const override = normalizedOverrides.get(row.id);
+    const sugTitle =
+      override?.title !== undefined ? override.title : normalizeSuggestedLabel(row.suggestedTitle);
+    const sugCorr =
+      override?.correspondent !== undefined
+        ? override.correspondent
+        : normalizeSuggestedLabel(row.suggestedCorrespondent);
+    const sugDocType =
+      override?.documentType !== undefined
+        ? override.documentType
+        : normalizeSuggestedLabel(row.suggestedDocumentType);
+    const sugTags =
+      override?.tags !== undefined
+        ? override.tags
+        : normalizeSuggestedTags(row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : []);
+    const sugCreated =
+      override?.created !== undefined
+        ? override.created
+        : normalizeSuggestedDate(row.suggestedCreated);
 
     const confidence = parseAiConfidence(row.confidenceJson);
     const avg = computeAiAverageConfidence(confidence);
@@ -678,11 +996,17 @@ export async function computeApplyPreflight(
 
     let isNoOp = true;
     let hasDestructiveClear = false;
+    const reviewedState = options.reviewedStates?.get(row.id);
 
     // Check title
     if (options.fields.includes('title')) {
+      const currentTitle = reviewedState?.title ?? row.currentTitle ?? '';
       if (sugTitle) {
-        if (sugTitle.toLowerCase() !== (row.currentTitle ?? '').toLowerCase()) {
+        const titleChanged =
+          override?.title !== undefined
+            ? sugTitle !== currentTitle
+            : sugTitle.toLowerCase() !== currentTitle.toLowerCase();
+        if (titleChanged) {
           result.fieldsChanged.title++;
           isNoOp = false;
         }
@@ -692,16 +1016,17 @@ export async function computeApplyPreflight(
 
     // Check created date
     if (options.fields.includes('created')) {
+      const currentCreated = reviewedState
+        ? reviewedState.created
+        : normalizePaperlessDate(row.currentCreated);
       if (sugCreated) {
-        if (sugCreated !== normalizePaperlessDate(row.currentCreated)) {
+        if (sugCreated !== currentCreated) {
           result.fieldsChanged.created++;
           isNoOp = false;
         }
       }
       // Created date cannot be cleared (Paperless requires a valid date)
     }
-
-    const reviewedState = options.reviewedStates?.get(row.id);
 
     // Check correspondent
     if (options.fields.includes('correspondent')) {
@@ -793,14 +1118,26 @@ export async function computeApplyPreflight(
     }
 
     if (options.fields.includes('customFields')) {
-      const suggestions: Array<{ fieldId: number }> = row.suggestedCustomFieldsJson
+      const suggestions: Array<{ fieldId: number; value?: unknown }> = row.suggestedCustomFieldsJson
         ? JSON.parse(row.suggestedCustomFieldsJson)
         : [];
-      if (
-        suggestions.some(
-          ({ fieldId }) => !selectedCustomFieldIds || selectedCustomFieldIds.has(fieldId),
-        )
-      ) {
+      const overrideById = new Map(
+        (override?.customFields ?? []).map((entry) => [entry.fieldId, entry.value]),
+      );
+      const effectiveIds = new Set(suggestions.map(({ fieldId }) => fieldId));
+      for (const fieldId of overrideById.keys()) effectiveIds.add(fieldId);
+      const hasSelectedChange = [...effectiveIds].some((fieldId) => {
+        if (selectedCustomFieldIds && !selectedCustomFieldIds.has(fieldId)) return false;
+        if (!reviewedState?.customFields) return true;
+        const effectiveValue = overrideById.has(fieldId)
+          ? overrideById.get(fieldId)
+          : suggestions.find((entry) => entry.fieldId === fieldId)?.value;
+        const currentValue = reviewedState.customFields.find(
+          (item) => item.field === fieldId,
+        )?.value;
+        return JSON.stringify(currentValue) !== JSON.stringify(effectiveValue);
+      });
+      if (hasSelectedChange) {
         result.fieldsChanged.customFields++;
         isNoOp = false;
       }

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type * as Core from '@paperless-dedupe/core';
+import * as Core from '@paperless-dedupe/core';
 
 const mocks = vi.hoisted(() => ({ createAiApplyPlan: vi.fn() }));
 
@@ -74,4 +74,76 @@ it('returns 409 conflict when results are not reviewable or no longer exist', as
   expect(response.status).toBe(409);
   const body = await response.json();
   expect(body.error.code).toBe('CONFLICT');
+});
+
+it('forwards overrides to createAiApplyPlan and rejects invalid override payloads with 400', async () => {
+  const response = await POST({
+    request: new Request('http://localhost/api/v1/ai/results/preflight', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scope: { type: 'selected_result_ids', resultIds: ['result-1'] },
+        selection,
+        overrides: { 'result-1': { title: 'Edited Title' } },
+      }),
+    }),
+    locals: { db: {}, config: { AI_ENABLED: true, AI_BULK_ALL_ENABLED: false } },
+  } as never);
+  expect(response.status).toBe(200);
+  expect(mocks.createAiApplyPlan).toHaveBeenCalledWith(
+    {},
+    expect.any(Object),
+    { type: 'selected_result_ids', resultIds: ['result-1'] },
+    expect.objectContaining({ title: true }),
+    expect.objectContaining({ overrides: { 'result-1': { title: 'Edited Title' } } }),
+  );
+
+  // Structural schema rejection
+  mocks.createAiApplyPlan.mockClear();
+  const malformed = await POST({
+    request: new Request('http://localhost/api/v1/ai/results/preflight', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scope: { type: 'selected_result_ids', resultIds: ['result-1'] },
+        selection,
+        overrides: { 'result-1': { unknownField: 'bad' } },
+      }),
+    }),
+    locals: { db: {}, config: { AI_ENABLED: true, AI_BULK_ALL_ENABLED: false } },
+  } as never);
+  expect(malformed.status).toBe(400);
+  expect((await malformed.json()).error.code).toBe('VALIDATION_FAILED');
+  expect(mocks.createAiApplyPlan).not.toHaveBeenCalled();
+
+  // Core semantic validation rejection
+  mocks.createAiApplyPlan.mockRejectedValueOnce(
+    new Core.AiOverrideValidationError([
+      {
+        path: ['overrides', 'result-1', 'created'],
+        message: 'Document date must be a valid YYYY-MM-DD date',
+      },
+    ]),
+  );
+  const semanticInvalid = await POST({
+    request: new Request('http://localhost/api/v1/ai/results/preflight', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scope: { type: 'selected_result_ids', resultIds: ['result-1'] },
+        selection,
+        overrides: { 'result-1': { created: '2026-02-30' } },
+      }),
+    }),
+    locals: { db: {}, config: { AI_ENABLED: true, AI_BULK_ALL_ENABLED: false } },
+  } as never);
+  expect(semanticInvalid.status).toBe(400);
+  const body = await semanticInvalid.json();
+  expect(body.error.code).toBe('VALIDATION_FAILED');
+  expect(body.error.validationIssues).toEqual([
+    {
+      path: ['overrides', 'result-1', 'created'],
+      message: 'Document date must be a valid YYYY-MM-DD date',
+    },
+  ]);
 });

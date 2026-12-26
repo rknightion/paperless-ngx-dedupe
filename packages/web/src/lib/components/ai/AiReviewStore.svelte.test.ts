@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  buildAiOverridesFromDraft,
+  clearFieldDraft,
   createDefaultBatchFieldSelection,
   createDefaultFieldSelection,
   createRetryApplySelection,
   createRevertSelectionFromAppliedFields,
+  describeAiOverrides,
+  fieldDrafts,
   fieldSelections,
   initializeFieldSelection,
   resetStore,
@@ -11,6 +15,7 @@ import {
   removeSelection,
   selectAllIds,
   selectedIds,
+  setFieldDraft,
   toggleAiFieldSelection,
   type AiResultSummary,
 } from './AiReviewStore.svelte';
@@ -168,5 +173,64 @@ describe('AI field selection', () => {
     removeSelection('rejected');
 
     expect([...selectedIds]).toEqual(['keep']);
+  });
+
+  it('builds apply-time overrides only for checked edited fields and discards cleared drafts', () => {
+    const selection = createDefaultFieldSelection(result);
+
+    // Unedited draft yields undefined
+    expect(buildAiOverridesFromDraft(result, selection, {})).toBeUndefined();
+    expect(
+      buildAiOverridesFromDraft(result, selection, {
+        title: 'New title',
+        tagsText: 'finance',
+      }),
+    ).toBeUndefined();
+
+    // Edited fields respect selection checkboxes and pass invalid values through to preflight
+    setFieldDraft('result-1', {
+      title: 'Edited title',
+      correspondent: 'Bob Industries',
+      tagsText: 'finance, tax',
+      created: '2026-02-30',
+      customFields: {
+        3: 'not-a-number',
+        9: 'INV-9',
+      },
+    });
+    const withoutTitleSelection = { ...selection, title: false };
+    const overrides = buildAiOverridesFromDraft(
+      result,
+      withoutTitleSelection,
+      fieldDrafts.get('result-1'),
+    );
+    expect(overrides).toEqual({
+      correspondent: 'Bob Industries',
+      tags: ['finance', 'tax'],
+      created: '2026-02-30',
+      customFields: [
+        { fieldId: 3, value: 'not-a-number' },
+        { fieldId: 9, value: 'INV-9' },
+      ],
+    });
+
+    expect(
+      describeAiOverrides({ 'result-1': overrides! }, [
+        {
+          id: 'result-1',
+          documentTitle: 'Doc 1',
+          suggestedCustomFields: (result as AiResultSummary).suggestedCustomFields,
+        },
+      ]),
+    ).toEqual([
+      { label: 'Correspondent', value: 'Bob Industries' },
+      { label: 'Tags', value: 'finance, tax' },
+      { label: 'Document date', value: '2026-02-30' },
+      { label: 'Amount', value: 'not-a-number' },
+      { label: 'Invoice number', value: 'INV-9' },
+    ]);
+
+    clearFieldDraft('result-1');
+    expect(fieldDrafts.get('result-1')).toBeUndefined();
   });
 });

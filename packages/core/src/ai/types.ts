@@ -230,6 +230,42 @@ export const aiFieldSelectionSchema = z
 export type AiFieldSelection = z.infer<typeof aiFieldSelectionSchema>;
 export type AiFieldSelectionInput = z.input<typeof aiFieldSelectionSchema>;
 
+export const aiCustomFieldOverrideSchema = z
+  .object({
+    fieldId: z.number().int().positive(),
+    value: z.union([z.string(), z.number(), z.boolean(), z.array(z.number().int()), z.null()]),
+  })
+  .strict();
+
+export const aiFieldOverridesSchema = z
+  .object({
+    title: z.string().optional(),
+    correspondent: z.string().nullable().optional(),
+    documentType: z.string().nullable().optional(),
+    tags: z.array(z.string()).optional(),
+    created: z.string().nullable().optional(),
+    customFields: z.array(aiCustomFieldOverrideSchema).optional(),
+  })
+  .strict();
+
+export const aiResultOverridesMapSchema = z.record(z.string().min(1), aiFieldOverridesSchema);
+
+export type AiCustomFieldOverride = {
+  fieldId: number;
+  value: string | number | boolean | number[] | null;
+};
+
+export interface AiFieldOverrides {
+  title?: string;
+  correspondent?: string | null;
+  documentType?: string | null;
+  tags?: string[];
+  created?: string;
+  customFields?: AiCustomFieldOverride[];
+}
+
+export type AiFieldOverridesInput = z.input<typeof aiFieldOverridesSchema>;
+
 export interface AiBatchResult {
   totalDocuments: number;
   processed: number;

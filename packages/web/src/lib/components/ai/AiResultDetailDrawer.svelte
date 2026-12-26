@@ -8,8 +8,13 @@
   import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
   import XIcon from 'phosphor-svelte/lib/XIcon';
   import {
+    activeReviewState,
+    buildAiOverridesFromDraft,
+    clearFieldDraft,
+    fieldDrafts,
     fieldSelections,
     initializeFieldSelection,
+    setFieldDraft,
     setFieldSelection,
   } from './AiReviewStore.svelte';
   import { createAiDetailLoader } from './ai-detail-loader';
@@ -18,6 +23,7 @@
   import AiDocumentPreview from './AiDocumentPreview.svelte';
   import { aiStatusWord } from './ai-status';
   import type {
+    AiFieldOverrides,
     AiFieldSelection as AiFieldSelectionValue,
     AiInboxResultDetail,
   } from '@paperless-dedupe/core';
@@ -40,7 +46,7 @@
     onapply: (
       id: string,
       selection: AiFieldSelectionValue,
-      options: { allowClearing: boolean },
+      options: { allowClearing: boolean; overrides?: Record<string, AiFieldOverrides> },
     ) => Promise<void>;
     onreject: (id: string) => Promise<void>;
     onreprocess: (id: string) => Promise<void>;
@@ -77,6 +83,7 @@
   let detail = $state<(AiInboxResultDetail & { previewUrl?: string }) | null>(null);
   let loadState = $state<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   const selection = $derived(activeId ? (fieldSelections.get(activeId) ?? null) : null);
+  const draft = $derived(activeId ? fieldDrafts.get(activeId) : undefined);
 
   const detailLoader = createAiDetailLoader<AiInboxResultDetail>(
     async (id) => {
@@ -88,6 +95,10 @@
     (snapshot) => {
       detail = snapshot.detail;
       loadState = snapshot.state;
+      if (snapshot.id && activeReviewState.resultId === snapshot.id) {
+        activeReviewState.detail = snapshot.detail;
+        activeReviewState.loadState = snapshot.state;
+      }
       if (snapshot.id && snapshot.detail) {
         initializeFieldSelection(snapshot.id, snapshot.detail, extractEnabled);
       }
@@ -98,7 +109,10 @@
     const id = activeId;
     if (id) void detailLoader.load(id);
     else detailLoader.close();
-    return () => detailLoader.close();
+    return () => {
+      detailLoader.close();
+      if (id) clearFieldDraft(id);
+    };
   });
 
   $effect(() => {
@@ -142,7 +156,13 @@
     if (!activeId || !selection || checkedCount === 0) return;
     isApplying = true;
     try {
-      await onapply(activeId, selection, { allowClearing: false });
+      const overrides = detail
+        ? buildAiOverridesFromDraft(detail, selection, fieldDrafts.get(activeId))
+        : undefined;
+      await onapply(activeId, selection, {
+        allowClearing: false,
+        ...(overrides ? { overrides: { [activeId]: overrides } } : {}),
+      });
     } finally {
       isApplying = false;
     }
@@ -162,7 +182,13 @@
     if (!activeId || !selection) return;
     isRetrying = true;
     try {
-      await onapply(activeId, selection, { allowClearing: false });
+      const overrides = detail
+        ? buildAiOverridesFromDraft(detail, selection, fieldDrafts.get(activeId))
+        : undefined;
+      await onapply(activeId, selection, {
+        allowClearing: false,
+        ...(overrides ? { overrides: { [activeId]: overrides } } : {}),
+      });
     } finally {
       isRetrying = false;
     }
@@ -346,9 +372,11 @@
         <AiFieldSelection
           result={detail}
           {selection}
+          {draft}
           {extractEnabled}
           disabled={!isReviewable}
           onchange={(next) => activeId && setFieldSelection(activeId, next)}
+          ondraftchange={(next) => activeId && setFieldDraft(activeId, next)}
         />
       {/if}
 
