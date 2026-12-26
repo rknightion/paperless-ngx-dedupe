@@ -201,7 +201,7 @@ test.describe('unified AI review inbox', () => {
     await expect(page.getByRole('group', { name: 'Choose fields to apply' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'Apply title' })).toBeChecked();
     await page.getByRole('checkbox', { name: 'Apply correspondent' }).uncheck();
-    await expect(page.getByRole('checkbox', { name: 'Add processed tag' })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Add AI processed tag' })).not.toBeChecked();
     await expect(page.getByText('Bounded evidence '.repeat(40))).not.toBeVisible();
     await expect(page.getByText('RAW_OCR_SECRET')).not.toBeVisible();
     await expect(page.getByText('Some values were shortened for safe review.')).toBeVisible();
@@ -270,7 +270,7 @@ test.describe('unified AI review inbox', () => {
 
       await page.goto('/ai-processing/review?queue=review');
       await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
-      await page.getByRole('checkbox', { name: 'Add processed tag' }).check();
+      await page.getByRole('checkbox', { name: 'Add AI processed tag' }).check();
       await page
         .getByRole('complementary', { name: 'AI result details' })
         .getByRole('button', { name: /^Apply \d+ fields?$/ })
@@ -650,6 +650,9 @@ test.describe('unified AI review inbox', () => {
     });
 
     await page.goto('/ai-processing/history');
+    const alerts = page.getByRole('alert');
+    await expect(alerts).toHaveText('');
+    const liveRegion = await alerts.elementHandle();
     const detailResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
     );
@@ -659,7 +662,11 @@ test.describe('unified AI review inbox', () => {
     const retryButton = page.getByRole('button', { name: 'Retry Apply', exact: true });
     await retryButton.click();
 
-    await expect(page.getByText('The request conflicts with the current state')).toBeVisible();
+    await expect(
+      page.getByText('The request conflicts with the current state').first(),
+    ).toBeVisible();
+    await expect(alerts).toHaveText('The request conflicts with the current state');
+    expect(await alerts.evaluate((node, original) => node === original, liveRegion)).toBe(true);
     await expect(retryButton).toBeEnabled();
   });
 });

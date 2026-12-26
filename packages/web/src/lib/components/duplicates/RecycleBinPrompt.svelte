@@ -82,7 +82,7 @@
   {#if deletionRun}<div class="mt-3"><UndoDeletion run={deletionRun} /></div>{/if}
 
   {#if isLoading}
-    <p class="text-muted mt-3 text-sm">Loading recycle bin status...</p>
+    <p role="status" class="text-muted mt-3 text-sm">Loading recycle bin status...</p>
   {:else if trashCount !== null && trashCount > 0}
     <p class="text-ink mt-3 text-sm">
       <span class="font-mono font-semibold tabular-nums">{trashCount}</span>
@@ -94,7 +94,10 @@
     </p>
 
     {#if emptyResult?.success}
-      <div class="border-success bg-success-light text-success mt-3 border px-3 py-2 text-sm">
+      <div
+        role="status"
+        class="border-success bg-success-light text-success mt-3 border px-3 py-2 text-sm"
+      >
         Recycle bin emptied successfully.
       </div>
     {:else}
@@ -110,14 +113,17 @@
     {/if}
 
     {#if emptyResult && !emptyResult.success}
-      <div class="border-ember bg-ember-light text-ember mt-2 border px-3 py-2 text-sm">
+      <div
+        role="alert"
+        class="border-ember bg-ember-light text-ember mt-2 border px-3 py-2 text-sm"
+      >
         {emptyResult.error}
       </div>
     {/if}
   {:else if trashCount === 0}
-    <p class="text-muted mt-3 text-sm">The recycle bin is empty.</p>
+    <p role="status" class="text-muted mt-3 text-sm">The recycle bin is empty.</p>
   {:else}
-    <p class="text-muted mt-3 text-sm">Unable to check recycle bin status.</p>
+    <p role="alert" class="text-muted mt-3 text-sm">Unable to check recycle bin status.</p>
   {/if}
 
   {#if onclose}

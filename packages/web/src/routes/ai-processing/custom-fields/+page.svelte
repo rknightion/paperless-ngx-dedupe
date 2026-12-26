@@ -88,14 +88,14 @@
   </div>
 
   {#if error}
-    <div class="border-ember bg-ember-light flex items-start gap-3 border p-3 text-sm">
+    <div role="alert" class="border-ember bg-ember-light flex items-start gap-3 border p-3 text-sm">
       <span class="status-word text-ember"><span aria-hidden="true">●</span> FAIL</span>
       <span class="text-ink">{error}</span>
     </div>
   {/if}
 
   {#if existingFieldsUnavailable}
-    <div class="border-warn bg-warn-light flex items-start gap-3 border p-3 text-sm">
+    <div role="status" class="border-warn bg-warn-light flex items-start gap-3 border p-3 text-sm">
       <span class="status-word text-warn"><span aria-hidden="true">◆</span> WARN</span>
       <span class="text-ink">
         Paperless custom fields could not be checked. Review recommendations carefully because an
@@ -105,7 +105,7 @@
   {/if}
 
   {#if run?.status === 'failed'}
-    <div class="border-ember bg-ember-light flex items-start gap-3 border p-3 text-sm">
+    <div role="alert" class="border-ember bg-ember-light flex items-start gap-3 border p-3 text-sm">
       <span class="status-word text-ember"><span aria-hidden="true">●</span> FAIL</span>
       <span class="text-ink">
         The previous discovery run did not finish. Start a new scan to retry it.

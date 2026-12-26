@@ -261,6 +261,60 @@ test.describe('Settings Page', () => {
     await expect(page.locator('#num-perms')).not.toBeVisible();
   });
 
+  test('Shift+Tab keeps a settings slider clear of the sticky tabs', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+
+    // Put the previous control where the pinned tabs would cover it after manual scrolling.
+    const slider = page.locator('#w-fuzzy');
+    await page
+      .getByRole('button', { name: 'More information about Discriminative Penalty strength' })
+      .focus();
+    await slider.evaluate((element) => {
+      const main = element.closest('main')!;
+      const top = main.getBoundingClientRect().top;
+      main.scrollTop += element.getBoundingClientRect().top - top - 12;
+    });
+    await page.keyboard.press('Shift+Tab');
+    await expect(slider).toBeFocused();
+    await expect
+      .poll(() =>
+        slider.evaluate((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return document.elementFromPoint(left + width / 2, top + height / 2) === element;
+        }),
+      )
+      .toBe(true);
+  });
+
+  test('all five settings disclosures expose their expanded state', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+    const dedup = page.getByRole('tabpanel', { name: 'Deduplication' });
+    const dedupAdvanced = dedup.getByRole('button', { name: /Advanced Settings/ });
+    await expect(dedupAdvanced).toHaveAttribute('type', 'button');
+    await expect(dedupAdvanced).toHaveAttribute('aria-expanded', 'false');
+    await dedupAdvanced.click();
+    await expect(dedupAdvanced).toHaveAttribute('aria-expanded', 'true');
+
+    await page.getByRole('tab', { name: 'AI Processing' }).click();
+    await page.getByRole('checkbox', { name: 'Enable Tag Alias Mapping' }).check();
+    const ai = page.getByRole('tabpanel', { name: 'AI Processing' });
+    for (const name of [
+      /Prompt Template/,
+      /Tag Alias Map/,
+      /Advanced Settings/,
+      /Per-Field Thresholds/,
+    ]) {
+      const disclosure = ai.getByRole('button', { name });
+      await expect(disclosure).toHaveAttribute('type', 'button');
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+      await disclosure.click();
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    }
+  });
+
   test('deprecated autoAnalyze round trips while the settings form still saves', async ({
     page,
     request,
@@ -568,7 +622,9 @@ test.describe('Settings Page', () => {
         buffer: Buffer.from(JSON.stringify(importedBackup)),
       });
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.getByText(/Imported \d+ config keys and dedup settings/)).toBeVisible();
+      await expect(
+        page.getByRole('status').filter({ hasText: /Imported \d+ config keys and dedup settings/ }),
+      ).toBeVisible();
 
       await page.getByRole('tab', { name: 'Deduplication' }).click();
       await expect(page.locator('#threshold')).toHaveValue('88');
@@ -581,6 +637,9 @@ test.describe('Settings Page', () => {
       );
       await page.getByRole('button', { name: 'Save Configuration' }).click();
       expect((await dedupSave).ok()).toBe(true);
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Configuration saved' }),
+      ).toBeVisible();
 
       await page.getByRole('tab', { name: 'AI Processing' }).click();
       await expect(page.locator('#ai-model')).toHaveValue('gpt-5.4-mini');

@@ -253,7 +253,7 @@
     <!-- Error state -->
     <div class="flex flex-col items-center justify-center gap-3 p-8">
       <span class="status-word text-ember"><span aria-hidden="true">●</span> FAIL</span>
-      <p class="text-ink text-sm font-semibold">Failed to load result</p>
+      <p role="alert" class="text-ink text-sm font-semibold">Failed to load result</p>
       <Button variant="outline" icon={ArrowsClockwiseIcon} onclick={() => detailLoader.reload()}>
         Retry
       </Button>
