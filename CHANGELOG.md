@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.6.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.1...v1.6.0) (2026-12-26)
+
+
+### Features
+
+* **ai:** scope processing by tag and respect entity creation settings ([#1399](https://github.com/rknightion/paperless-ngx-dedupe/issues/1399)) ([a5dce9c](https://github.com/rknightion/paperless-ngx-dedupe/commit/a5dce9c64f8e2ab1e1a87c6f03f7fc2c99c69460))
+
+
+### Miscellaneous
+
+* **deps:** update pnpm to v12.31.0 ([#1393](https://github.com/rknightion/paperless-ngx-dedupe/issues/1393)) ([f8016a5](https://github.com/rknightion/paperless-ngx-dedupe/commit/f8016a5632d3c5224862baa5e0dd1a4e1a719e0a))
+* **deps:** update rknightion/.github action to v1.65.1 ([#1386](https://github.com/rknightion/paperless-ngx-dedupe/issues/1386)) ([e890b59](https://github.com/rknightion/paperless-ngx-dedupe/commit/e890b59667eb2c0ef226525f216b90eb304a1ba6))
+* **deps:** update rknightion/.github action to v1.65.3 ([#1398](https://github.com/rknightion/paperless-ngx-dedupe/issues/1398)) ([e82ec21](https://github.com/rknightion/paperless-ngx-dedupe/commit/e82ec21d17b85c0db0682f091820ee29bc82280f))
+
+
+### Documentation
+
+* refresh documentation for changes since v1.5.1 ([#1405](https://github.com/rknightion/paperless-ngx-dedupe/issues/1405)) ([2bb08be](https://github.com/rknightion/paperless-ngx-dedupe/commit/2bb08be09f9536adc1d201ba6d7e78c0fed66e93))
+
 ## [1.5.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.0...v1.5.1) (2026-12-25)
 
 
