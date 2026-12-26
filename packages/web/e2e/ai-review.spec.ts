@@ -1,6 +1,14 @@
 import { test, expect, DB_PATH } from './fixtures/test-app';
 import Database from 'better-sqlite3';
 
+const sampleReference = {
+  fieldId: 71,
+  fieldName: 'Sample reference',
+  value: 'REF-123',
+  confidence: 0.9,
+  evidence: 'Fixture',
+};
+
 function seedAiReviewData(documentIds: string[]): void {
   const db = new Database(DB_PATH);
   const now = new Date().toISOString();
@@ -253,6 +261,59 @@ test.describe('unified AI review inbox', () => {
     await expect(page.getByRole('heading', { name: 'Apply to 2 documents' })).toBeVisible();
   });
 
+  test('custom field parity: batch review keeps named choices across cursor pages', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        `INSERT INTO app_config (key, value, updated_at) VALUES ('ai.extractCustomFields', 'true', ?)`,
+      ).run(new Date().toISOString());
+      const suggest = db.prepare(
+        'UPDATE ai_processing_result SET suggested_custom_fields_json = ? WHERE id = ?',
+      );
+      suggest.run(JSON.stringify([sampleReference]), 'ai-review-one');
+      suggest.run(
+        JSON.stringify([
+          sampleReference,
+          { ...sampleReference, fieldId: 72, fieldName: 'Supplier code' },
+        ]),
+        'ai-review-two',
+      );
+    } finally {
+      db.close();
+    }
+
+    await page.goto('/ai-processing/review?queue=review&limit=2');
+    await page.getByRole('checkbox', { name: 'Select Test Document 1', exact: true }).check();
+    const fields = page.getByRole('group', { name: 'Fields for selected documents' });
+    const reference = fields.getByRole('checkbox', { name: 'Sample reference', exact: true });
+    await expect(reference).toBeVisible();
+    await expect(reference).not.toBeChecked();
+    await reference.check();
+
+    await page.getByRole('button', { name: 'Next AI results' }).click();
+    await expect(reference).toBeChecked();
+    await page.getByRole('checkbox', { name: 'Select Test Document 2', exact: true }).check();
+    await expect(reference).toHaveCount(1);
+    const supplierCode = fields.getByRole('checkbox', { name: 'Supplier code', exact: true });
+    await expect(supplierCode).toBeVisible();
+    await expect(supplierCode).not.toBeChecked();
+
+    const preflight = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/v1/ai/results/preflight') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Review selected fields' }).click();
+    const response = await preflight;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      scope: { type: 'selected_result_ids', resultIds: ['ai-review-one', 'ai-review-two'] },
+      selection: { title: false, created: false, customFieldIds: [71] },
+    });
+    await expect(page.getByRole('dialog', { name: 'Apply to 2 documents' })).toBeVisible();
+  });
+
   test('review preflight shows taxonomy skipped by the saved AI setting', async ({
     page,
     request,
@@ -489,6 +550,88 @@ test.describe('unified AI review inbox', () => {
     await expect(
       bulkGroup.getByRole('checkbox', { name: 'Document date', exact: true }),
     ).not.toBeChecked();
+  });
+
+  test('custom field parity: history shows title and custom values in a mobile sheet', async ({
+    page,
+  }) => {
+    const longReference = 'ref-'.repeat(5) + 'a'.repeat(280);
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        'UPDATE ai_processing_result SET suggested_custom_fields_json = ? WHERE id = ?',
+      ).run(JSON.stringify([{ ...sampleReference, value: longReference }]), 'ai-review-audit');
+    } finally {
+      db.close();
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/ai-processing/history');
+    const rowButton = page.getByRole('button', { name: 'Test Document 4', exact: true });
+    await rowButton.press('Enter');
+    const sheet = page.getByRole('dialog', { name: 'AI result details' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText('Reviewed Document 4', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Sample reference', { exact: true })).toBeVisible();
+    await expect(sheet.getByText(longReference, { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        sheet.evaluate((dialog) => {
+          const rect = dialog.getBoundingClientRect();
+          return (
+            rect.bottom === window.innerHeight &&
+            rect.width === window.innerWidth &&
+            dialog.scrollWidth <= dialog.clientWidth &&
+            document.documentElement.scrollWidth <= window.innerWidth
+          );
+        }),
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(rowButton).toBeFocused();
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await rowButton.click();
+    await expect(page.getByRole('complementary', { name: 'AI result details' })).toBeVisible();
+    await expect(sheet).toBeHidden();
+  });
+
+  test('custom field parity: a custom-field-only failure retries apply with the suggested ID', async ({
+    page,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare(
+        `UPDATE ai_processing_result SET suggested_title = NULL, suggested_custom_fields_json = ?
+         WHERE id = 'ai-review-conflict'`,
+      ).run(JSON.stringify([sampleReference]));
+    } finally {
+      db.close();
+    }
+    await page.route('**/api/v1/ai/results/ai-review-conflict/apply', (route) =>
+      route.fulfill({ status: 409, json: {} }),
+    );
+
+    await page.goto('/ai-processing/history');
+    await page.getByRole('button', { name: 'Test Document 7', exact: true }).click();
+    const detail = page.getByRole('complementary', { name: 'AI result details' });
+    await expect(detail.getByText('Apply Failed', { exact: true })).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Retry Extraction', exact: true })).toHaveCount(
+      0,
+    );
+    const preflight = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/v1/ai/results/preflight') && res.request().method() === 'POST',
+    );
+    await detail.getByRole('button', { name: 'Retry Apply', exact: true }).click();
+    const response = await preflight;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      scope: { type: 'selected_result_ids', resultIds: ['ai-review-conflict'] },
+      selection: { created: false, customFieldIds: [71] },
+      allowClearing: false,
+    });
   });
 
   test('reverts a date-only applied result from the AI history page using a reviewed revert plan', async ({

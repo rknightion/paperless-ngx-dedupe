@@ -12,6 +12,7 @@ import {
   selectAllIds,
   selectedIds,
   toggleAiFieldSelection,
+  type AiResultSummary,
 } from './AiReviewStore.svelte';
 
 describe('AI field selection', () => {
@@ -75,15 +76,18 @@ describe('AI field selection', () => {
     expect(toggled.created).toBe(true);
   });
 
-  it('builds a safe history retry-apply selection without preselecting document date', () => {
-    expect(createRetryApplySelection()).toEqual({
+  it('custom field parity: history retry includes suggested field IDs but never the date', () => {
+    const buildRetrySelection: (
+      result: Pick<AiResultSummary, 'suggestedCustomFields'>,
+    ) => ReturnType<typeof createRetryApplySelection> = createRetryApplySelection;
+    expect(buildRetrySelection(result)).toEqual({
       title: true,
       correspondent: true,
       documentType: true,
       tags: true,
       created: false,
       processedTag: false,
-      customFieldIds: [],
+      customFieldIds: [3, 9],
     });
   });
 
