@@ -305,6 +305,50 @@ describe('buildMatchExplanation', () => {
     );
     expect(explanation?.comparisons[0].differences).toEqual([]);
   });
+
+  it('distinguishes differing currencies and matches equivalent symbols/codes in explanations', () => {
+    const differing = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Total 100.00 USD' },
+        { documentId: 'comparison', text: 'Total 100.00 EUR' },
+      ],
+      'primary',
+    );
+    expect(differing?.comparisons[0].shared).toEqual([]);
+    expect(differing?.comparisons[0].differences).toContainEqual(
+      expect.objectContaining({
+        category: 'amount',
+      }),
+    );
+
+    const euroEquivalent = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Total €100,00' },
+        { documentId: 'comparison', text: 'Total EUR 100.00' },
+      ],
+      'primary',
+    );
+    expect(euroEquivalent?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'amount',
+      }),
+    );
+    expect(euroEquivalent?.comparisons[0].differences).toEqual([]);
+
+    const ambiguousDollar = buildMatchExplanation(
+      [
+        { documentId: 'primary', text: 'Total $100' },
+        { documentId: 'comparison', text: 'Total CAD 100' },
+      ],
+      'primary',
+    );
+    expect(ambiguousDollar?.comparisons[0].shared).toContainEqual(
+      expect.objectContaining({
+        category: 'amount',
+      }),
+    );
+    expect(ambiguousDollar?.comparisons[0].differences).toEqual([]);
+  });
 });
 
 it('bounds the text it scans on the request thread', () => {

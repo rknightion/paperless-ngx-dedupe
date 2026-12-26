@@ -663,3 +663,62 @@ describe('canonical date and time normalization', () => {
     );
   });
 });
+
+describe('currency symbols and European comma decimals (#1428)', () => {
+  it('parses European comma-decimal amounts alongside US/UK dot-decimal amounts', () => {
+    expect(extractDiscriminativeTokens('1.234,56').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('49,95').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('€ 12,50').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('12,50 EUR').amounts.size).toBe(1);
+
+    expect(computeDiscriminativeScore('total 1.234,56', 'total 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('total 49,95', 'total 49.95')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '12,50 EUR')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '€ 12,99')).toBe(0.0);
+  });
+
+  it('rejects differing currencies as non-equal', () => {
+    expect(computeDiscriminativeScore('100.00 USD', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('€100', '£100')).toBe(0.0);
+    expect(computeDiscriminativeScore('USD 100', 'CAD 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('total $100.00', 'total €100.00')).toBe(0.0);
+    expect(computeDiscriminativeScore('total €100,00', 'total £100,00')).toBe(0.0);
+  });
+
+  it('matches the same currency written as symbol vs ISO code', () => {
+    expect(computeDiscriminativeScore('€100,00', 'EUR 100.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('£50', 'GBP 50.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('12,50 EUR', '€ 12.50')).toBe(1.0);
+    expect(computeDiscriminativeScore('1.234,56 €', 'EUR 1,234.56')).toBe(1.0);
+  });
+
+  it('keeps $ ambiguous without falsely conflicting with USD, CAD, or AUD', () => {
+    expect(computeDiscriminativeScore('$100', 'USD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'CAD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'AUD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100.00', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', 'EUR 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', '£100')).toBe(0.0);
+
+    const dollarTokens = extractDiscriminativeTokens('$100');
+    const cadTokens = extractDiscriminativeTokens('CAD 100');
+    const eurTokens = extractDiscriminativeTokens('EUR 100');
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, cadTokens)).toBe(1.0);
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, eurTokens)).toBe(0.0);
+  });
+
+  it('scans adversarial currency and decimal inputs in linear time', () => {
+    const cases = [
+      '111,'.repeat(40_000),
+      '111.'.repeat(40_000),
+      'total ' + '111,'.repeat(40_000),
+      'eur '.repeat(40_000),
+      '€' + '111,'.repeat(40_000) + '1',
+    ];
+    for (const input of cases) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  });
+});
