@@ -567,9 +567,12 @@
     <div class="flex flex-col items-center justify-center gap-3 p-8">
       <span class="status-word text-ember"><span aria-hidden="true">●</span> FAIL</span>
       <p class="text-ink text-sm font-semibold">Failed to load result</p>
-      <Button variant="outline" onclick={() => activeResultId && openDetail(activeResultId)}>
-        Retry
-      </Button>
+      <div class="flex gap-2">
+        <Button variant="outline" onclick={() => activeResultId && openDetail(activeResultId)}>
+          Retry
+        </Button>
+        <Button variant="ghost" onclick={closeDetail}>Close</Button>
+      </div>
     </div>
   {:else if activeResultDetail}
     <div class="space-y-5 p-4 [overflow-wrap:anywhere]">
