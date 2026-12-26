@@ -2,23 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Core from '@paperless-dedupe/core';
 
 const mocks = vi.hoisted(() => ({
-  getJob: vi.fn(),
+  getJobForDelivery: vi.fn(),
 }));
 
 vi.mock('@paperless-dedupe/core', async (importOriginal) => {
   const actual = await importOriginal<typeof Core>();
-  return { ...actual, getJob: mocks.getJob };
+  return { ...actual, getJobForDelivery: mocks.getJobForDelivery };
 });
 
 import { GET } from './+server';
 
 describe('single job API', () => {
   beforeEach(() => {
-    mocks.getJob.mockReset();
+    mocks.getJobForDelivery.mockReset();
   });
 
   it('strips the internal public history key from the exact legacy response', async () => {
-    mocks.getJob.mockReturnValue({
+    mocks.getJobForDelivery.mockReturnValue({
       id: 'legacy-job',
       type: 'sync',
       status: 'completed',

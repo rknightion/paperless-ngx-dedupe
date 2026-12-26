@@ -7,8 +7,7 @@ import {
   completeJob,
   failJob,
   getJob,
-  recordCancelledJobResult,
-  releaseCancelledJobLease,
+  finalizeCancelledJob,
 } from './manager.js';
 import { createLogger } from '../logger.js';
 import {
@@ -182,6 +181,8 @@ export async function runWorkerTaskWithData(
     }
   };
 
+  let cancelledResult: unknown;
+
   try {
     // Run task within the parent trace context so spans are linked
     await context.with(parentContext, async () => {
@@ -216,9 +217,7 @@ export async function runWorkerTaskWithData(
     });
   } catch (error) {
     if (error instanceof CancellationError) {
-      if (error.result !== undefined) {
-        recordCancelledJobResult(db, jobId, error.result);
-      }
+      cancelledResult = error.result;
       logger.info({ jobId }, 'Worker task cancelled');
       return;
     }
@@ -228,6 +227,9 @@ export async function runWorkerTaskWithData(
         ? (error as Error & { result?: unknown }).result
         : undefined;
     failJob(db, jobId, errorMessage, executionToken, partialResult);
+    if (partialResult !== undefined && getJob(db, jobId)?.status === 'cancelled') {
+      cancelledResult = partialResult;
+    }
     logger.error({ jobId, error: errorMessage }, 'Worker task failed');
     if (process.env.NOTIFY_URL) {
       try {
@@ -251,7 +253,7 @@ export async function runWorkerTaskWithData(
       }
     }
   } finally {
-    releaseCancelledJobLease(db, jobId);
+    finalizeCancelledJob(db, jobId, cancelledResult);
     await shutdownWorkerTelemetry();
   }
 }

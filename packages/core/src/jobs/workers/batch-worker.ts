@@ -102,6 +102,16 @@ export async function executeReviewedDuplicateDeletion(
 
   const plan = claimDuplicateDeletionPlan(ctx.db, taskData.data.planToken, ctx.jobId, now);
   const mergeErrors = new Map<string, DuplicateDeletionError>();
+  const buildResult = (): ReviewedDuplicateDeletionResult => {
+    const summary = summarizeDuplicateDeletionCheckpoints(ctx.sqlite, plan.planId);
+    summary.errors = [
+      ...new Map([
+        ...summary.errors.map((error) => [error.groupId, error] as const),
+        ...mergeErrors,
+      ]).values(),
+    ];
+    return summary;
+  };
 
   try {
     for (let index = 0; index < plan.groups.length; index++) {
@@ -110,6 +120,9 @@ export async function executeReviewedDuplicateDeletion(
         index / plan.groups.length,
         `Processing reviewed group ${index + 1} of ${plan.groups.length}`,
       );
+      if (getJob(ctx.db, ctx.jobId)?.status === 'cancelled') {
+        throw new CancellationError('Job was cancelled');
+      }
 
       const beforeState = getDuplicateDeletionCheckpointState(ctx.sqlite, plan.planId);
       const beforeGroup = beforeState.groups.find(({ groupId }) => groupId === frozenGroup.groupId);
@@ -209,6 +222,9 @@ export async function executeReviewedDuplicateDeletion(
           );
           continue;
         }
+        if (getJob(ctx.db, ctx.jobId)?.status === 'cancelled') {
+          throw new CancellationError('Job was cancelled');
+        }
         if (
           !markDuplicateDocumentDeleteStarted(
             ctx.sqlite,
@@ -219,9 +235,6 @@ export async function executeReviewedDuplicateDeletion(
           )
         ) {
           continue;
-        }
-        if (getJob(ctx.db, ctx.jobId)?.status === 'cancelled') {
-          throw new CancellationError('Job was cancelled');
         }
         let remoteOutcome: 'deleted' | 'already_missing';
         try {
@@ -269,38 +282,35 @@ export async function executeReviewedDuplicateDeletion(
         finalizeDuplicateGroupLocally(ctx.sqlite, plan.planId, frozenGroup, now);
       }
     }
+
+    const result = buildResult();
+    if (getJob(ctx.db, ctx.jobId)?.status === 'cancelled') {
+      throw new CancellationError('Job was cancelled', result);
+    }
+    if (result.errors.length > 0) {
+      throw new DuplicateDeletionRemoteError(
+        result.errors.some(({ retryable }) => retryable),
+        result,
+      );
+    }
+
+    completeDuplicateDeletionPlan(ctx.sqlite, plan.planId, ctx.jobId, now);
+    await onProgress(
+      1,
+      result.conflicts.length > 0
+        ? `Batch operation finished: ${result.deletedGroups} deleted, ${result.conflicts.length} conflicted`
+        : 'Batch operation complete',
+    );
+    if (getJob(ctx.db, ctx.jobId)?.status === 'cancelled') {
+      throw new CancellationError('Job was cancelled', result);
+    }
+    return result;
   } catch (error) {
     if (error instanceof CancellationError) {
-      throw new CancellationError(
-        error.message,
-        summarizeDuplicateDeletionCheckpoints(ctx.sqlite, plan.planId),
-      );
+      throw new CancellationError(error.message, error.result ?? buildResult());
     }
     throw error;
   }
-
-  const result = summarizeDuplicateDeletionCheckpoints(ctx.sqlite, plan.planId);
-  result.errors = [
-    ...new Map([
-      ...result.errors.map((error) => [error.groupId, error] as const),
-      ...mergeErrors,
-    ]).values(),
-  ];
-  if (result.errors.length > 0) {
-    throw new DuplicateDeletionRemoteError(
-      result.errors.some(({ retryable }) => retryable),
-      result,
-    );
-  }
-
-  completeDuplicateDeletionPlan(ctx.sqlite, plan.planId, ctx.jobId, now);
-  await onProgress(
-    1,
-    result.conflicts.length > 0
-      ? `Batch operation finished: ${result.deletedGroups} deleted, ${result.conflicts.length} conflicted`
-      : 'Batch operation complete',
-  );
-  return result;
 }
 
 runWorkerTask(async (ctx, onProgress) => {

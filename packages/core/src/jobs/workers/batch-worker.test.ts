@@ -12,8 +12,8 @@ import { document } from '../../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../../schema/sqlite/duplicates.js';
 import { operationLease } from '../../schema/sqlite/automation.js';
 import { job } from '../../schema/sqlite/jobs.js';
-import { cancelJob, createJob, getJob } from '../manager.js';
-import { runWorkerTaskWithData } from '../worker-entry.js';
+import { cancelJob, createJob, getJob, getJobForDelivery } from '../manager.js';
+import { CancellationError, runWorkerTaskWithData } from '../worker-entry.js';
 import { JobType } from '../../types/enums.js';
 import { assertCompletedDeletionRun, listCompletedDeletionRuns } from '../../review/restore.js';
 import { OperationConflictError } from '../../scheduler/coordinator.js';
@@ -1203,4 +1203,109 @@ describe('reviewed duplicate deletion worker', () => {
 
     local.sqlite.close();
   });
+
+  it.each([
+    'post-loop-returns-normally',
+    'post-loop-onProgress-throws',
+    'post-return-race',
+  ] as const)(
+    'persists final deletion counts and undo metadata when cancelled during the final DELETE (%s)',
+    async (mode) => {
+      const directory = mkdtempSync(join(tmpdir(), `review-worker-final-cancel-${mode}-`));
+      temporaryDirectories.push(directory);
+      const databasePath = join(directory, 'worker.sqlite');
+      const local = createDatabaseWithHandle(databasePath);
+      await migrateDatabase(local.sqlite);
+      seedGroup(local.db, 'only-group', 'only-primary', 901, 'only-dup', 902);
+
+      const now = new Date('2026-07-24T11:00:00.000Z');
+      const preview = createDuplicateDeletionPlan(local.db, ['only-group'], { now });
+      const jobId = createJob(local.db, JobType.BATCH_OPERATION, { planToken: preview.token });
+
+      let releaseDelete!: () => void;
+      const deleteGate = new Promise<void>((resolve) => {
+        releaseDelete = resolve;
+      });
+      let deleteStarted!: () => void;
+      const deleteEntered = new Promise<void>((resolve) => {
+        deleteStarted = resolve;
+      });
+
+      const client = {
+        deleteDocument: vi.fn(async () => {
+          deleteStarted();
+          await deleteGate;
+        }),
+      };
+
+      const workerPromise = runWorkerTaskWithData(
+        async (ctx, onProgress) => {
+          const wrappedProgress: typeof onProgress = async (progress, message, phaseProgress) => {
+            if (mode === 'post-loop-onProgress-throws' && progress === 1) {
+              throw new CancellationError('Job was cancelled');
+            }
+            await onProgress(progress, message, phaseProgress);
+          };
+          const result = await executeReviewedDuplicateDeletion(ctx, wrappedProgress, client, now);
+          if (mode === 'post-return-race') {
+            expect(cancelJob(ctx.db, jobId)).toBe(true);
+          }
+          return result;
+        },
+        {
+          jobId,
+          dbPath: databasePath,
+          executionToken: `exec-${mode}`,
+          taskData: { planToken: preview.token },
+        },
+        () => {},
+      );
+
+      await deleteEntered;
+
+      if (mode !== 'post-return-race') {
+        expect(cancelJob(local.db, jobId)).toBe(true);
+        // While the final DELETE is still in flight, delivery must not expose terminal cancelled.
+        expect(getJobForDelivery(local.db, jobId)).toMatchObject({
+          status: 'running',
+          completedAt: null,
+          resultJson: null,
+        });
+        expect(listCompletedDeletionRuns(local.db, 20)).toEqual([]);
+      }
+
+      releaseDelete();
+      await workerPromise;
+
+      const persisted = getJob(local.db, jobId);
+      expect(persisted?.status).toBe('cancelled');
+      expect(persisted?.completedAt).toEqual(expect.any(String));
+      const delivered = getJobForDelivery(local.db, jobId);
+      expect(delivered?.status).toBe('cancelled');
+      expect(delivered?.resultJson).toBe(persisted?.resultJson);
+
+      const parsed = JSON.parse(persisted?.resultJson ?? 'null');
+      expect(parsed).toMatchObject({
+        planId: expect.any(String),
+        deletedDocuments: 1,
+        alreadyMissingDocuments: 0,
+        deletedGroups: 1,
+        conflicts: [],
+        errors: [],
+      });
+
+      expect(
+        local.db.select().from(operationLease).where(eq(operationLease.ownerId, jobId)).all(),
+      ).toEqual([]);
+      expect(listCompletedDeletionRuns(local.db, 20)).toContainEqual(
+        expect.objectContaining({
+          planId: parsed.planId,
+          documentsDeleted: 1,
+          groups: ['only-group'],
+        }),
+      );
+
+      local.sqlite.close();
+    },
+  );
 });
