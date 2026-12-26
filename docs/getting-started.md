@@ -56,6 +56,14 @@ Navigate to **Duplicates** in the sidebar. You will see a list of duplicate grou
 - Set the primary document (the one to keep)
 - Dismiss as a false positive, keep all copies, or delete duplicates
 
+**Set as Primary** stays busy while the group refreshes. If **Failed to set primary document. Try
+again.** appears, reload the page, check which document is primary and try again if needed. If the
+OCR comparison fails to load, select **Retry OCR text**.
+
+The **Remove from Group** and **Delete from Paperless** confirmations name the compared document.
+Removing it from the group leaves it in Paperless-NGX. Deleting it moves it to the Paperless-NGX
+recycle bin and removes it from the group; you can restore it while it remains in the recycle bin.
+
 The duplicate list accepts minimum and maximum confidence filters as percentages. Values outside
 `0` to `100` are clamped to that range. If a new minimum exceeds the maximum, or a new maximum
 is below the minimum, the other filter is cleared. The similarity graph also accepts a minimum
@@ -70,7 +78,9 @@ excluded by default; use the **Deleted** review queue to see them.
 Changing a filter or switching list mode clears the selected groups. In a group detail view,
 **Previous** and **Skip** move through the review queue without changing the current group. They
 respect the queue, correspondent and confidence filters from the review inbox. **Previous** is
-disabled at the start of the filtered queue; **Skip** is absent at the end.
+disabled at the start of the filtered queue; **Skip** is absent at the end. If you opened the group
+from Documents, **Back to Documents** retains the original Documents page and its filters after
+**Previous** or **Skip**.
 
 ### 6. Batch Operations
 
