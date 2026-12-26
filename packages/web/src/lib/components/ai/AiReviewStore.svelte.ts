@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 import type { AiResultSummary, AiResultDetail, AiFieldSelection } from '@paperless-dedupe/core';
 
@@ -13,6 +14,42 @@ export interface Toast {
 
 // ── Selection State ──
 export const selectedIds = new SvelteSet<string>();
+type BatchCustomField = Pick<
+  AiResultSummary['suggestedCustomFields'][number],
+  'fieldId' | 'fieldName'
+>;
+const batchFieldsByResult = new SvelteMap<string, BatchCustomField[]>();
+
+/** Refresh choices for the visible page without dropping selected results on other pages. */
+export function syncSelectedBatchCustomFields(results: readonly AiResultSummary[]): void {
+  const ids = new SvelteSet(selectedIds);
+  untrack(() => {
+    for (const id of batchFieldsByResult.keys()) {
+      if (!ids.has(id)) batchFieldsByResult.delete(id);
+    }
+    for (const { id, suggestedCustomFields } of results) {
+      if (ids.has(id)) {
+        batchFieldsByResult.set(
+          id,
+          suggestedCustomFields.map(({ fieldId, fieldName }) => ({ fieldId, fieldName })),
+        );
+      }
+    }
+  });
+}
+
+/** Names for the selected results, including those on other cursor pages. */
+export function getSelectedBatchCustomFields(): Array<[number, string]> {
+  const names = new SvelteMap<number, string>();
+  for (const id of selectedIds) {
+    for (const { fieldId, fieldName } of batchFieldsByResult.get(id) ?? []) {
+      if (fieldName || !names.has(fieldId)) {
+        names.set(fieldId, fieldName || `Custom field #${fieldId}`);
+      }
+    }
+  }
+  return [...names].sort(([aId, aName], [bId, bName]) => aName.localeCompare(bName) || aId - bId);
+}
 
 // ── Active Detail State ──
 export const activeReviewState = $state<{
@@ -63,16 +100,19 @@ export function createDefaultBatchFieldSelection(): AiFieldSelection {
   };
 }
 
-/**
- * History retry-apply retries standard metadata fields without ever preselecting document date.
- */
-export function createRetryApplySelection(): AiFieldSelection {
+/** Retry standard metadata and suggested custom fields, but never the document date. */
+export function createRetryApplySelection(
+  result: Pick<AiResultSummary, 'suggestedCustomFields'>,
+): AiFieldSelection {
   return {
     ...createDefaultBatchFieldSelection(),
     title: true,
     correspondent: true,
     documentType: true,
     tags: true,
+    customFieldIds: [
+      ...new SvelteSet(result.suggestedCustomFields.map((field) => field.fieldId)),
+    ].sort((a, b) => a - b),
   };
 }
 
@@ -267,6 +307,7 @@ export function setFieldSelection(resultId: string, selection: AiFieldSelection)
 // ── Cleanup ──
 export function resetStore(): void {
   selectedIds.clear();
+  batchFieldsByResult.clear();
   activeReviewState.resultId = null;
   activeReviewState.detail = null;
   activeReviewState.loadState = 'idle';

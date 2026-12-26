@@ -19,7 +19,11 @@ import type { GateInput } from './gates.js';
 import type { AiApplyField } from './apply.js';
 import { AiApplyConflictError, applyAiResult } from './apply.js';
 import { finalizeStartedAiApply, type AppliedTagAudit } from './queries.js';
-import { computeAiAverageConfidence, parseAiConfidence } from './result-filters.js';
+import {
+  computeAiAverageConfidence,
+  isReviewableAiResult,
+  parseAiConfidence,
+} from './result-filters.js';
 import {
   aiFieldSelectionSchema,
   type AiFieldSelection,
@@ -187,13 +191,6 @@ function selectedSuggestionVersion(
   });
 }
 
-function isReviewableAiResult(row: typeof aiProcessingResult.$inferSelect): boolean {
-  return (
-    row.appliedStatus === 'pending_review' ||
-    (row.appliedStatus === 'failed' && row.failureType === 'review_conflict')
-  );
-}
-
 function fieldsForSelection(selection: AiFieldSelection): AiApplyField[] {
   const fields: AiApplyField[] = [];
   if (selection.title) fields.push('title');
@@ -286,6 +283,7 @@ export async function createAiApplyPlan(
     },
     {
       fields: fieldsForSelection(selection),
+      customFieldIds: selection.customFieldIds,
       allowClearing,
       createMissingEntities,
       processedTagName: selection.processedTag ? processedTagName : undefined,
@@ -548,6 +546,7 @@ export async function computeApplyPreflight(
   scope: ApplyScope,
   options: {
     fields: AiApplyField[];
+    customFieldIds?: readonly number[];
     allowClearing: boolean;
     createMissingEntities?: boolean;
     processedTagName?: string;
@@ -635,6 +634,7 @@ export async function computeApplyPreflight(
     ? existingTagNames.has(processedTag.toLowerCase())
     : false;
   const applySuggestedTags = options.fields.includes('tags');
+  const selectedCustomFieldIds = options.customFieldIds && new Set(options.customFieldIds);
   const protectedSet = new Set(
     aiConfig.protectedTagsEnabled
       ? aiConfig.protectedTagNames.map((name) => name.toLowerCase())
@@ -785,10 +785,14 @@ export async function computeApplyPreflight(
     }
 
     if (options.fields.includes('customFields')) {
-      const suggestions: unknown[] = row.suggestedCustomFieldsJson
+      const suggestions: Array<{ fieldId: number }> = row.suggestedCustomFieldsJson
         ? JSON.parse(row.suggestedCustomFieldsJson)
         : [];
-      if (suggestions.length > 0) {
+      if (
+        suggestions.some(
+          ({ fieldId }) => !selectedCustomFieldIds || selectedCustomFieldIds.has(fieldId),
+        )
+      ) {
         result.fieldsChanged.customFields++;
         isNoOp = false;
       }

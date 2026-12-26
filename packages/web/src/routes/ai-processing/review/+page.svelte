@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { invalidateAll, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { browser } from '$app/env';
@@ -19,6 +21,9 @@
     createDefaultFieldSelection,
     selectResult,
     removeSelection,
+    toggleAiFieldSelection,
+    getSelectedBatchCustomFields,
+    syncSelectedBatchCustomFields,
   } from '$lib/components/ai/AiReviewStore.svelte';
   import {
     aiMutationCopy,
@@ -70,7 +75,6 @@
   let applySseConnection: ReturnType<typeof connectJobSSE> | null = null;
   let pendingApplyToken = $state<string | null>(null);
   let searchInputRef = $state<HTMLInputElement | null>(null);
-  let batchCustomFieldIds = $state('');
   let batchSelection = $state<AiFieldSelection>(createDefaultBatchFieldSelection());
 
   // ── Mobile Detection ──
@@ -86,6 +90,22 @@
   // ── Derived ──
   const results = $derived(data.results);
   const activeResultId = $derived(getActiveResultId());
+  const batchCustomFields = $derived(
+    data.extractEnabled.customFields ? getSelectedBatchCustomFields() : [],
+  );
+
+  $effect(() => {
+    syncSelectedBatchCustomFields(results);
+  });
+
+  $effect(() => {
+    const available = new SvelteSet(batchCustomFields.map(([id]) => id));
+    untrack(() => {
+      const checked = batchSelection.customFieldIds;
+      const remaining = checked.filter((id) => available.has(id));
+      if (remaining.length !== checked.length) batchSelection.customFieldIds = remaining;
+    });
+  });
 
   // Cleanup on unmount
   $effect(() => {
@@ -277,15 +297,7 @@
     if (readOnly) return;
     const ids = [...selectedIds];
     if (ids.length === 0) return;
-    const customFieldIds = [
-      ...new Set(
-        batchCustomFieldIds
-          .split(',')
-          .map((value) => Number(value.trim()))
-          .filter((value) => Number.isInteger(value) && value > 0),
-      ),
-    ].sort((a, b) => a - b);
-    const selection = { ...batchSelection, customFieldIds };
+    const selection = batchSelection;
     if (
       !selection.title &&
       !selection.correspondent &&
@@ -505,11 +517,16 @@
         <Checkbox bind:checked={batchSelection.processedTag} label="Processed tag" />
       {/if}
       {#if data.extractEnabled.customFields}
-        <TextField
-          label="Custom field IDs (comma-separated)"
-          bind:value={batchCustomFieldIds}
-          inputmode="numeric"
-        />
+        {#each batchCustomFields as [fieldId, name] (fieldId)}
+          <Checkbox
+            label={name}
+            checked={batchSelection.customFieldIds.includes(fieldId)}
+            onchange={() =>
+              (batchSelection = toggleAiFieldSelection(batchSelection, `customField:${fieldId}`))}
+          />
+        {:else}
+          <p class="text-muted text-sm">No custom fields suggested for selected documents.</p>
+        {/each}
       {/if}
     </fieldset>
   {/if}
