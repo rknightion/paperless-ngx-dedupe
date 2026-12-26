@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { type AppDatabase } from '../db/client.js';
@@ -11,6 +11,7 @@ import { getAutomationSettings } from '../scheduler/settings.js';
 import { document, documentContent } from '../schema/sqlite/documents.js';
 import { countAiPromptTokens, reconcileAiBudgetReservation, reserveAiBudget } from './budget.js';
 import { getAiConfig } from './config.js';
+import { AiDocumentOutOfScopeError, aiTagScopeCondition } from './tag-scope.js';
 import { estimateResultCost, type ModelPricing } from './costs.js';
 import { type AiRequestBudget } from './extract.js';
 import {
@@ -257,6 +258,7 @@ export async function previewAiPrompt(
       documentType: document.documentType,
       tagsJson: document.tagsJson,
       createdDate: document.createdDate,
+      inScope: aiTagScopeCondition(savedConfig) ?? sql`1`,
     })
     .from(document)
     .where(eq(document.id, input.documentId))
@@ -265,6 +267,7 @@ export async function previewAiPrompt(
   if (!doc) {
     throw new PromptPreviewDocumentNotFoundError(input.documentId);
   }
+  if (!doc.inScope) throw new AiDocumentOutOfScopeError();
 
   const contentRow = db
     .select({ fullText: documentContent.fullText })

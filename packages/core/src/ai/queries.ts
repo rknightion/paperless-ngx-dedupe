@@ -6,6 +6,8 @@ import { appConfig } from '../schema/sqlite/app.js';
 import type { AppDatabase } from '../db/client.js';
 import type { PaperlessCustomFieldInstance } from '../paperless/types.js';
 import type { AiCustomFieldRecommendation } from './providers/types.js';
+import { getAiConfig } from './config.js';
+import { aiTagScopeCondition } from './tag-scope.js';
 import {
   aiChangedOnlyCondition,
   aiConfidenceScoreSql,
@@ -890,14 +892,11 @@ export function getAiStats(db: AppDatabase): AiStats {
     .groupBy(aiProcessingResult.appliedStatus)
     .all();
 
-  const totalDocs = db
+  const unprocessedDocs = db
     .select({ count: sql<number>`count(*)` })
     .from(document)
-    .get();
-
-  const processedDocs = db
-    .select({ count: sql<number>`count(distinct ${aiProcessingResult.documentId})` })
-    .from(aiProcessingResult)
+    .leftJoin(aiProcessingResult, eq(document.id, aiProcessingResult.documentId))
+    .where(and(isNull(aiProcessingResult.id), aiTagScopeCondition(getAiConfig(db))))
     .get();
 
   const costRow = db
@@ -909,7 +908,7 @@ export function getAiStats(db: AppDatabase): AiStats {
 
   const stats: AiStats = {
     totalProcessed: 0,
-    unprocessed: (totalDocs?.count ?? 0) - (processedDocs?.count ?? 0),
+    unprocessed: unprocessedDocs?.count ?? 0,
     pendingReview: 0,
     applied: 0,
     rejected: 0,
@@ -1177,7 +1176,7 @@ export function getUnprocessedDocuments(
   offset = 0,
   filters?: UnprocessedDocumentFilters,
 ): { items: UnprocessedDocument[]; total: number } {
-  const conditions = [isNull(aiProcessingResult.id)];
+  const conditions = [isNull(aiProcessingResult.id), aiTagScopeCondition(getAiConfig(db))];
 
   if (filters?.search) {
     conditions.push(like(document.title, `%${filters.search}%`));
@@ -1255,11 +1254,12 @@ export function getUnprocessedDocumentFacets(db: AppDatabase): {
   correspondents: string[];
   documentTypes: string[];
 } {
+  const inScope = aiTagScopeCondition(getAiConfig(db));
   const correspondentRows = db
     .selectDistinct({ value: document.correspondent })
     .from(document)
     .leftJoin(aiProcessingResult, eq(document.id, aiProcessingResult.documentId))
-    .where(and(isNull(aiProcessingResult.id), isNotNull(document.correspondent)))
+    .where(and(isNull(aiProcessingResult.id), inScope, isNotNull(document.correspondent)))
     .orderBy(asc(document.correspondent))
     .all();
 
@@ -1267,7 +1267,7 @@ export function getUnprocessedDocumentFacets(db: AppDatabase): {
     .selectDistinct({ value: document.documentType })
     .from(document)
     .leftJoin(aiProcessingResult, eq(document.id, aiProcessingResult.documentId))
-    .where(and(isNull(aiProcessingResult.id), isNotNull(document.documentType)))
+    .where(and(isNull(aiProcessingResult.id), inScope, isNotNull(document.documentType)))
     .orderBy(asc(document.documentType))
     .all();
 

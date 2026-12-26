@@ -16,6 +16,9 @@ import type { AiConfig } from '../types.js';
 import { AiBudgetExceededError, UnknownAiModelPricingError } from '../budget.js';
 import { resolveProcessScope, type ProcessScope } from '../scopes.js';
 import { replaceCustomFieldPolicy } from '../custom-field-policy.js';
+import { getAiConfig, setAiConfig } from '../config.js';
+import { estimateProcessingCost } from '../cost-estimate.js';
+import { getAiStats, getUnprocessedDocuments } from '../queries.js';
 
 vi.mock('../../telemetry/spans.js', () => ({
   withSpan: vi
@@ -778,6 +781,67 @@ describe('processBatch', () => {
 
     expect(result).toMatchObject({ succeeded: 1, failed: 1, skipped: 1 });
     expect(db.select().from(aiResultRevision).all()).toHaveLength(3);
+  });
+
+  it.each([{ documentIds: ['doc-1', 'doc-2', 'doc-3'] }, { syncGenerationId: 'test-generation' }])(
+    'applies the persisted tag scope before a run limit ($#)',
+    async (selection) => {
+      seedDocs(db);
+      db.update(document).set({ lastChangedBySyncGenerationId: 'test-generation' }).run();
+      db.update(document)
+        .set({ tagsJson: '["Selected, test","Do not send"]' })
+        .where(eq(document.id, 'doc-1'))
+        .run();
+      db.update(document)
+        .set({ tagsJson: '["Selected, test"]' })
+        .where(eq(document.id, 'doc-2'))
+        .run();
+      setAiConfig(db, {
+        model: 'gpt-5.4-mini',
+        includedTagNames: ['Selected, test'],
+        excludedTagNames: ['Do not send'],
+      });
+      const saved = getAiConfig(db);
+      expect(saved).toMatchObject({
+        includedTagNames: ['Selected, test'],
+        excludedTagNames: ['Do not send'],
+      });
+      expect(getAiStats(db).unprocessed).toBe(1);
+      expect(getUnprocessedDocuments(db)).toMatchObject({
+        items: [expect.objectContaining({ id: 'doc-2' })],
+        total: 1,
+      });
+
+      const provider = createMockProvider();
+      const result = await processBatch(db, {
+        provider,
+        client: createMockClient(),
+        config: saved,
+        ...selection,
+        maxDocuments: 1,
+      });
+      expect(result).toMatchObject({ totalDocuments: 1, succeeded: 1 });
+      expect(provider.extract).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ userPrompt: expect.stringContaining('Receipt from Tesco') }),
+      );
+      expect(
+        db.select({ id: aiProcessingResult.documentId }).from(aiProcessingResult).all(),
+      ).toEqual([{ id: 'doc-2' }]);
+    },
+  );
+
+  it('estimates only documents that match the saved AI tag scope', async () => {
+    seedCostFixture();
+    db.update(document).set({ tagsJson: '["Do not send"]' }).where(eq(document.id, 'doc-1')).run();
+    const estimate = await estimateProcessingCost(db, {
+      config: setAiConfig(db, { model: config.model, excludedTagNames: ['Do not send'] }),
+      existingCorrespondents: [],
+      existingDocumentTypes: [],
+      existingTags: [],
+    });
+    expect(estimate?.documentCount).toBe(2);
+    // One eligible document with 18 characters of text plus the 50-character allowance.
+    expect(estimate?.tokenBreakdown.totalUserPromptTokens).toBe(17);
   });
 
   it('an explicit empty documentIds list processes nothing', async () => {

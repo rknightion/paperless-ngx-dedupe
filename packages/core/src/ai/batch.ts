@@ -33,6 +33,7 @@ import {
   runDocumentExtraction,
 } from './extraction-pipeline.js';
 import { normalizePaperlessDate } from './normalize.js';
+import { aiTagScopeCondition } from './tag-scope.js';
 
 const logger = createLogger('ai-batch');
 
@@ -94,7 +95,7 @@ function selectBatchDocuments(
   db: AppDatabase,
   options: Pick<
     BatchProcessOptions,
-    'syncGenerationId' | 'documentIds' | 'reprocess' | 'maxDocuments'
+    'config' | 'syncGenerationId' | 'documentIds' | 'reprocess' | 'maxDocuments'
   >,
 ): BatchDocumentRow[] {
   const { syncGenerationId, documentIds, reprocess = false, maxDocuments } = options;
@@ -144,8 +145,11 @@ function selectBatchDocuments(
     .from(document)
     .leftJoin(documentContent, eq(document.id, documentContent.documentId));
 
-  const filteredQuery = whereClause ? baseQuery.where(whereClause) : baseQuery;
-  return filteredQuery.orderBy(document.id).limit(limit).all();
+  return baseQuery
+    .where(and(whereClause, aiTagScopeCondition(options.config)))
+    .orderBy(document.id)
+    .limit(limit)
+    .all();
 }
 
 function sleep(ms: number): Promise<void> {
@@ -204,6 +208,7 @@ export async function processBatch(
 
         // Select batch documents via shared projection and branch-specific filter/limit
         let docs = selectBatchDocuments(db, {
+          config,
           syncGenerationId,
           documentIds,
           reprocess,
