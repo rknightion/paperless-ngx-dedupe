@@ -71,6 +71,7 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `maxOutputTokens` | `1000` | 1--100,000 | Maximum output tokens per request |
 | `processedTagName` | `ai-processed` | string | Tag name added when suggestions are applied |
 | `addProcessedTag` | `false` | boolean | Whether to add the processed tag on apply |
+| `createMissingEntities` | `true` | boolean | Allow reviewed apply to create new correspondents, document types and tags |
 | `includeCorrespondents` | `false` | boolean | Send existing correspondents as reference data |
 | `includeDocumentTypes` | `false` | boolean | Send existing document types as reference data |
 | `includeTags` | `false` | boolean | Send existing tags as reference data |
@@ -192,6 +193,11 @@ Results move through these statuses:
 | `failed` | AI extraction failed (see error message for details) |
 
 ### Applying Suggestions
+
+Enable **Use existing metadata only when applying suggestions** in AI Processing settings to keep
+Paperless taxonomy unchanged. Preflight lists new suggestions that will be skipped, including the
+processed tag if it does not exist. This setting does not change the extraction prompt. API callers
+can override it with an explicit `createMissingEntities` value when creating a preflight plan.
 
 When you apply a result:
 

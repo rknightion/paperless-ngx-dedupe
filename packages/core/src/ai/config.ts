@@ -10,6 +10,7 @@ function parseConfigValue(key: string, value: string): unknown {
   const shortKey = key.replace(AI_CONFIG_PREFIX, '');
   if (
     shortKey === 'addProcessedTag' ||
+    shortKey === 'createMissingEntities' ||
     shortKey === 'includeCorrespondents' ||
     shortKey === 'includeDocumentTypes' ||
     shortKey === 'includeTags' ||

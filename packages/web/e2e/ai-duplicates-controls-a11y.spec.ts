@@ -211,6 +211,7 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
                 documentTypes: [],
                 tags: ['new-tag'],
               },
+              skippedEntities: { correspondents: [], documentTypes: [], tags: [] },
               lowConfidenceCount: 0,
               destructiveClearCount: 0,
               tagsRemoved: 0,

@@ -90,6 +90,12 @@ function environmentEntry(
 const entries: InternalRegistryEntry[] = [
   databaseEntry('ai.addProcessedTag', 'boolean', DEFAULT_AI_CONFIG.addProcessedTag, 'ai'),
   databaseEntry(
+    'ai.createMissingEntities',
+    'boolean',
+    DEFAULT_AI_CONFIG.createMissingEntities,
+    'ai',
+  ),
+  databaseEntry(
     'ai.applyConcurrency',
     'integer',
     DEFAULT_AI_CONFIG.applyConcurrency,

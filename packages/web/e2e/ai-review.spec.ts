@@ -249,9 +249,39 @@ test.describe('unified AI review inbox', () => {
         customFieldIds: [],
       },
       allowClearing: false,
-      createMissingEntities: true,
     });
     await expect(page.getByRole('heading', { name: 'Apply to 2 documents' })).toBeVisible();
+  });
+
+  test('review preflight shows taxonomy skipped by the saved AI setting', async ({
+    page,
+    request,
+  }) => {
+    const configUrl = '/api/v1/ai/config';
+    const original = (await (await request.get(configUrl)).json()).data;
+    try {
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing', exact: true }).click();
+      await page
+        .getByRole('checkbox', { name: 'Use existing metadata only when applying suggestions' })
+        .check();
+      await page.getByRole('button', { name: 'Save AI Configuration', exact: true }).click();
+      await expect(page.getByText('AI configuration saved', { exact: true })).toBeVisible();
+
+      await page.goto('/ai-processing/review?queue=review');
+      await page.getByRole('row').filter({ hasText: 'Test Document 1' }).click();
+      await page.getByRole('checkbox', { name: 'Add processed tag' }).check();
+      await page
+        .getByRole('complementary', { name: 'AI result details' })
+        .getByRole('button', { name: /^Apply \d+ fields?$/ })
+        .click();
+      const dialog = page.getByRole('dialog', { name: 'Apply to 1 document' });
+      await expect(dialog.getByText('1 new entity will be skipped')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+      await expect(dialog.getByText('ai-processed', { exact: true })).toBeVisible();
+    } finally {
+      await request.put(configUrl, { data: original });
+    }
   });
 
   test('preserves explicit selections while paging the cursor inbox', async ({ page }) => {
@@ -576,7 +606,6 @@ test.describe('unified AI review inbox', () => {
         customFieldIds: [],
       },
       allowClearing: false,
-      createMissingEntities: true,
     });
 
     const applyPayload = (await applyReq).postDataJSON() as Record<string, unknown>;

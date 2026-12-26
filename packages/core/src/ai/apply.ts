@@ -348,12 +348,12 @@ export async function applyAiResult(
         let processedTag = tags.find(
           (tag) => tag.name.toLowerCase() === options.processedTagName!.toLowerCase(),
         );
-        if (!processedTag) {
+        if (!processedTag && options.createMissingEntities !== false) {
           processedTag = await client.createTag(options.processedTagName);
           tags.push(processedTag);
           logger.info({ name: options.processedTagName }, 'Created ai-processed tag');
         }
-        processedTagId = processedTag.id;
+        processedTagId = processedTag?.id ?? null;
       }
 
       const finalLiveDocument = options.auditFields

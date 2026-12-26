@@ -49,6 +49,7 @@ export interface ApplyPreflightResult {
     documentTypes: string[];
     tags: string[];
   };
+  skippedEntities: ApplyPreflightResult['newEntitiesCreated'];
   lowConfidenceCount: number;
   noOpCount: number;
   destructiveClearCount: number;
@@ -265,10 +266,11 @@ export async function createAiApplyPlan(
     }
   }
 
+  const aiConfig = getAiConfig(db);
+  const processedTagName = options.processedTagName ?? aiConfig.processedTagName;
   const processedTagId = selection.processedTag
     ? ((await client.getTags()).find(
-        (tag) =>
-          tag.name.toLowerCase() === (options.processedTagName ?? 'ai-processed').toLowerCase(),
+        (tag) => tag.name.toLowerCase() === processedTagName.toLowerCase(),
       )?.id ?? null)
     : null;
   const frozenResults = new Array<FrozenAiResult>(resultIds.length);
@@ -292,7 +294,7 @@ export async function createAiApplyPlan(
   );
 
   const allowClearing = options.allowClearing ?? false;
-  const createMissingEntities = options.createMissingEntities ?? true;
+  const createMissingEntities = options.createMissingEntities ?? aiConfig.createMissingEntities;
   const preflight = await computeApplyPreflight(
     db,
     client,
@@ -304,6 +306,10 @@ export async function createAiApplyPlan(
       fields: fieldsForSelection(selection),
       allowClearing,
       createMissingEntities,
+      processedTagName: selection.processedTag ? processedTagName : undefined,
+      reviewedStates: new Map(
+        frozenResults.map(({ resultId, reviewedState }) => [resultId, reviewedState]),
+      ),
     },
   );
   const now = options.now ?? new Date();
@@ -656,7 +662,9 @@ export async function computeApplyPreflight(
   options: {
     fields: AiApplyField[];
     allowClearing: boolean;
-    createMissingEntities: boolean;
+    createMissingEntities?: boolean;
+    processedTagName?: string;
+    reviewedStates?: ReadonlyMap<string, FrozenReviewedState>;
   },
 ): Promise<ApplyPreflightResult> {
   const resultIds = resolveResultIdsForApplyScope(db, scope);
@@ -673,6 +681,7 @@ export async function computeApplyPreflight(
         customFields: 0,
       },
       newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
+      skippedEntities: { correspondents: [], documentTypes: [], tags: [] },
       lowConfidenceCount: 0,
       noOpCount: 0,
       destructiveClearCount: 0,
@@ -705,6 +714,9 @@ export async function computeApplyPreflight(
   const existingCorrespondentNames = new Set(correspondents.map((c) => c.name.toLowerCase()));
   const existingDocTypeNames = new Set(documentTypes.map((dt) => dt.name.toLowerCase()));
   const existingTagNames = new Set(tags.map((t) => t.name.toLowerCase()));
+  const correspondentNamesById = new Map(correspondents.map(({ id, name }) => [id, name]));
+  const documentTypeNamesById = new Map(documentTypes.map(({ id, name }) => [id, name]));
+  const tagNamesById = new Map(tags.map(({ id, name }) => [id, name.toLowerCase()]));
 
   const result: ApplyPreflightResult = {
     totalDocuments: allResults.length,
@@ -717,6 +729,7 @@ export async function computeApplyPreflight(
       customFields: 0,
     },
     newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
+    skippedEntities: { correspondents: [], documentTypes: [], tags: [] },
     lowConfidenceCount: 0,
     noOpCount: 0,
     destructiveClearCount: 0,
@@ -729,6 +742,12 @@ export async function computeApplyPreflight(
   const newDocTypes = new Set<string>();
   const newTags = new Set<string>();
   const aiConfig = getAiConfig(db);
+  const createMissingEntities = options.createMissingEntities ?? aiConfig.createMissingEntities;
+  const processedTag = options.processedTagName;
+  const processedTagExists = processedTag
+    ? existingTagNames.has(processedTag.toLowerCase())
+    : false;
+  const applySuggestedTags = options.fields.includes('tags');
   const protectedSet = new Set(
     aiConfig.protectedTagsEnabled
       ? aiConfig.protectedTagNames.map((name) => name.toLowerCase())
@@ -787,17 +806,25 @@ export async function computeApplyPreflight(
       // Created date cannot be cleared (Paperless requires a valid date)
     }
 
+    const reviewedState = options.reviewedStates?.get(row.id);
+
     // Check correspondent
     if (options.fields.includes('correspondent')) {
+      const current = reviewedState
+        ? correspondentNamesById.get(reviewedState.correspondent ?? -1)
+        : row.currentCorrespondent;
       if (sugCorr) {
-        if (sugCorr.toLowerCase() !== (row.currentCorrespondent ?? '').toLowerCase()) {
+        const exists = existingCorrespondentNames.has(sugCorr.toLowerCase());
+        if (!exists) newCorrespondents.add(sugCorr);
+        if ((exists || createMissingEntities) && sugCorr.toLowerCase() !== current?.toLowerCase()) {
           result.fieldsChanged.correspondent++;
           isNoOp = false;
         }
-        if (!existingCorrespondentNames.has(sugCorr.toLowerCase())) {
-          newCorrespondents.add(sugCorr);
-        }
-      } else if (options.allowClearing && row.currentCorrespondent) {
+      } else if (
+        options.allowClearing &&
+        (reviewedState ? reviewedState.correspondent != null : current)
+      ) {
+        result.fieldsChanged.correspondent++;
         hasDestructiveClear = true;
         isNoOp = false;
       }
@@ -805,52 +832,69 @@ export async function computeApplyPreflight(
 
     // Check document type
     if (options.fields.includes('documentType')) {
+      const current = reviewedState
+        ? documentTypeNamesById.get(reviewedState.documentType ?? -1)
+        : row.currentDocumentType;
       if (sugDocType) {
-        if (sugDocType.toLowerCase() !== (row.currentDocumentType ?? '').toLowerCase()) {
+        const exists = existingDocTypeNames.has(sugDocType.toLowerCase());
+        if (!exists) newDocTypes.add(sugDocType);
+        if (
+          (exists || createMissingEntities) &&
+          sugDocType.toLowerCase() !== current?.toLowerCase()
+        ) {
           result.fieldsChanged.documentType++;
           isNoOp = false;
         }
-        if (!existingDocTypeNames.has(sugDocType.toLowerCase())) {
-          newDocTypes.add(sugDocType);
-        }
-      } else if (options.allowClearing && row.currentDocumentType) {
+      } else if (
+        options.allowClearing &&
+        (reviewedState ? reviewedState.documentType != null : current)
+      ) {
+        result.fieldsChanged.documentType++;
         hasDestructiveClear = true;
         isNoOp = false;
       }
     }
 
-    // Check tags
-    if (options.fields.includes('tags')) {
-      const currentTags: string[] = row.currentTagsJson ? JSON.parse(row.currentTagsJson) : [];
-      const currentTagSet = new Set(currentTags.map((t) => t.toLowerCase()));
-      const effectiveSuggested = sugTags.filter((tag) => !protectedSet.has(tag.toLowerCase()));
-      const suggestedSet = new Set(effectiveSuggested.map((tag) => tag.toLowerCase()));
-      const keepsProtectedTag = currentTags.some((tag) => protectedSet.has(tag.toLowerCase()));
-      const willWrite = effectiveSuggested.length > 0 || options.allowClearing || keepsProtectedTag;
-
-      if (willWrite) {
-        const removed = currentTags.filter(
-          (tag) => !suggestedSet.has(tag.toLowerCase()) && !protectedSet.has(tag.toLowerCase()),
+    if (applySuggestedTags || processedTag) {
+      const cachedTagNames: string[] =
+        !reviewedState && row.currentTagsJson ? JSON.parse(row.currentTagsJson) : [];
+      const currentTagSet = new Set<string | number>(
+        reviewedState?.tags?.map((id) => tagNamesById.get(id) ?? id) ??
+          cachedTagNames.map((tag) => tag.toLowerCase()),
+      );
+      const finalTags = new Set(currentTagSet);
+      let clearingTags = false;
+      if (applySuggestedTags) {
+        const suggested = new Set<string>();
+        for (const tag of sugTags) {
+          const name = tag.toLowerCase();
+          if (protectedSet.has(name)) continue;
+          const exists = existingTagNames.has(name);
+          if (!exists) newTags.add(tag);
+          if (exists || createMissingEntities) suggested.add(name);
+        }
+        clearingTags = options.allowClearing && suggested.size === 0;
+        const protectedCurrent = [...currentTagSet].filter(
+          (tag) => typeof tag === 'string' && protectedSet.has(tag),
         );
-        result.tagsRemoved += removed.length;
-        if (removed.length > 0) result.documentsLosingTags++;
-        if (
-          removed.length > 0 ||
-          effectiveSuggested.some((tag) => !currentTagSet.has(tag.toLowerCase()))
-        ) {
-          result.fieldsChanged.tags++;
-          isNoOp = false;
-        }
-        if (options.allowClearing && effectiveSuggested.length === 0 && removed.length > 0) {
-          hasDestructiveClear = true;
+        if (suggested.size > 0 || clearingTags || protectedCurrent.length > 0) {
+          finalTags.clear();
+          for (const tag of suggested) finalTags.add(tag);
+          for (const tag of protectedCurrent) finalTags.add(tag);
         }
       }
-
-      for (const tag of effectiveSuggested) {
-        if (!existingTagNames.has(tag.toLowerCase())) {
-          newTags.add(tag);
-        }
+      if (processedTag) {
+        if (!processedTagExists) newTags.add(processedTag);
+        if (processedTagExists || createMissingEntities) finalTags.add(processedTag.toLowerCase());
       }
+      const removed = [...currentTagSet].filter((tag) => !finalTags.has(tag));
+      result.tagsRemoved += removed.length;
+      if (removed.length > 0) result.documentsLosingTags++;
+      if (removed.length > 0 || [...finalTags].some((tag) => !currentTagSet.has(tag))) {
+        result.fieldsChanged.tags++;
+        isNoOp = false;
+      }
+      if (clearingTags && removed.length > 0) hasDestructiveClear = true;
     }
 
     if (options.fields.includes('customFields')) {
@@ -867,9 +911,12 @@ export async function computeApplyPreflight(
     if (hasDestructiveClear) result.destructiveClearCount++;
   }
 
-  result.newEntitiesCreated.correspondents = Array.from(newCorrespondents);
-  result.newEntitiesCreated.documentTypes = Array.from(newDocTypes);
-  result.newEntitiesCreated.tags = Array.from(newTags);
+  const missingEntities = createMissingEntities
+    ? result.newEntitiesCreated
+    : result.skippedEntities;
+  missingEntities.correspondents = Array.from(newCorrespondents);
+  missingEntities.documentTypes = Array.from(newDocTypes);
+  missingEntities.tags = Array.from(newTags);
 
   return result;
 }

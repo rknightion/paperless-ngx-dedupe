@@ -143,6 +143,7 @@ export const aiConfigSchema = z
     rateDelayMs: z.number().int().min(0).max(60000).default(0),
     processedTagName: z.string().default('ai-processed'),
     addProcessedTag: z.boolean().default(false),
+    createMissingEntities: z.boolean().default(true),
     includeCorrespondents: z.boolean().default(false),
     includeDocumentTypes: z.boolean().default(false),
     includeTags: z.boolean().default(false),

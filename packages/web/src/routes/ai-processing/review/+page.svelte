@@ -99,7 +99,7 @@
   async function handleApply(
     id: string,
     selection: AiFieldSelection,
-    options: { allowClearing: boolean; createMissingEntities: boolean },
+    options: { allowClearing: boolean },
   ) {
     if (readOnly) return;
     const fieldsApplied = [
@@ -159,13 +159,13 @@
     const result = results.find((r: AiResultSummary) => r.id === id);
     if (!result) return;
     const selection = createDefaultFieldSelection(result, data.extractEnabled);
-    await handleApply(id, selection, { allowClearing: false, createMissingEntities: true });
+    await handleApply(id, selection, { allowClearing: false });
   }
 
   async function runPreflight(
     scope: Record<string, unknown>,
     selection: AiFieldSelection,
-    options = { allowClearing: false, createMissingEntities: true },
+    options = { allowClearing: false },
   ) {
     preflightLoading = true;
     preflightData = null;
@@ -424,8 +424,7 @@
 
   <AiKeyboardHandler
     {results}
-    onapply={(id, selection) =>
-      handleApply(id, selection, { allowClearing: false, createMissingEntities: true })}
+    onapply={(id, selection) => handleApply(id, selection, { allowClearing: false })}
     onreject={handleReject}
     {searchInputRef}
   />

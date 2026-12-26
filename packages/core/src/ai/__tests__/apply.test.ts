@@ -13,6 +13,7 @@ import { reviewedMutationPlan } from '../../schema/sqlite/review.js';
 import type { PaperlessClient } from '../../paperless/client.js';
 import { PaperlessApiError } from '../../paperless/errors.js';
 import { getAiResult } from '../queries.js';
+import { setAiConfig } from '../config.js';
 
 vi.mock('../../telemetry/spans.js', () => ({
   withSpan: vi
@@ -662,6 +663,37 @@ describe('reviewed AI apply plans', () => {
     expect(client.createTag).not.toHaveBeenCalled();
     expect(client.updateDocument).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { saved: undefined, override: undefined, createsTag: true },
+    { saved: false, override: undefined, createsTag: false },
+    { saved: false, override: true, createsTag: true },
+  ])(
+    'uses the saved taxonomy default unless the preview request overrides it (%j)',
+    async ({ saved, override, createsTag }) => {
+      if (saved !== undefined) setAiConfig(db, { createMissingEntities: saved });
+      const client = createMockClient();
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        { ...titleSelection, title: false, tags: true },
+        { createMissingEntities: override },
+      );
+      expect(preview.preflight.newEntitiesCreated.tags).toEqual(createsTag ? ['new-tag'] : []);
+      expect(preview.preflight.skippedEntities.tags).toEqual(createsTag ? [] : ['new-tag']);
+      expect(preview.preflight.fieldsChanged.tags).toBe(1);
+
+      const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'taxonomy-default-job');
+      await expect(
+        executeClaimedAiApplyPlan(db, client, plan, 'taxonomy-default-job'),
+      ).resolves.toMatchObject({ applied: 1 });
+      expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, {
+        tags: createsTag ? [1, 99] : [1],
+      });
+      expect(vi.mocked(client.createTag).mock.calls).toEqual(createsTag ? [['new-tag']] : []);
+    },
+  );
 
   it('keeps live protected tags and excludes protected suggestions in a reviewed plan', async () => {
     const client = createMockClient();

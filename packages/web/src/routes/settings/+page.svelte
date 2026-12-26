@@ -114,6 +114,7 @@
   const initialAiConfig = untrack(() => data.aiConfig);
   let aiModel = $state(initialAiConfig?.model ?? 'gpt-6-luna');
   let aiAddProcessedTag = $state(initialAiConfig?.addProcessedTag ?? false);
+  let aiExistingTaxonomyOnly = $state(initialAiConfig?.createMissingEntities === false);
   let aiProcessedTagName = $state(initialAiConfig?.processedTagName ?? 'ai-processed');
   let aiProtectedTagsEnabled = $state(initialAiConfig?.protectedTagsEnabled ?? false);
   let aiProtectedTagsInput = $state((initialAiConfig?.protectedTagNames ?? ['email']).join(', '));
@@ -218,6 +219,7 @@
   ) {
     aiModel = aiConfig?.model ?? 'gpt-6-luna';
     aiAddProcessedTag = aiConfig?.addProcessedTag ?? false;
+    aiExistingTaxonomyOnly = aiConfig?.createMissingEntities === false;
     aiProcessedTagName = aiConfig?.processedTagName ?? 'ai-processed';
     aiProtectedTagsEnabled = aiConfig?.protectedTagsEnabled ?? false;
     aiProtectedTagsInput = (aiConfig?.protectedTagNames ?? ['email']).join(', ');
@@ -482,6 +484,7 @@
     const body = JSON.stringify({
       model: trimmedModel,
       addProcessedTag: aiAddProcessedTag,
+      createMissingEntities: !aiExistingTaxonomyOnly,
       processedTagName: aiProcessedTagName,
       promptTemplate: aiPromptTemplate,
       maxContentLength: aiMaxContentLength,
@@ -1240,6 +1243,17 @@
         />
       </div>
 
+      <div class="mt-4">
+        <label class="text-muted flex items-center gap-2 text-sm">
+          <Checkbox bind:checked={aiExistingTaxonomyOnly} />
+          Use existing metadata only when applying suggestions
+        </label>
+        <p class="text-muted mt-1 text-xs">
+          Skip suggestions that would create a new correspondent, document type or tag. This also
+          skips the processed tag if it does not already exist.
+        </p>
+      </div>
+
       <!-- Processed tag -->
       <div class="mt-4">
         <div class="flex items-center gap-3">
@@ -1343,9 +1357,9 @@
         <h3 class="text-ink text-sm font-medium">Include Existing Metadata in Prompt</h3>
         <p class="text-muted mt-1 text-xs">
           When enabled, existing names from your Paperless-NGX instance are included in the AI
-          prompt to encourage reuse. When disabled, the AI creates metadata from scratch using
-          built-in naming guidelines. Disable these if you have many correspondents, types, or tags
-          to keep prompts small and costs low.
+          prompt to encourage reuse. When disabled, the model suggests names without those reference
+          lists. Disable these if you have many correspondents, types or tags to keep prompts small
+          and costs low.
         </p>
         <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
           <label class="text-muted flex items-center gap-2 text-sm">
