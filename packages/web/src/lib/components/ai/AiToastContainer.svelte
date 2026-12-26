@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getToasts, dismissToast } from './AiReviewStore.svelte';
+  import { getToasts, dismissToast, type Toast } from './AiReviewStore.svelte';
   import { fly } from 'svelte/transition';
   import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircleIcon';
   import InfoIcon from 'phosphor-svelte/lib/InfoIcon';
@@ -9,6 +9,8 @@
 
   // Never more than two at once: the newest two win.
   const visible = $derived(getToasts().slice(-2));
+  const statusToasts = $derived(visible.filter((toast) => toast.type !== 'error'));
+  const errorToasts = $derived(visible.filter((toast) => toast.type === 'error'));
 
   function accent(type: string): string {
     if (type === 'success') return 'border-l-success';
@@ -25,8 +27,8 @@
   }
 </script>
 
-<div class="fixed right-4 bottom-4 z-50 flex flex-col gap-2">
-  {#each visible as toast (toast.id)}
+{#snippet cards(toasts: Toast[])}
+  {#each toasts as toast (toast.id)}
     <div
       transition:fly={{ x: 12, duration: 160 }}
       class="bg-surface-raised border-border-hover text-ink flex max-w-md min-w-80 items-start gap-3 rounded-md border border-l-2 px-4 py-3 shadow-lg {accent(
@@ -61,20 +63,24 @@
       </button>
     </div>
   {/each}
-</div>
+{/snippet}
 
-<!-- Keep both regions mounted so the first toast is announced, without reading its button. -->
-<div class="sr-only" role="status" aria-atomic="false">
-  {#each visible as toast (toast.id)}
-    {#if toast.type !== 'error'}
-      <p>{toast.message}{toast.detail ? ` ${toast.detail}` : ''}</p>
-    {/if}
-  {/each}
-</div>
-<div class="sr-only" role="alert" aria-atomic="false">
-  {#each visible as toast (toast.id)}
-    {#if toast.type === 'error'}
-      <p>{toast.message}{toast.detail ? ` ${toast.detail}` : ''}</p>
-    {/if}
-  {/each}
+<!-- The visible cards are inserted into persistent live regions; each message exists once. -->
+<div
+  class={[
+    'fixed right-4 bottom-4 z-50 flex flex-col',
+    { 'gap-2': statusToasts.length > 0 && errorToasts.length > 0 },
+  ]}
+>
+  <div class="flex flex-col gap-2" role="status" aria-atomic="false">
+    {@render cards(statusToasts)}
+  </div>
+  <div
+    class="flex flex-col gap-2"
+    role="alert"
+    aria-atomic="false"
+    style:order={visible[0]?.type === 'error' ? -1 : 0}
+  >
+    {@render cards(errorToasts)}
+  </div>
 </div>
