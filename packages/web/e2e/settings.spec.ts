@@ -608,6 +608,54 @@ test.describe('Settings Page', () => {
     }
   });
 
+  test('one AI save persists the custom-field policy and extraction toggle', async ({
+    page,
+    request,
+  }) => {
+    const configUrl = '/api/v1/ai/config';
+    const policyUrl = '/api/v1/ai/custom-fields/policy';
+    const original = (await (await request.get(configUrl)).json()).data;
+    try {
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing', exact: true }).click();
+      const field = page.getByRole('checkbox', { name: /Sample reference/ });
+      const extraction = page.getByRole('checkbox', { name: 'Custom Fields', exact: true });
+      await field.check();
+      await extraction.check();
+      await page.getByLabel('Optional extraction guidance').fill('Use the final reference');
+      const save = page.getByRole('button', { name: 'Save AI Configuration', exact: true });
+      const saved = () =>
+        page.waitForResponse(
+          (res) => res.url().endsWith(configUrl) && res.request().method() === 'PUT',
+        );
+      const first = saved();
+      await save.click();
+      expect(
+        (await first).ok(),
+        'one save should persist the policy before enabling extraction',
+      ).toBe(true);
+      expect((await (await request.get(configUrl)).json()).data.extractCustomFields).toBe(true);
+      expect((await (await request.get(policyUrl)).json()).data.policy).toEqual([
+        expect.objectContaining({ fieldId: 71, guidance: 'Use the final reference' }),
+      ]);
+
+      await page.reload();
+      await page.getByRole('tab', { name: 'AI Processing', exact: true }).click();
+      await expect(field).toBeChecked();
+      await expect(extraction).toBeChecked();
+      await extraction.uncheck();
+      await field.uncheck();
+      await save.click();
+      await expect(page.getByText('AI configuration saved', { exact: true })).toBeVisible();
+      expect((await (await request.get(configUrl)).json()).data.extractCustomFields).toBe(false);
+      expect((await (await request.get(policyUrl)).json()).data.policy).toEqual([]);
+    } finally {
+      await request.put(configUrl, { data: { extractCustomFields: false } });
+      await request.put(policyUrl, { data: { fields: [] } });
+      await request.put(configUrl, { data: original });
+    }
+  });
+
   test('live prompt preview shows paid-call notice, tests unsaved prompt without saving, and surfaces budget errors', async ({
     page,
     request,
@@ -652,7 +700,9 @@ test.describe('Settings Page', () => {
     await page.getByLabel('Prompt Template').fill(unsavedPrompt);
 
     let capturedBody: Record<string, unknown> | null = null;
+    let previewRequests = 0;
     await page.route('**/api/v1/ai/prompt-preview', async (route) => {
+      previewRequests++;
       capturedBody = route.request().postDataJSON() as Record<string, unknown>;
       await route.fulfill({
         status: 200,
@@ -715,6 +765,17 @@ test.describe('Settings Page', () => {
     expect(capturedBody?.promptTemplate).toBe(unsavedPrompt);
     expect(capturedBody?.extractCreated).toBe(true);
     expect(typeof capturedBody?.documentId).toBe('string');
+
+    const outdated = previewPanel.getByText(/preview is outdated/i);
+    await page.getByLabel('Prompt Template').fill(`${unsavedPrompt}\nA newer draft`);
+    await expect(outdated).toBeVisible();
+    await page.getByLabel('Prompt Template').fill(unsavedPrompt);
+    await expect(outdated).not.toBeVisible();
+    await page.locator('#prompt-preview-search').fill('Test Document 2');
+    await previewPanel.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(docSelect).toContainText('#2 Test Document 2');
+    await expect(outdated).toBeVisible();
+    expect(previewRequests).toBe(1);
 
     // Budget exhausted failure renders redacted alert
     await page.unroute('**/api/v1/ai/prompt-preview');

@@ -26,6 +26,8 @@ describe('getAiConfig', () => {
     expect(config.includeCorrespondents).toBe(false);
     expect(config.includeDocumentTypes).toBe(false);
     expect(config.includeTags).toBe(false);
+    expect(config.includedTagNames).toEqual([]);
+    expect(config.excludedTagNames).toEqual([]);
     expect(config.rateDelayMs).toBe(0);
     expect(config.reasoningEffort).toBe('low');
     expect(config.maxRetries).toBe(10);

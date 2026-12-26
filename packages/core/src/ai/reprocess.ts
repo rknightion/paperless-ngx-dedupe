@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document, documentContent } from '../schema/sqlite/documents.js';
 import { type PaperlessClient } from '../paperless/client.js';
@@ -16,6 +16,7 @@ import {
   runDocumentExtraction,
 } from './extraction-pipeline.js';
 import { normalizePaperlessDate } from './normalize.js';
+import { AiDocumentOutOfScopeError, aiTagScopeCondition } from './tag-scope.js';
 
 const logger = createLogger('ai-reprocess');
 
@@ -73,12 +74,14 @@ export async function reprocessSingleResult(
       tagsJson: document.tagsJson,
       createdDate: document.createdDate,
       customFieldsJson: document.customFieldsJson,
+      inScope: aiTagScopeCondition(config) ?? sql`1`,
     })
     .from(document)
     .where(eq(document.id, row.documentId))
     .get();
 
   if (!doc) throw new Error(`Document not found: ${row.documentId}`);
+  if (!doc.inScope) throw new AiDocumentOutOfScopeError();
 
   // 3. Load document content
   const content = db

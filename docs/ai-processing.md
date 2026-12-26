@@ -74,6 +74,8 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `includeCorrespondents` | `false` | boolean | Send existing correspondents as reference data |
 | `includeDocumentTypes` | `false` | boolean | Send existing document types as reference data |
 | `includeTags` | `false` | boolean | Send existing tags as reference data |
+| `includedTagNames` | `[]` | string array | Require at least one of these tags before sending a document for extraction |
+| `excludedTagNames` | `[]` | string array | Never send documents with any of these tags for extraction |
 | `extractTitle` | `true` | boolean | Include title recommendations in results |
 | `extractCorrespondent` | `true` | boolean | Include correspondent recommendations in results |
 | `extractDocumentType` | `true` | boolean | Include document-type recommendations in results |
@@ -96,6 +98,15 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 AI processing can be scheduled under **Settings > Automation**. Scheduled processing is an
 explicit opt-in and is disabled by default. It creates results for review; it never applies AI
 suggestions to Paperless automatically.
+
+### Limit which documents go to the AI provider
+
+Under **Settings > AI Processing > Document tag scope**, enter one exact Paperless tag name per
+line, including capitalisation. An excluded tag always wins, even on a document with an included
+tag. Leave both lists empty to process documents regardless of tags. Save the scope before running
+AI. Batch and sync runs, single-result reprocessing and prompt previews use the saved scope and the
+last synced tags. Sync tag changes in Paperless-NGX before relying on them to keep a document out of
+an AI request.
 
 ### Available Models
 

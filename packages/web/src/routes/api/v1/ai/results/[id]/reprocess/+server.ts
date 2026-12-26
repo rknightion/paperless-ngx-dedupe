@@ -8,6 +8,7 @@ import {
   toPaperlessConfig,
   CustomFieldPolicyError,
 } from '@paperless-dedupe/core';
+import { AiDocumentOutOfScopeError } from '@paperless-dedupe/core/ai/tag-scope';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals, url }) => {
@@ -47,6 +48,17 @@ export const POST: RequestHandler = async ({ params, locals, url }) => {
   } catch (error) {
     if (error instanceof Error && error.name === 'AiResultNotReprocessableError') {
       return apiError(ErrorCode.CONFLICT, { operation: 'ai_reprocess', retryable: false });
+    }
+    if (error instanceof AiDocumentOutOfScopeError) {
+      return apiError(
+        ErrorCode.CONFLICT,
+        {
+          operation: 'ai_reprocess',
+          retryable: false,
+          validationIssues: [{ path: ['documentId'], message: error.message }],
+        },
+        409,
+      );
     }
     if (error instanceof CustomFieldPolicyError) {
       return apiError(
