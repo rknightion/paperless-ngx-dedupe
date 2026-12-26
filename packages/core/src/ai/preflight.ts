@@ -111,6 +111,7 @@ const aiMutationPayloadSchema = z.object({
   ),
   allowClearing: z.boolean(),
   createMissingEntities: z.boolean(),
+  processedTagName: z.string().optional(),
 });
 
 export type AiMutationPlanPayload = z.infer<typeof aiMutationPayloadSchema>;
@@ -303,6 +304,7 @@ export async function createAiApplyPlan(
     results: frozenResults,
     allowClearing,
     createMissingEntities,
+    processedTagName: selection.processedTag ? processedTagName : undefined,
   };
   insertMutationPlan(db, token, 'ai_apply', expiresAt, payload);
   return { token, expiresAt, resultIds, selection, preflight };
@@ -407,6 +409,7 @@ export async function executeClaimedAiApplyPlan(
   plan: ClaimedAiMutationPlan,
   jobId: string,
   options: {
+    /** @deprecated Ignored. Only the reviewed plan can select a processed tag. */
     processedTagName?: string;
     protectedTagsEnabled?: boolean;
     protectedTagNames?: string[];
@@ -423,12 +426,17 @@ export async function executeClaimedAiApplyPlan(
     total: plan.results.length,
     results: [],
   };
-  const processedTagId = plan.selection.processedTag
-    ? ((await client.getTags()).find(
-        (tag) =>
-          tag.name.toLowerCase() === (options.processedTagName ?? 'ai-processed').toLowerCase(),
-      )?.id ?? null)
-    : null;
+  // Older plans cannot establish which tag was reviewed. Require a fresh preview.
+  const processedTagName = plan.processedTagName;
+  if (plan.selection.processedTag && processedTagName === undefined) {
+    throw new MutationPlanError('invalid_payload');
+  }
+  const processedTagId =
+    plan.selection.processedTag && processedTagName
+      ? ((await client.getTags()).find(
+          (tag) => tag.name.toLowerCase() === processedTagName.toLowerCase(),
+        )?.id ?? null)
+      : null;
   for (const frozen of plan.results) {
     try {
       const row = db
@@ -500,7 +508,7 @@ export async function executeClaimedAiApplyPlan(
         allowClearing: plan.allowClearing,
         createMissingEntities: plan.createMissingEntities,
         addProcessedTag: plan.selection.processedTag,
-        processedTagName: options.processedTagName ?? 'ai-processed',
+        processedTagName,
         protectedTagsEnabled: options.protectedTagsEnabled,
         protectedTagNames: options.protectedTagNames,
         customFieldIds: plan.selection.customFieldIds,
