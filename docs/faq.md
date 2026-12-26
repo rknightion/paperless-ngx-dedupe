@@ -70,10 +70,8 @@ operator explicitly applies it, individually or in bulk. See
 
 ### Can applying AI suggestions create new correspondents, document types, or tags?
 
-Yes, by default. If a suggested value does not already exist in Paperless-NGX, it is created
-automatically unless `createMissingEntities: false` is passed. Preflight
-(`POST /api/v1/ai/results/preflight`) previews exactly what would be created before you apply.
-See [AI Processing — Applying Suggestions](ai-processing.md#applying-suggestions).
+Yes, by default. You can restrict application to existing metadata. Preflight shows which entities
+would be created or skipped. See [applying suggestions](ai-processing.md#applying-suggestions).
 
 ## Performance
 

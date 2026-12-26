@@ -76,9 +76,9 @@ What the credential needs depends on which features you use:
 
 - **Sync and analysis** only read documents and their text (`GET /api/documents/`,
   `GET /api/documents/{id}/`) — a read-only account is sufficient for these.
-- **Applying AI suggestions** patches documents (`PATCH /api/documents/{id}/`) and, unless
-  `createMissingEntities: false` is passed, creates missing correspondents, document types, and
-  tags. See [AI Processing — Applying Suggestions](ai-processing.md#applying-suggestions).
+- **Applying AI suggestions** patches documents (`PATCH /api/documents/{id}/`) and can create
+  missing correspondents, document types and tags. See [applying suggestions](ai-processing.md#applying-suggestions)
+  for the entity creation setting.
 - **Batch delete** removes non-primary documents from reviewed duplicate groups. See
   [Architecture — Review Flow](architecture.md#review-flow).
 - **Paperless-NGX system metrics** (`PAPERLESS_METRICS_ENABLED`) require

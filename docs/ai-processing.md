@@ -75,8 +75,8 @@ After enabling, configure processing behavior in **Settings > AI Processing** or
 | `includeCorrespondents` | `false` | boolean | Send existing correspondents as reference data |
 | `includeDocumentTypes` | `false` | boolean | Send existing document types as reference data |
 | `includeTags` | `false` | boolean | Send existing tags as reference data |
-| `includedTagNames` | `[]` | string array | Require at least one of these tags before sending a document for extraction |
-| `excludedTagNames` | `[]` | string array | Never send documents with any of these tags for extraction |
+| `includedTagNames` | `[]` | Up to 1000 names, 1 to 200 characters each | Require at least one of these tags before sending a document for extraction |
+| `excludedTagNames` | `[]` | Up to 1000 names, 1 to 200 characters each | Never send documents with any of these tags for extraction |
 | `extractTitle` | `true` | boolean | Include title recommendations in results |
 | `extractCorrespondent` | `true` | boolean | Include correspondent recommendations in results |
 | `extractDocumentType` | `true` | boolean | Include document-type recommendations in results |
@@ -107,7 +107,8 @@ line, including capitalisation. An excluded tag always wins, even on a document 
 tag. Leave both lists empty to process documents regardless of tags. Save the scope before running
 AI. Batch and sync runs, single-result reprocessing and prompt previews use the saved scope and the
 last synced tags. Sync tag changes in Paperless-NGX before relying on them to keep a document out of
-an AI request.
+an AI request. The scope also filters the AI unprocessed count and list, their facets and detailed cost estimates,
+and is applied before a batch limit. An empty include list allows documents with or without tags.
 
 ### Available Models
 
@@ -202,18 +203,20 @@ can override it with an explicit `createMissingEntities` value when creating a p
 When you apply a result:
 
 1. Each suggested name is resolved to its Paperless-NGX ID (case-insensitive match)
-2. If a correspondent, document type, or tag does not exist, it is **created automatically** in Paperless-NGX
-3. The document is updated via the Paperless-NGX API
-4. If `addProcessedTag` is enabled, the configured tag is also added
+2. If a correspondent, document type or tag does not exist, it is created in Paperless-NGX when entity creation is enabled; otherwise the suggestion is skipped
+3. The document is updated via the Paperless-NGX API when there are changes to apply
+4. If selected, the configured processed tag is added when it exists or entity creation is enabled
 
-You can apply all fields at once, or select specific fields for partial application. Batch apply and batch reject are supported for bulk review.
+You can apply all fields at once, or select specific fields for partial application. Applying suggested
+tags can remove existing unprotected tags, even when new entities are skipped. Review tag removals in
+preflight before applying. Batch apply and batch reject are supported for bulk review.
 
 Custom fields use a live read-modify-write operation because Paperless replaces the complete
 `custom_fields` list on update. Unrelated values are preserved. The before and after lists are
 captured in the apply audit record and restored by revert. Custom fields are review-only and are
 not included in automatic application.
 
-By default, applying a result will not clear existing Paperless-NGX metadata when the AI has no suggestion for a field. Pass `allowClearing: true` in the API to explicitly allow clearing. New entities (correspondents, document types, tags) are created automatically unless `createMissingEntities: false` is specified.
+By default, applying a result will not clear existing Paperless-NGX metadata when the AI has no suggestion for a field. Pass `allowClearing: true` in the API to explicitly allow clearing.
 
 ### Reverting Applied Results
 
@@ -243,7 +246,9 @@ The discovery scan:
 - does not create or change anything in Paperless
 
 Use the recommendations as a reviewed schema-design aid. Create the fields you want in Paperless,
-sync the app, then enable `extractCustomFields` to recommend per-document values for them.
+sync the app, then select the fields and enable **Custom Fields** under **Settings > AI Processing**.
+Choose **Save AI Configuration** to save the selection and extraction setting. If the save reports
+that only one was saved, retry to finish. The model can then recommend per-document values.
 
 ### Processing Scopes
 
@@ -274,7 +279,7 @@ When applying results in bulk, you choose which results to target:
 Before applying results in bulk, you can run a preflight check (`POST /api/v1/ai/results/preflight`) to preview the impact. The preflight report shows:
 
 - How many fields would change per category (title, correspondent, document type, tags, custom fields)
-- Which new entities would be created
+- Which new entities would be created or skipped
 - How many results have low confidence
 - How many results are no-ops (already matching)
 - How many results would destructively clear existing values
@@ -379,7 +384,8 @@ synced document and run **Test Prompt** against your unsaved draft without savin
 writing AI results or Paperless-NGX metadata. Each preview run makes a paid AI API call and counts
 against the configured monthly AI budget. Previews return normalized suggestions, confidence scores,
 and token usage, while keeping raw OCR text, assembled prompts, and raw provider errors out of the
-response. See the [prompt preview API](api-reference.md#post-apiv1aiprompt-preview).
+response. If you change the draft or selected document, the preview is marked outdated. Run the
+test again to preview the current values. See the [prompt preview API](api-reference.md#post-apiv1aiprompt-preview).
 
 ## Tips
 

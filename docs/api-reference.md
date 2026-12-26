@@ -844,8 +844,8 @@ without changing saved settings, stored AI results, or Paperless-NGX documents.
 Requires strict JSON with `documentId` (1 to 128 characters) and `promptTemplate` (1 to 50000
 characters). Disabled AI or missing document OCR content returns `400`; invalid JSON, schema
 errors, or invalid `tagAliasMap` YAML return `400 VALIDATION_FAILED`; a missing document returns
-`404 NOT_FOUND`; invalid custom-field policy returns `409 CONFLICT`; upstream Paperless errors
-return `502 BAD_GATEWAY`.
+`404 NOT_FOUND`; an out-of-scope document or invalid custom-field policy returns `409 CONFLICT`;
+upstream Paperless errors return `502 BAD_GATEWAY`.
 
 On success, returns `{ ok: true, document, model, apiStyle, suggestions, confidence, gates, usage, estimatedCostUsd, durationMs }`.
 The response never includes raw OCR text, the assembled prompt, evidence quotes, or raw provider
@@ -888,7 +888,10 @@ The optional `scope` object takes precedence over legacy `reprocess` and `docume
 | `selected_document_ids` | `documentIds`: 1 to 50000 nonempty strings |
 | `current_filter` | `filters`: object passed to document selection |
 
-An empty resolved selection returns `200` with `data: { jobId: null, nothingToDo: true }`.
+The saved [AI tag scope](ai-processing.md#limit-which-documents-go-to-the-ai-provider) filters
+documents in the worker, including explicit selections, before the run limit. A job can therefore
+start with no documents in scope. An empty selection resolved by the route returns `200` with
+`data: { jobId: null, nothingToDo: true }`.
 Invalid scope/body input returns `400 VALIDATION_FAILED`; disabled AI returns
 `400 BAD_REQUEST`; a runtime not accepting work returns `503 SERVICE_UNAVAILABLE`.
 
@@ -941,8 +944,9 @@ Reprocesses one result synchronously and replaces the local suggestion;
 it does not apply metadata to Paperless-NGX. No body is required. Optional `mode=inbox`
 selects the inbox error context. Returns `data: { reprocessed: true, resultId: string }`.
 Disabled AI or a missing provider key returns `400 BAD_REQUEST`; a missing result returns
-`404 NOT_FOUND`. An applied or partially applied result, or invalid custom-field policy,
-returns `409 CONFLICT`. Revert protected results before reprocessing.
+`404 NOT_FOUND`. An applied or partially applied result, an out-of-scope document, or invalid
+custom-field policy returns `409 CONFLICT`. Revert protected results or update the saved
+[AI tag scope](ai-processing.md#limit-which-documents-go-to-the-ai-provider) before reprocessing.
 
 ### POST /api/v1/ai/results/clear
 
@@ -1092,7 +1096,8 @@ Request:
 - `selection` requires all five booleans and `customFieldIds`. At least one boolean must be true or
   the custom-field ID array must be nonempty. IDs must be positive integers; duplicates are removed.
 - `allowClearing`: default `false`.
-- `createMissingEntities`: default `true`.
+- `createMissingEntities`: optional boolean overriding the saved AI setting. If omitted, the saved
+  setting applies; its default is `true`.
 
 Response (200), with an illustrative expiry 15 minutes after creation:
 
@@ -1109,6 +1114,7 @@ Response (200), with an illustrative expiry 15 minutes after creation:
       "correspondent": false,
       "documentType": false,
       "tags": true,
+      "created": false,
       "processedTag": false,
       "customFieldIds": []
     },
@@ -1119,9 +1125,15 @@ Response (200), with an illustrative expiry 15 minutes after creation:
         "correspondent": 0,
         "documentType": 0,
         "tags": 1,
+        "created": 0,
         "customFields": 0
       },
       "newEntitiesCreated": {
+        "correspondents": [],
+        "documentTypes": [],
+        "tags": []
+      },
+      "skippedEntities": {
         "correspondents": [],
         "documentTypes": [],
         "tags": []
@@ -1142,8 +1154,9 @@ Response (200), with an illustrative expiry 15 minutes after creation:
 ```
 
 The response field is `token`; copy it to `planToken` in the execution request. Tag-removal counts
-use the tags captured when processing completed. Configured protected tags are preserved, and each
-document is counted once in `documentsLosingTags`. With `allowClearing: true`, an empty effective
+use the live tags captured for the reviewed plan. Missing entities are listed in `newEntitiesCreated`
+or `skippedEntities` according to the effective creation setting. Configured protected tags are
+preserved, and each document is counted once in `documentsLosingTags`. With `allowClearing: true`, an empty effective
 suggestion that removes unprotected tags also increments `destructiveClearCount`.
 
 ### GET /api/v1/ai/results/groups
@@ -1196,6 +1209,7 @@ Response (200):
       "correspondent": false,
       "documentType": false,
       "tags": false,
+      "created": false,
       "processedTag": false,
       "customFieldIds": []
     },
@@ -1206,9 +1220,15 @@ Response (200):
         "correspondent": 0,
         "documentType": 0,
         "tags": 0,
+        "created": 0,
         "customFields": 0
       },
       "newEntitiesCreated": {
+        "correspondents": [],
+        "documentTypes": [],
+        "tags": []
+      },
+      "skippedEntities": {
         "correspondents": [],
         "documentTypes": [],
         "tags": []
@@ -1303,7 +1323,8 @@ Returns `404 NOT_FOUND` if no pricing data is available for the configured model
 
 ### GET /api/v1/ai/costs/estimate-detailed
 
-Estimates processing costs across supported models for the current unprocessed documents.
+Estimates processing costs across supported models for unprocessed documents in the saved
+[AI tag scope](ai-processing.md#limit-which-documents-go-to-the-ai-provider).
 No query parameters are required. `data` contains `documentCount`, `currentModel`, `allModels`
 and `tokenBreakdown: { systemPromptTokens, totalUserPromptTokens, avgCompletionTokens }`.
 Each model estimate has `modelId`, `modelName`, `provider`, `hasCachePricing`, and `bestCase`
@@ -1352,7 +1373,8 @@ or `503 SERVICE_UNAVAILABLE` when the runtime is not accepting work.
 
 ### GET /api/v1/ai/stats
 
-Returns aggregate AI processing statistics.
+Returns aggregate AI processing statistics. The unprocessed count uses the saved
+[AI tag scope](ai-processing.md#limit-which-documents-go-to-the-ai-provider).
 
 ```json
 {
