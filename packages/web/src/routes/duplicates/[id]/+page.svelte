@@ -52,6 +52,7 @@
 
   let selectedSecondaryIndex = $state(0);
   let isSettingPrimary = $state(false);
+  let primaryErrorGroupId = $state<string | null>(null);
   let actionBar: HTMLDivElement | undefined = $state();
   function activateGroupAction(label: string) {
     const button = [...(actionBar?.querySelectorAll('button') ?? [])].find(
@@ -75,6 +76,9 @@
   let returnUrl = $derived(
     documentReturnUrl ?? (returnParams ? `/duplicates?${returnParams}` : '/duplicates'),
   );
+  const groupNavigationQuery = $derived(
+    `returnParams=${encodeURIComponent(returnParams)}${documentReturnUrl ? `&returnTo=${encodeURIComponent(documentReturnUrl)}` : ''}`,
+  );
 
   let autoAdvance = $state(true);
   $effect(() => {
@@ -97,16 +101,11 @@
 
   async function goToPreviousGroup() {
     if (data.previousGroupId)
-      await goto(
-        `/duplicates/${data.previousGroupId}?returnParams=${encodeURIComponent(returnParams)}`,
-      );
+      await goto(`/duplicates/${data.previousGroupId}?${groupNavigationQuery}`);
   }
 
   async function goToNextGroup() {
-    if (data.nextGroupId)
-      await goto(
-        `/duplicates/${data.nextGroupId}?returnParams=${encodeURIComponent(returnParams)}`,
-      );
+    if (data.nextGroupId) await goto(`/duplicates/${data.nextGroupId}?${groupNavigationQuery}`);
   }
 
   async function handleGroupAction() {
@@ -136,15 +135,20 @@
   let showRemoveFromGroup = $state(false);
 
   async function setPrimary(documentId: string) {
+    const groupId = data.group.id;
     isSettingPrimary = true;
-    trackMemberAction('set_primary', { groupId: data.group.id, memberId: documentId });
+    primaryErrorGroupId = null;
+    trackMemberAction('set_primary', { groupId, memberId: documentId });
     try {
-      await fetch(`/api/v1/duplicates/${data.group.id}/primary`, {
+      const response = await fetch(`/api/v1/duplicates/${groupId}/primary`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ documentId }),
       });
-      invalidateAll();
+      if (!response.ok) throw new Error('Primary update failed');
+      await invalidateAll();
+    } catch {
+      primaryErrorGroupId = groupId;
     } finally {
       isSettingPrimary = false;
     }
@@ -350,6 +354,11 @@
         <h2 class="text-ink text-lg font-semibold">Members</h2>
         <span class="text-muted font-mono text-xs tabular-nums">{data.group.members.length}</span>
       </div>
+      {#if primaryErrorGroupId === data.group.id}
+        <p role="alert" class="text-ember mb-3 text-sm">
+          Failed to set primary document. Try again.
+        </p>
+      {/if}
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
@@ -580,7 +589,7 @@
 <ConfirmDialog
   open={showRemoveFromGroup}
   title="Remove from Group"
-  message="This will remove the document from this duplicate group. The document will remain in Paperless-NGX."
+  message={`This will remove “${selectedSecondary?.title || 'Untitled document'}” from this duplicate group. The document will remain in Paperless-NGX.`}
   confirmLabel="Remove"
   variant="accent"
   onconfirm={handleRemoveFromGroup}
@@ -590,7 +599,7 @@
 <ConfirmDialog
   open={showDeleteFromPaperless}
   title="Delete from Paperless"
-  message="This will delete the document from Paperless-NGX (moved to recycle bin) and remove it from this group. This can be undone from the Paperless-NGX recycle bin."
+  message={`This will move “${selectedSecondary?.title || 'Untitled document'}” to the Paperless-NGX recycle bin and remove it from this group. This can be undone from the Paperless-NGX recycle bin.`}
   confirmLabel="Delete Document"
   variant="ember"
   confirmDisabled={readOnly}
