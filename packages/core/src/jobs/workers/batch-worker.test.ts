@@ -12,7 +12,11 @@ import { document } from '../../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../../schema/sqlite/duplicates.js';
 import { operationLease } from '../../schema/sqlite/automation.js';
 import { job } from '../../schema/sqlite/jobs.js';
-import { cancelJob } from '../manager.js';
+import { cancelJob, createJob, getJob } from '../manager.js';
+import { runWorkerTaskWithData } from '../worker-entry.js';
+import { JobType } from '../../types/enums.js';
+import { assertCompletedDeletionRun, listCompletedDeletionRuns } from '../../review/restore.js';
+import { OperationConflictError } from '../../scheduler/coordinator.js';
 import {
   claimDuplicateDeletionPlan,
   createDuplicateDeletionPlan,
@@ -1013,5 +1017,108 @@ describe('reviewed duplicate deletion worker', () => {
         )
         .get(),
     ).toEqual({ documentsDeleted: 2, groupsActioned: 1 });
+  });
+
+  it('records partial deletion counts on failed and cancelled jobs and exposes undo only after no job is active', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'review-worker-partial-undo-'));
+    temporaryDirectories.push(directory);
+    const databasePath = join(directory, 'worker.sqlite');
+    const local = createDatabaseWithHandle(databasePath);
+    await migrateDatabase(local.sqlite);
+    seedGroup(local.db, 'group-1', 'doc-a1', 301, 'doc-a2', 302);
+    seedGroup(local.db, 'group-2', 'doc-b1', 401, 'doc-b2', 402);
+
+    const now = new Date('2026-07-24T11:00:00.000Z');
+    const preview = createDuplicateDeletionPlan(local.db, ['group-1', 'group-2'], { now });
+    const jobId = createJob(local.db, JobType.BATCH_OPERATION, { planToken: preview.token });
+
+    const partialFailClient = {
+      deleteDocument: vi.fn(async (id: number) => {
+        if (id === 402) throw new PaperlessApiError('Forbidden', 403);
+      }),
+    };
+
+    await runWorkerTaskWithData(
+      (ctx, onProgress) =>
+        executeReviewedDuplicateDeletion(ctx, onProgress, partialFailClient, now),
+      {
+        jobId,
+        dbPath: databasePath,
+        executionToken: 'exec-partial-fail',
+        taskData: { planToken: preview.token },
+      },
+      () => {},
+    );
+
+    const failedJob = getJob(local.db, jobId);
+    expect(failedJob?.status).toBe('failed');
+    const parsedResult = JSON.parse(failedJob?.resultJson ?? 'null');
+    expect(parsedResult).toMatchObject({
+      planId: expect.any(String),
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 1,
+      conflicts: [],
+      errors: [{ groupId: 'group-2', code: 'paperless_delete_failed', retryable: false }],
+    });
+    expect(listCompletedDeletionRuns(local.db, 20)).toMatchObject([
+      {
+        planId: parsedResult.planId,
+        documentsDeleted: 1,
+        groups: ['group-1'],
+      },
+    ]);
+
+    // Retryable failure requeues the job as pending, so the partial plan must stay hidden from undo.
+    seedGroup(local.db, 'group-3', 'doc-c1', 501, 'doc-c2', 502);
+    seedGroup(local.db, 'group-4', 'doc-d1', 601, 'doc-d2', 602);
+    const retryPreview = createDuplicateDeletionPlan(local.db, ['group-3', 'group-4'], { now });
+    const retryJobId = createJob(local.db, JobType.BATCH_OPERATION, {
+      planToken: retryPreview.token,
+    });
+    const retryableClient = {
+      deleteDocument: vi.fn(async (id: number) => {
+        if (id === 602) {
+          throw new PaperlessConnectionError('Connection failed', new Error('ECONNRESET'));
+        }
+      }),
+    };
+
+    await runWorkerTaskWithData(
+      (ctx, onProgress) => executeReviewedDuplicateDeletion(ctx, onProgress, retryableClient, now),
+      {
+        jobId: retryJobId,
+        dbPath: databasePath,
+        executionToken: 'exec-partial-retry',
+        taskData: { planToken: retryPreview.token },
+      },
+      () => {},
+    );
+
+    const pendingRetryJob = getJob(local.db, retryJobId);
+    expect(pendingRetryJob?.status).toBe('pending');
+    const retryPlanId = (
+      local.sqlite
+        .prepare('SELECT id FROM reviewed_mutation_plan WHERE claimed_by_job_id = ?')
+        .get(retryJobId) as { id: string }
+    ).id;
+    expect(listCompletedDeletionRuns(local.db, 20).map((run) => run.planId)).not.toContain(
+      retryPlanId,
+    );
+    expect(() => assertCompletedDeletionRun(local.db, retryPlanId)).toThrow(OperationConflictError);
+
+    // Cancelling the pending retryable job releases its lease and records the partial result.
+    expect(cancelJob(local.db, retryJobId)).toBe(true);
+    const cancelledJob = getJob(local.db, retryJobId);
+    expect(cancelledJob?.status).toBe('cancelled');
+    expect(JSON.parse(cancelledJob?.resultJson ?? 'null')).toMatchObject({
+      planId: retryPlanId,
+      deletedDocuments: 1,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 1,
+    });
+    expect(listCompletedDeletionRuns(local.db, 20).map((run) => run.planId)).toContain(retryPlanId);
+
+    local.sqlite.close();
   });
 });
