@@ -1,9 +1,6 @@
 import { eq } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
-import type Database from 'better-sqlite3';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
-import { reviewedMutationPlan } from '../schema/sqlite/review.js';
 import { document } from '../schema/sqlite/documents.js';
 import type { PaperlessClient } from '../paperless/client.js';
 import type {
@@ -21,7 +18,16 @@ import {
   type AiFieldSelectionInput,
 } from './types.js';
 import { normalizePaperlessDate } from './normalize.js';
-import { REVIEWED_MUTATION_PLAN_TTL_MS, MutationPlanError } from '../review/mutation-plans.js';
+import {
+  completeMutationPlan,
+  insertMutationPlan,
+  isTransientPaperlessFailure,
+  MutationPlanError,
+  REVIEWED_MUTATION_PLAN_TTL_MS,
+  sqliteFor,
+  stableHash,
+  syncSelectedLocalCache,
+} from '../review/mutation-plan-lifecycle.js';
 import type {
   AiMutationExecutionResult,
   AiMutationPlanPayload,
@@ -29,17 +35,8 @@ import type {
   ClaimedAiMutationPlan,
 } from './preflight.js';
 import type { AppliedTagAudit } from './queries.js';
-import { PaperlessApiError, PaperlessConnectionError } from '../paperless/errors.js';
 
 const logger = createLogger('ai-revert');
-
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-function stableHash(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
 
 function auditFields(selection: AiFieldSelection): string[] {
   return [
@@ -62,15 +59,6 @@ function fieldSelectedForRevert(field: string, selection: AiFieldSelection): boo
     (field === 'created' && selection.created) ||
     ((field === 'processedTag' || field.startsWith('processedTag:')) && selection.processedTag) ||
     selection.customFieldIds.some((id) => field === `customField:${id}`)
-  );
-}
-
-function isTransientPaperlessFailure(error: unknown): boolean {
-  return (
-    (error instanceof PaperlessApiError && error.isRetryable) ||
-    error instanceof PaperlessConnectionError ||
-    (error instanceof Error &&
-      /network|timeout|timed out|econn|enotfound|socket|fetch failed/i.test(error.message))
   );
 }
 
@@ -270,16 +258,7 @@ export async function createAiRevertPlan(
     allowClearing: false,
     createMissingEntities: false,
   };
-  db.insert(reviewedMutationPlan)
-    .values({
-      id: nanoid(),
-      tokenHash: hashToken(token),
-      operation: 'ai_revert',
-      expiresAt,
-      payloadJson: JSON.stringify(payload),
-      consumedAt: null,
-    })
-    .run();
+  insertMutationPlan(db, token, 'ai_revert', expiresAt, payload);
   return {
     token,
     expiresAt,
@@ -333,42 +312,6 @@ function mergeRevertedCustomFields(
   return restored;
 }
 
-async function syncRevertedLocalCache(
-  db: AppDatabase,
-  client: PaperlessClient,
-  row: typeof aiProcessingResult.$inferSelect,
-  live: PaperlessDocument,
-  selection: AiFieldSelection,
-): Promise<void> {
-  const update: Record<string, unknown> = {};
-  if (selection.title) update.title = live.title;
-  if (selection.correspondent) {
-    const correspondents = await client.getCorrespondents();
-    update.correspondent = correspondents.find(({ id }) => id === live.correspondent)?.name ?? null;
-  }
-  if (selection.documentType) {
-    const documentTypes = await client.getDocumentTypes();
-    update.documentType = documentTypes.find(({ id }) => id === live.documentType)?.name ?? null;
-  }
-  if (selection.tags || selection.processedTag) {
-    const tags = await client.getTags();
-    update.tagsJson = JSON.stringify(
-      live.tags
-        .map((id) => tags.find((tag) => tag.id === id)?.name)
-        .filter((name): name is string => name !== undefined),
-    );
-  }
-  if (selection.created) {
-    update.createdDate = normalizePaperlessDate(live.created) ?? live.created;
-  }
-  if (selection.customFieldIds.length > 0) {
-    update.customFieldsJson = JSON.stringify(live.customFields);
-  }
-  if (Object.keys(update).length > 0) {
-    db.update(document).set(update).where(eq(document.id, row.documentId)).run();
-  }
-}
-
 export async function executeClaimedAiRevertPlan(
   db: AppDatabase,
   client: PaperlessClient,
@@ -415,7 +358,7 @@ export async function executeClaimedAiRevertPlan(
           });
           continue;
         }
-        await syncRevertedLocalCache(db, client, row, live, plan.selection);
+        await syncSelectedLocalCache(db, client, row.documentId, live, plan.selection);
         output.applied++;
         output.results.push({ resultId: row.id, status: 'applied' });
         continue;
@@ -455,7 +398,7 @@ export async function executeClaimedAiRevertPlan(
             })
             .where(eq(aiProcessingResult.id, row.id))
             .run();
-          await syncRevertedLocalCache(db, client, row, live, plan.selection);
+          await syncSelectedLocalCache(db, client, row.documentId, live, plan.selection);
           output.applied++;
           output.results.push({ resultId: row.id, status: 'applied' });
           continue;
@@ -511,10 +454,10 @@ export async function executeClaimedAiRevertPlan(
         })
         .where(eq(aiProcessingResult.id, row.id))
         .run();
-      await syncRevertedLocalCache(
+      await syncSelectedLocalCache(
         db,
         client,
-        row,
+        row.documentId,
         {
           ...live,
           ...(update.title !== undefined ? { title: update.title } : {}),
@@ -534,14 +477,7 @@ export async function executeClaimedAiRevertPlan(
       output.results.push({ resultId: frozen.resultId, status: 'failed' });
     }
   }
-  const sqlite = (db as unknown as { $client: Database.Database }).$client;
-  sqlite
-    .prepare(
-      `UPDATE reviewed_mutation_plan
-       SET completed_at = COALESCE(completed_at, ?), consumed_at = COALESCE(consumed_at, ?)
-       WHERE id = ? AND claimed_by_job_id = ?`,
-    )
-    .run(new Date().toISOString(), new Date().toISOString(), plan.planId, jobId);
+  completeMutationPlan(sqliteFor(db), plan.planId, jobId, plan.operation);
   return output;
 }
 
