@@ -31,17 +31,29 @@
     }
   });
 
-  const totalNewEntities = $derived(
-    preflight
-      ? preflight.newEntitiesCreated.correspondents.length +
-          preflight.newEntitiesCreated.documentTypes.length +
-          preflight.newEntitiesCreated.tags.length
+  const skippedEntities = $derived(preflight?.skippedEntities);
+  const hasSkippedEntities = $derived(
+    Boolean(
+      skippedEntities &&
+      (skippedEntities.correspondents.length ||
+        skippedEntities.documentTypes.length ||
+        skippedEntities.tags.length),
+    ),
+  );
+  const listedEntities = $derived(
+    hasSkippedEntities ? skippedEntities : preflight?.newEntitiesCreated,
+  );
+  const totalListedEntities = $derived(
+    listedEntities
+      ? listedEntities.correspondents.length +
+          listedEntities.documentTypes.length +
+          listedEntities.tags.length
       : 0,
   );
 
   const hasWarnings = $derived(
     preflight != null &&
-      (totalNewEntities > 0 ||
+      (totalListedEntities > 0 ||
         preflight.lowConfidenceCount > 0 ||
         preflight.destructiveClearCount > 0 ||
         preflight.tagsRemoved > 0 ||
@@ -191,10 +203,11 @@
               <h3 class="text-ink text-sm font-medium">Warnings</h3>
             </div>
             <ul class="text-ink-light space-y-1.5 text-sm">
-              {#if totalNewEntities > 0}
+              {#if listedEntities && totalListedEntities > 0}
                 <li class="flex items-start justify-between">
                   <span>
-                    {totalNewEntities} new entit{totalNewEntities === 1 ? 'y' : 'ies'} will be created
+                    {totalListedEntities} new entit{totalListedEntities === 1 ? 'y' : 'ies'} will be
+                    {hasSkippedEntities ? 'skipped' : 'created'}
                   </span>
                   <button
                     type="button"
@@ -215,28 +228,26 @@
                   id="preflight-new-entities"
                   class="border-border-hover ml-2 border-l pl-3 {showNewEntities ? '' : 'hidden'}"
                 >
-                  {#if preflight.newEntitiesCreated.correspondents.length > 0}
+                  {#if listedEntities.correspondents.length > 0}
                     <div class="mb-1">
                       <span class="text-ink text-xs font-medium">Correspondents:</span>
                       <span class="text-muted text-xs">
-                        {preflight.newEntitiesCreated.correspondents.join(', ')}
+                        {listedEntities.correspondents.join(', ')}
                       </span>
                     </div>
                   {/if}
-                  {#if preflight.newEntitiesCreated.documentTypes.length > 0}
+                  {#if listedEntities.documentTypes.length > 0}
                     <div class="mb-1">
                       <span class="text-ink text-xs font-medium">Document types:</span>
                       <span class="text-muted text-xs">
-                        {preflight.newEntitiesCreated.documentTypes.join(', ')}
+                        {listedEntities.documentTypes.join(', ')}
                       </span>
                     </div>
                   {/if}
-                  {#if preflight.newEntitiesCreated.tags.length > 0}
+                  {#if listedEntities.tags.length > 0}
                     <div>
                       <span class="text-ink text-xs font-medium">Tags:</span>
-                      <span class="text-muted text-xs">
-                        {preflight.newEntitiesCreated.tags.join(', ')}
-                      </span>
+                      <span class="text-muted text-xs">{listedEntities.tags.join(', ')}</span>
                     </div>
                   {/if}
                 </li>

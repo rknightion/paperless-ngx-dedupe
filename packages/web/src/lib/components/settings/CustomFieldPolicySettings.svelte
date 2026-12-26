@@ -12,17 +12,17 @@
     type CustomFieldSelection,
   } from './CustomFieldPolicySettings.svelte.js';
 
-  let { enabled = $bindable() }: { enabled: boolean } = $props();
+  let { enabled = $bindable(), saving }: { enabled: boolean; saving: boolean } = $props();
 
   let availableFields = $state<AvailableCustomField[]>([]);
   let policy = $state<CustomFieldPolicySnapshot[]>([]);
   let selections = $state<CustomFieldSelection[]>([]);
   let loading = $state(true);
-  let saving = $state(false);
-  let status = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+  let dirty = $state(false);
+  let loadError = $state<string | null>(null);
 
-  let selectedCount = $derived(selections.filter(({ selected }) => selected).length);
-  let staleEntries = $derived(staleCustomFieldPolicyEntries(availableFields, policy));
+  const selectedCount = $derived(selections.filter(({ selected }) => selected).length);
+  const staleEntries = $derived(staleCustomFieldPolicyEntries(availableFields, policy));
 
   function fieldFor(fieldId: number): AvailableCustomField | undefined {
     return availableFields.find(({ id }) => id === fieldId);
@@ -30,19 +30,19 @@
 
   function toggle(fieldId: number): void {
     selections = toggleCustomFieldSelection(selections, fieldId);
-    status = null;
+    dirty = true;
   }
 
   function updateGuidance(fieldId: number, guidance: string): void {
     selections = selections.map((selection) =>
       selection.fieldId === fieldId ? { ...selection, guidance } : selection,
     );
-    status = null;
+    dirty = true;
   }
 
   async function loadPolicy(): Promise<void> {
     loading = true;
-    status = null;
+    loadError = null;
     try {
       const response = await fetch('/api/v1/ai/custom-fields/policy');
       const body = await response.json();
@@ -50,44 +50,39 @@
       availableFields = body.data?.availableFields ?? [];
       policy = body.data?.policy ?? [];
       selections = createCustomFieldSelections(availableFields, policy);
+      dirty = false;
     } catch {
-      status = {
-        type: 'error',
-        message: 'Custom fields could not be loaded from Paperless-NGX. Try again before enabling.',
-      };
+      loadError =
+        'Custom fields could not be loaded from Paperless-NGX. Try again before enabling.';
     } finally {
       loading = false;
     }
   }
 
-  async function savePolicy(): Promise<void> {
-    saving = true;
-    status = null;
-    try {
-      const response = await fetch('/api/v1/ai/custom-fields/policy', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ fields: serializeCustomFieldSelections(selections) }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error('Policy rejected');
-      policy = body.data?.policy ?? [];
-      selections = createCustomFieldSelections(availableFields, policy);
-      status = { type: 'success', message: 'Custom-field selection saved for review-only AI.' };
-    } catch {
-      status = {
-        type: 'error',
-        message: 'Custom-field selection was not saved. Refresh the Paperless fields and retry.',
-      };
-    } finally {
-      saving = false;
-    }
+  export function clearsPolicy(): boolean {
+    return dirty && selectedCount === 0;
+  }
+
+  export async function savePolicy(): Promise<boolean> {
+    if (!dirty) return false;
+    if (loading) throw new Error('Custom fields are still loading');
+    const response = await fetch('/api/v1/ai/custom-fields/policy', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fields: serializeCustomFieldSelections(selections) }),
+    });
+    if (!response.ok) throw new Error('Custom-field selection was not saved');
+    const body = await response.json();
+    policy = body.data.policy;
+    selections = createCustomFieldSelections(availableFields, policy);
+    dirty = false;
+    return true;
   }
 
   onMount(loadPolicy);
 </script>
 
-<div class="w-full">
+<fieldset class="w-full" disabled={saving}>
   <label class="text-muted flex items-center gap-2 text-sm">
     <Checkbox bind:checked={enabled} disabled={loading || (selectedCount === 0 && !enabled)} />
     Custom Fields
@@ -105,7 +100,7 @@
         {staleEntries.length} saved field {staleEntries.length === 1
           ? 'definition needs'
           : 'definitions need'}
-        review because Paperless changed. Save a fresh selection before AI processing.
+        review because Paperless changed. Amend the selection and save the AI configuration before processing.
       </p>
     {/if}
 
@@ -152,23 +147,14 @@
     </div>
 
     <div class="mt-3 flex items-center gap-3">
-      <Button size="sm" onclick={savePolicy} disabled={saving}>
-        {saving ? 'Saving…' : `Save selected fields (${selectedCount}/50)`}
-      </Button>
-      <Button variant="outline" size="sm" onclick={loadPolicy} disabled={saving}>
-        Refresh from Paperless
-      </Button>
+      <Button variant="outline" size="sm" onclick={loadPolicy}>Refresh from Paperless</Button>
+      <span class="text-muted text-xs">{selectedCount}/50 selected</span>
     </div>
   {/if}
 
-  {#if status}
-    <p
-      class="mt-2 border-l-2 py-1 pl-3 text-xs {status.type === 'success'
-        ? "border-success text-success before:content-['■_']"
-        : "border-ember text-ember before:content-['●_']"}"
-      role={status.type === 'error' ? 'alert' : 'status'}
-    >
-      {status.message}
+  {#if loadError}
+    <p class="border-ember text-ember mt-2 border-l-2 py-1 pl-3 text-xs" role="alert">
+      {loadError}
     </p>
   {/if}
-</div>
+</fieldset>

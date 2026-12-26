@@ -296,6 +296,7 @@ export async function createAiRevertPlan(
         customFields: selection.customFieldIds.length > 0 ? resultIds.length : 0,
       },
       newEntitiesCreated: { correspondents: [], documentTypes: [], tags: [] },
+      skippedEntities: { correspondents: [], documentTypes: [], tags: [] },
       lowConfidenceCount: 0,
       noOpCount: 0,
       destructiveClearCount: 0,

@@ -234,7 +234,6 @@
           scope: { type: 'selected_result_ids', resultIds: [id] },
           selection: createRetryApplySelection(),
           allowClearing: false,
-          createMissingEntities: true,
         }),
       });
       const preview = await previewRes.json().catch(() => null);

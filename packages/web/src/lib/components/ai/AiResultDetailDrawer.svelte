@@ -40,7 +40,7 @@
     onapply: (
       id: string,
       selection: AiFieldSelectionValue,
-      options: { allowClearing: boolean; createMissingEntities: boolean },
+      options: { allowClearing: boolean },
     ) => Promise<void>;
     onreject: (id: string) => Promise<void>;
     onreprocess: (id: string) => Promise<void>;
@@ -142,10 +142,7 @@
     if (!activeId || !selection || checkedCount === 0) return;
     isApplying = true;
     try {
-      await onapply(activeId, selection, {
-        allowClearing: false,
-        createMissingEntities: true,
-      });
+      await onapply(activeId, selection, { allowClearing: false });
     } finally {
       isApplying = false;
     }
@@ -165,10 +162,7 @@
     if (!activeId || !selection) return;
     isRetrying = true;
     try {
-      await onapply(activeId, selection, {
-        allowClearing: false,
-        createMissingEntities: true,
-      });
+      await onapply(activeId, selection, { allowClearing: false });
     } finally {
       isRetrying = false;
     }

@@ -13,6 +13,7 @@ import { reviewedMutationPlan } from '../../schema/sqlite/review.js';
 import type { PaperlessClient } from '../../paperless/client.js';
 import { PaperlessApiError } from '../../paperless/errors.js';
 import { getAiResult } from '../queries.js';
+import { setAiConfig } from '../config.js';
 
 vi.mock('../../telemetry/spans.js', () => ({
   withSpan: vi
@@ -611,6 +612,88 @@ describe('reviewed AI apply plans', () => {
     expect(claimed.selection.customFieldIds).toEqual([7]);
     expect(JSON.stringify(claimed)).not.toContain('opaque-review-token');
   });
+
+  it('does not preview or create missing taxonomy when creation is explicitly disabled', async () => {
+    db.update(aiProcessingResult)
+      .set({
+        suggestedCorrespondent: 'New correspondent',
+        suggestedDocumentType: 'New type',
+        suggestedTagsJson: '["new-tag"]',
+      })
+      .where(eq(aiProcessingResult.id, resultId))
+      .run();
+    const client = createMockClient();
+    const preview = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      {
+        ...titleSelection,
+        title: false,
+        correspondent: true,
+        documentType: true,
+        tags: true,
+        processedTag: true,
+      },
+      { createMissingEntities: false },
+    );
+    expect(preview.preflight.newEntitiesCreated).toEqual({
+      correspondents: [],
+      documentTypes: [],
+      tags: [],
+    });
+    expect(preview.preflight).toMatchObject({
+      skippedEntities: {
+        correspondents: ['New correspondent'],
+        documentTypes: ['New type'],
+        tags: ['new-tag', 'ai-processed'],
+      },
+      fieldsChanged: { correspondent: 0, documentType: 0, tags: 0 },
+      noOpCount: 1,
+    });
+    const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'existing-taxonomy-job');
+    await expect(
+      executeClaimedAiApplyPlan(db, client, plan, 'existing-taxonomy-job'),
+    ).resolves.toMatchObject({
+      skipped: 1,
+      applied: 0,
+    });
+    expect(client.createCorrespondent).not.toHaveBeenCalled();
+    expect(client.createDocumentType).not.toHaveBeenCalled();
+    expect(client.createTag).not.toHaveBeenCalled();
+    expect(client.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { saved: undefined, override: undefined, createsTag: true },
+    { saved: false, override: undefined, createsTag: false },
+    { saved: false, override: true, createsTag: true },
+  ])(
+    'uses the saved taxonomy default unless the preview request overrides it (%j)',
+    async ({ saved, override, createsTag }) => {
+      if (saved !== undefined) setAiConfig(db, { createMissingEntities: saved });
+      const client = createMockClient();
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        { ...titleSelection, title: false, tags: true },
+        { createMissingEntities: override },
+      );
+      expect(preview.preflight.newEntitiesCreated.tags).toEqual(createsTag ? ['new-tag'] : []);
+      expect(preview.preflight.skippedEntities.tags).toEqual(createsTag ? [] : ['new-tag']);
+      expect(preview.preflight.fieldsChanged.tags).toBe(1);
+
+      const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'taxonomy-default-job');
+      await expect(
+        executeClaimedAiApplyPlan(db, client, plan, 'taxonomy-default-job'),
+      ).resolves.toMatchObject({ applied: 1 });
+      expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, {
+        tags: createsTag ? [1, 99] : [1],
+      });
+      expect(vi.mocked(client.createTag).mock.calls).toEqual(createsTag ? [['new-tag']] : []);
+    },
+  );
 
   it('keeps live protected tags and excludes protected suggestions in a reviewed plan', async () => {
     const client = createMockClient();

@@ -10,6 +10,7 @@ function parseConfigValue(key: string, value: string): unknown {
   const shortKey = key.replace(AI_CONFIG_PREFIX, '');
   if (
     shortKey === 'addProcessedTag' ||
+    shortKey === 'createMissingEntities' ||
     shortKey === 'includeCorrespondents' ||
     shortKey === 'includeDocumentTypes' ||
     shortKey === 'includeTags' ||
@@ -24,10 +25,16 @@ function parseConfigValue(key: string, value: string): unknown {
   ) {
     return value === 'true';
   }
-  if (shortKey === 'protectedTagNames') {
+  if (
+    shortKey === 'protectedTagNames' ||
+    shortKey === 'includedTagNames' ||
+    shortKey === 'excludedTagNames'
+  ) {
     try {
       return JSON.parse(value);
     } catch {
+      // A corrupt scope must not silently allow documents to be sent to the provider.
+      if (shortKey !== 'protectedTagNames') throw new Error('Invalid saved AI tag scope');
       return [];
     }
   }

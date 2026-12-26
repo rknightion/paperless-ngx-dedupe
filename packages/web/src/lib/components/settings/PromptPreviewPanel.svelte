@@ -45,6 +45,9 @@
 
   let isPreviewing = $state(false);
   let previewResult = $state<AiPromptPreviewSuccess | null>(null);
+  let previewedDraft = $state('');
+  const currentDraft = $derived(JSON.stringify({ documentId: selectedDocumentId, ...draft }));
+  const previewIsOutdated = $derived(previewedDraft !== currentDraft);
   let previewError = $state<{ message: string; hint?: string; category?: string } | null>(null);
 
   const documentOptions = $derived(
@@ -106,6 +109,7 @@
     isPreviewing = true;
     previewError = null;
     previewResult = null;
+    const requestedDraft = currentDraft;
 
     try {
       const payload = {
@@ -153,6 +157,7 @@
       }
 
       if (data.ok) {
+        previewedDraft = requestedDraft;
         previewResult = data;
       } else {
         previewError = {
@@ -274,6 +279,11 @@
       data-testid="prompt-preview-result"
       class="border-soft mt-4 space-y-3 border-t pt-3"
     >
+      {#if previewIsOutdated}
+        <p class="text-warn text-xs">
+          This preview is outdated. Test the prompt again to preview the current draft and document.
+        </p>
+      {/if}
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-ink font-medium">
           Preview for #{previewResult.document.paperlessId}

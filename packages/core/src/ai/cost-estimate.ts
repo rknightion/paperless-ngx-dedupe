@@ -7,6 +7,7 @@ import { OPENAI_MODELS } from './types.js';
 import { getAllModelPricing } from './costs.js';
 import type { ModelPricing } from './costs.js';
 import type { AiConfig } from './types.js';
+import { aiTagScopeCondition } from './tag-scope.js';
 
 export interface ModelCostEstimate {
   modelId: string;
@@ -122,14 +123,18 @@ export async function estimateProcessingCost(
   const pricingMap = getAllModelPricing(db);
   if (!pricingMap) return null;
 
-  // Count unprocessed documents
-  const countResult = db
-    .select({ count: sql<number>`count(*)` })
+  // Count unprocessed documents and estimate their capped user prompt lengths together.
+  const totals = db
+    .select({
+      count: sql<number>`count(*)`,
+      totalChars: sql<number>`COALESCE(SUM(MIN(LENGTH(${documentContent.fullText}), ${config.maxContentLength}) + 50), 0)`,
+    })
     .from(document)
+    .leftJoin(documentContent, eq(document.id, documentContent.documentId))
     .leftJoin(aiProcessingResult, eq(document.id, aiProcessingResult.documentId))
-    .where(isNull(aiProcessingResult.id))
+    .where(and(isNull(aiProcessingResult.id), aiTagScopeCondition(config)))
     .get();
-  const documentCount = countResult?.count ?? 0;
+  const documentCount = totals?.count ?? 0;
 
   if (documentCount === 0) return null;
 
@@ -149,18 +154,7 @@ export async function estimateProcessingCost(
   });
   const systemPromptTokens = await countTokens(systemPrompt, config.model);
 
-  // Aggregate user prompt character count for unprocessed documents
-  // Each document's content is capped at maxContentLength, plus ~50 chars overhead for title + wrapping
-  const charResult = db
-    .select({
-      totalChars: sql<number>`COALESCE(SUM(MIN(LENGTH(${documentContent.fullText}), ${config.maxContentLength}) + 50), 0)`,
-    })
-    .from(document)
-    .innerJoin(documentContent, eq(document.id, documentContent.documentId))
-    .leftJoin(aiProcessingResult, eq(document.id, aiProcessingResult.documentId))
-    .where(and(isNull(aiProcessingResult.id), isNotNull(documentContent.fullText)))
-    .get();
-  const totalUserPromptTokens = Math.ceil((charResult?.totalChars ?? 0) / 4);
+  const totalUserPromptTokens = Math.ceil((totals?.totalChars ?? 0) / 4);
 
   // Historical average completion tokens
   const avgRow = db

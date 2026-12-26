@@ -301,6 +301,13 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return jsonResponse(res, paginate(state.tags, url));
   }
 
+  if (path === '/api/custom_fields/' && req.method === 'GET') {
+    return jsonResponse(
+      res,
+      paginate([{ id: 71, name: 'Sample reference', data_type: 'string' }], url),
+    );
+  }
+
   // Fallback
   jsonResponse(res, { detail: 'Not found.' }, 404);
 }

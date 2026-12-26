@@ -42,7 +42,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
 
   const allowClearing = body.allowClearing === true;
-  const createMissingEntities = body.createMissingEntities !== false;
+  const createMissingEntities =
+    typeof body.createMissingEntities === 'boolean' ? body.createMissingEntities : undefined;
 
   const paperlessConfig = toPaperlessConfig(locals.config);
   const client = new PaperlessClient(paperlessConfig);

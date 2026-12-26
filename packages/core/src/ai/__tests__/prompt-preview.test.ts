@@ -93,6 +93,29 @@ describe('previewAiPrompt', () => {
     }
   }
 
+  it('refuses a prompt preview for a tag-excluded document before creating a provider', async () => {
+    seedDocument({});
+    setAiConfig(db, { includedTagNames: ['legacy'], excludedTagNames: ['legacy'] });
+    const extract = vi.fn();
+    const providerFactory = vi.fn(async (): Promise<AiProviderInterface> => ({
+      provider: 'openai',
+      extract,
+    }));
+    await expect(
+      previewAiPrompt({
+        db,
+        sqlite,
+        client: createMockPaperlessClient(),
+        apiKey: 'test-key',
+        documentId: 'doc-1',
+        promptTemplate: 'Unsaved draft',
+        providerFactory,
+      }),
+    ).rejects.toThrow('Document is outside the saved AI processing tag scope');
+    expect(providerFactory).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+  });
+
   it('AC1: previews an unsaved prompt for one document with normalised suggestions and zero side effects', async () => {
     seedDocument({ id: 'doc-ac1', paperlessId: 101 });
     setAiConfig(db, {
