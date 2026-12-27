@@ -40,7 +40,7 @@ For each document, the sync process:
 
 - Stores metadata (title, correspondent, document type, tags, dates)
 - Extracts the full OCR text content
-- Normalizes the text: lowercases, collapses whitespace and trims
+- Normalizes the text: applies NFKC Unicode normalization, rejoins alphabetic line-wrap hyphens, lowercases, collapses whitespace and trims
 - Computes a fingerprint (a change-detection hash of content and metadata) so future syncs can skip unchanged documents
 
 After the first full sync, incremental syncs only fetch documents that have changed.

@@ -88,7 +88,7 @@ describe('textToShingles', () => {
     const normB = normalizeText(rawB);
 
     const expectedHashA = createHash('sha256')
-      .update(rawA.toLowerCase().replace(/\s+/g, ' ').trim())
+      .update(rawA.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim())
       .digest('hex');
     expect(normA.contentHash).toBe(expectedHashA);
     expect(normA.contentHash).not.toBe(normB.contentHash);

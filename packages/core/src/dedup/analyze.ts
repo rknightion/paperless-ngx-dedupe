@@ -5,12 +5,13 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { and, eq, inArray, count, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
-import { syncState } from '../schema/sqlite/app.js';
+import { appConfig, syncState } from '../schema/sqlite/app.js';
 import { createLogger } from '../logger.js';
+import { NORMALIZATION_VERSION, normalizeText } from '../sync/normalize.js';
 import { textToShingles } from './shingles.js';
 import { MinHash } from './minhash.js';
 import { LSHIndex } from './lsh.js';
@@ -46,6 +47,130 @@ const SIGNATURE_BATCH_SIZE = 50;
 const GROUP_WRITE_BATCH_SIZE = 50;
 const MEMBER_INSERT_BATCH_SIZE = 100;
 const SQL_VARIABLE_LIMIT = 500;
+const BACKFILL_BATCH_SIZE = 500;
+const NORMALIZATION_VERSION_KEY = 'dedup.normalizationVersion';
+
+/**
+ * Re-normalizes stored `document_content.full_text` rows locally when the text
+ * normalization version advances, clearing stale signatures and re-queuing
+ * changed rows without re-fetching from Paperless.
+ */
+async function backfillNormalizationIfNeeded(
+  db: AppDatabase,
+  logger: ReturnType<typeof createLogger>,
+  onProgress?: AnalysisOptions['onProgress'],
+): Promise<void> {
+  const versionRow = db
+    .select({ value: appConfig.value })
+    .from(appConfig)
+    .where(eq(appConfig.key, NORMALIZATION_VERSION_KEY))
+    .get();
+  const storedVersion = versionRow ? Number(versionRow.value) : 0;
+  if (Number.isFinite(storedVersion) && storedVersion >= NORMALIZATION_VERSION) {
+    return;
+  }
+
+  let lastId: string | null = null;
+  let updatedRows = 0;
+
+  while (true) {
+    const batch = db
+      .select({
+        id: documentContent.id,
+        documentId: documentContent.documentId,
+        fullText: documentContent.fullText,
+        normalizedText: documentContent.normalizedText,
+        wordCount: documentContent.wordCount,
+        contentHash: documentContent.contentHash,
+      })
+      .from(documentContent)
+      .where(
+        lastId === null
+          ? isNotNull(documentContent.fullText)
+          : and(isNotNull(documentContent.fullText), gt(documentContent.id, lastId)),
+      )
+      .orderBy(asc(documentContent.id))
+      .limit(BACKFILL_BATCH_SIZE)
+      .all();
+
+    if (batch.length === 0) break;
+    lastId = batch[batch.length - 1].id;
+
+    const contentUpdates: Array<{
+      id: string;
+      documentId: string;
+      normalizedText: string;
+      wordCount: number;
+      contentHash: string;
+    }> = [];
+
+    for (const row of batch) {
+      if (row.fullText === null) continue;
+      const next = normalizeText(row.fullText);
+      if (
+        next.normalizedText !== row.normalizedText ||
+        next.wordCount !== (row.wordCount ?? 0) ||
+        next.contentHash !== row.contentHash
+      ) {
+        contentUpdates.push({
+          id: row.id,
+          documentId: row.documentId,
+          ...next,
+        });
+      }
+    }
+
+    if (contentUpdates.length > 0) {
+      const changedDocIds = contentUpdates.map((u) => u.documentId);
+      db.transaction((tx) => {
+        for (const update of contentUpdates) {
+          tx.update(documentContent)
+            .set({
+              normalizedText: update.normalizedText,
+              wordCount: update.wordCount,
+              contentHash: update.contentHash,
+            })
+            .where(eq(documentContent.id, update.id))
+            .run();
+        }
+        tx.delete(documentSignature)
+          .where(inArray(documentSignature.documentId, changedDocIds))
+          .run();
+        tx.update(document)
+          .set({ processingStatus: 'pending' })
+          .where(inArray(document.id, changedDocIds))
+          .run();
+      });
+      updatedRows += contentUpdates.length;
+      await onProgress?.(0.01, `Backfilling normalized text (${updatedRows} updated)...`);
+    }
+
+    if (batch.length < BACKFILL_BATCH_SIZE) break;
+  }
+
+  const now = new Date().toISOString();
+  db.insert(appConfig)
+    .values({
+      key: NORMALIZATION_VERSION_KEY,
+      value: String(NORMALIZATION_VERSION),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: appConfig.key,
+      set: {
+        value: String(NORMALIZATION_VERSION),
+        updatedAt: now,
+      },
+    })
+    .run();
+
+  if (updatedRows > 0) {
+    logger.info(
+      { updatedRows, normalizationVersion: NORMALIZATION_VERSION },
+      'Backfilled document normalization',
+    );
+  }
+}
 
 export async function runAnalysis(
   db: AppDatabase,
@@ -78,6 +203,8 @@ export async function runAnalysis(
     await onProgress?.(0.0, 'Loading configuration...');
     const config = getDedupConfig(db);
     logger.info({ config, force }, 'Analysis started');
+
+    await backfillNormalizationIfNeeded(db, logger, onProgress);
 
     // Stage 2: Load documents
     await onProgress?.(0.02, 'Loading documents...');
@@ -437,6 +564,12 @@ export async function runAnalysis(
         }
       }
     };
+
+    if (!force) {
+      for (const excludedId of excludedDocIds) {
+        expandPendingGroups(excludedId);
+      }
+    }
 
     for (let i = 0; i < queue.length; i++) {
       const docId = queue[i];
