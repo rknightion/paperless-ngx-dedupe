@@ -13,6 +13,7 @@ import { runAnalysis } from '../analyze.js';
 import { setDedupConfig } from '../config.js';
 import { LSHIndex } from '../lsh.js';
 import { MinHash } from '../minhash.js';
+import { textToShingles } from '../shingles.js';
 import { ALGORITHM_VERSION, DEFAULT_DEDUP_CONFIG } from '../types.js';
 
 let db: AppDatabase;
@@ -777,6 +778,171 @@ describe('runAnalysis pipeline', () => {
     const secondResult = await runAnalysis(db);
     expect(secondResult.signaturesReused).toBe(1);
     expect(secondResult.signaturesGenerated).toBe(0);
+  });
+
+  it('invalidates stale signatures and removes pending groups when punctuation stripping makes members ineligible', async () => {
+    // 15 alphanumeric words + 7 standalone punctuation tokens = 22 whitespace tokens (>= minWords 20),
+    // but only 15 words after punctuation-only tokens are stripped (< minWords 20).
+    const punctuationPaddedText =
+      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron . , ; : ! ? -';
+    expect(textToShingles(punctuationPaddedText, 3, 20)).toBeNull();
+
+    const docAId = seedDocument(db, 1, 'Stale Short Doc A', punctuationPaddedText, {
+      processingStatus: 'completed',
+    });
+    const docBId = seedDocument(db, 2, 'Stale Short Doc B', punctuationPaddedText, {
+      processingStatus: 'completed',
+    });
+
+    const staleSig = Buffer.alloc(DEFAULT_DEDUP_CONFIG.numPermutations * 4, 7);
+    const now = '2025-01-01T00:00:00.000Z';
+    db.insert(documentSignature)
+      .values([
+        {
+          documentId: docAId,
+          minhashSignature: staleSig,
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: docBId,
+          minhashSignature: staleSig,
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    db.insert(duplicateGroup)
+      .values({
+        id: 'stale-punctuation-group',
+        confidenceScore: 0.95,
+        algorithmVersion: '1.5.0',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(duplicateMember)
+      .values([
+        { groupId: 'stale-punctuation-group', documentId: docAId, isPrimary: true },
+        { groupId: 'stale-punctuation-group', documentId: docBId, isPrimary: false },
+      ])
+      .run();
+
+    const firstResult = await runAnalysis(db);
+    expect(firstResult.documentsSkipped).toBe(2);
+    expect(firstResult.skipReasons?.shinglesFailed).toBe(2);
+    expect(firstResult.signaturesGenerated).toBe(0);
+    expect(firstResult.groupsRemoved).toBe(1);
+
+    expect(db.select().from(documentSignature).all()).toEqual([]);
+    expect(db.select().from(duplicateGroup).all()).toEqual([]);
+    expect(db.select().from(duplicateMember).all()).toEqual([]);
+
+    // Second incremental run must not re-attempt rebuilding the invalidated documents.
+    const secondResult = await runAnalysis(db);
+    expect(secondResult.documentsAnalyzed).toBe(0);
+    expect(secondResult.documentsSkipped).toBe(0);
+    expect(secondResult.skipReasons?.shinglesFailed).toBe(0);
+    expect(secondResult.signaturesGenerated).toBe(0);
+    expect(secondResult.signaturesReused).toBe(0);
+    expect(secondResult.groupsRemoved).toBe(0);
+  });
+
+  it('shrinks a pending group when one stale-version member becomes ineligible and others remain eligible', async () => {
+    const punctuationPaddedText =
+      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron . , ; : ! ? -';
+    const eligibleText = generateText('synthetic billing statement monthly invoice summary', 8);
+
+    const docAId = seedDocument(db, 1, 'Stale Ineligible Doc A', punctuationPaddedText, {
+      processingStatus: 'completed',
+    });
+    const docBId = seedDocument(db, 2, 'Eligible Doc B', eligibleText, {
+      processingStatus: 'completed',
+    });
+    const docCId = seedDocument(db, 3, 'Eligible Doc C', eligibleText, {
+      processingStatus: 'completed',
+    });
+
+    const staleSig = Buffer.alloc(DEFAULT_DEDUP_CONFIG.numPermutations * 4, 7);
+    const eligibleMh = new MinHash(DEFAULT_DEDUP_CONFIG.numPermutations);
+    eligibleMh.update(
+      textToShingles(eligibleText, DEFAULT_DEDUP_CONFIG.ngramSize, DEFAULT_DEDUP_CONFIG.minWords)!,
+    );
+    const eligibleSig = eligibleMh.serialize();
+    const now = '2025-01-01T00:00:00.000Z';
+
+    db.insert(documentSignature)
+      .values([
+        {
+          documentId: docAId,
+          minhashSignature: staleSig,
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: docBId,
+          minhashSignature: eligibleSig,
+          algorithmVersion: ALGORITHM_VERSION,
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: docCId,
+          minhashSignature: eligibleSig,
+          algorithmVersion: ALGORITHM_VERSION,
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    db.insert(duplicateGroup)
+      .values({
+        id: 'stale-mixed-group',
+        confidenceScore: 0.9,
+        algorithmVersion: '1.5.0',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(duplicateMember)
+      .values([
+        { groupId: 'stale-mixed-group', documentId: docAId, isPrimary: true },
+        { groupId: 'stale-mixed-group', documentId: docBId, isPrimary: false },
+        { groupId: 'stale-mixed-group', documentId: docCId, isPrimary: false },
+      ])
+      .run();
+
+    const result = await runAnalysis(db);
+    expect(result.skipReasons?.shinglesFailed).toBe(1);
+    expect(result.groupsRemoved).toBe(1);
+    expect(result.groupsCreated).toBe(1);
+
+    const remainingSigs = db
+      .select({ documentId: documentSignature.documentId })
+      .from(documentSignature)
+      .all()
+      .map((row) => row.documentId)
+      .sort();
+    expect(remainingSigs).toEqual([docBId, docCId].sort());
+
+    const groups = db.select().from(duplicateGroup).all();
+    expect(groups).toHaveLength(1);
+    expect(groups[0].id).not.toBe('stale-mixed-group');
+    const members = db
+      .select({ documentId: duplicateMember.documentId })
+      .from(duplicateMember)
+      .where(eq(duplicateMember.groupId, groups[0].id))
+      .all()
+      .map((row) => row.documentId)
+      .sort();
+    expect(members).toEqual([docBId, docCId].sort());
   });
 });
 
