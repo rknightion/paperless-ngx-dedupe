@@ -46,7 +46,20 @@ describe('recycle-bin-state', () => {
     ).toBe('error');
   });
 
-  it('extracts API error messages with a safe fallback', () => {
+  it('extracts API error messages with a safe fallback, preferring validationIssues messages', () => {
+    expect(
+      extractTrashErrorMessage(
+        {
+          error: {
+            message: 'The request conflicts with the current state',
+            validationIssues: [
+              { path: ['expectedCount'], message: 'Recycle bin currently contains 3 documents.' },
+            ],
+          },
+        },
+        'Failed to empty recycle bin',
+      ),
+    ).toBe('Recycle bin currently contains 3 documents.');
     expect(
       extractTrashErrorMessage(
         { error: { message: 'Paperless is read-only' } },

@@ -141,7 +141,7 @@ export async function restoreDeletionRun(
   { db, client }: { db: AppDatabase; client: PaperlessClient },
   planId: string,
   options: { leaseOwnerId: string; onProgress?: SyncProgressCallback },
-): Promise<{ restored: number; notRestorable: number }> {
+): Promise<{ restored: number; alreadyRestored: number; notRestorable: number }> {
   assertOperationLeaseOwnership(db.$client, 'duplicate_delete', options.leaseOwnerId);
   assertCompletedDeletionRun(db, planId);
   const planRow = db.get<{ claimedByJobId: string | null }>(
@@ -155,7 +155,7 @@ export async function restoreDeletionRun(
   `,
     )
     .map((row) => row.id);
-  if (ids.length === 0) return { restored: 0, notRestorable: 0 };
+  if (ids.length === 0) return { restored: 0, alreadyRestored: 0, notRestorable: 0 };
   if (planRow?.claimedByJobId) {
     dismissDeadLetterJob(db, planRow.claimedByJobId);
   }
@@ -200,6 +200,12 @@ export async function restoreDeletionRun(
   const refreshed = await syncDocumentsById({ db, client }, ids, {
     onProgress: async (progress, message) => options.onProgress?.(0.5 + progress * 0.5, message),
   });
-  for (const id of refreshed.notFound) restored.delete(id);
-  return { restored: restored.size, notRestorable: ids.length - restored.size };
+  const notFound = new Set(refreshed.notFound);
+  for (const id of notFound) restored.delete(id);
+  const alreadyRestored = ids.filter((id) => !restored.has(id) && !notFound.has(id)).length;
+  return {
+    restored: restored.size,
+    alreadyRestored,
+    notRestorable: notFound.size,
+  };
 }

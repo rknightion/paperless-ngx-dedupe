@@ -14,6 +14,8 @@
     fallbackFocus?: HTMLElement | null;
     /** Underlying dialog element for callers that manage inner focus updates. */
     dialogRef?: HTMLDialogElement | undefined;
+    /** Prevent Escape and backdrop clicks from closing the dialog while work is active. */
+    closeDisabled?: boolean;
     class?: string;
     children?: Snippet;
   }
@@ -26,6 +28,7 @@
     variant = 'dialog',
     fallbackFocus = null,
     dialogRef = $bindable(),
+    closeDisabled = false,
     class: className = '',
     children,
   }: Props = $props();
@@ -91,7 +94,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onclose();
+      if (!closeDisabled) onclose();
       return;
     }
 
@@ -103,7 +106,7 @@
   function handleCancel(event: Event) {
     if (event.target !== dialog) return;
     event.preventDefault();
-    onclose();
+    if (!closeDisabled) onclose();
   }
 
   function handleNativeClose() {
@@ -125,7 +128,7 @@
     if (!activeDialog && document.querySelectorAll('dialog[open]').length > 1) return;
     event.preventDefault();
     event.stopPropagation();
-    onclose();
+    if (!closeDisabled) onclose();
   }
 
   const variantClasses = {
@@ -145,7 +148,7 @@
   oncancel={handleCancel}
   onclose={handleNativeClose}
   onclick={(e) => {
-    if (e.target === dialog) onclose();
+    if (e.target === dialog && !closeDisabled) onclose();
   }}
   class="{variantClasses[variant]} {className}"
   aria-labelledby={title ? titleId : undefined}

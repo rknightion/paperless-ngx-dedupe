@@ -119,9 +119,11 @@ for (const surface of ['detail', 'bulk', 'wizard', 'deleted queue'])
       if (surface === 'wizard') {
         await undo.click();
         await confirm.getByRole('button', { name: 'Restore documents', exact: true }).click();
+        // Source: rknightion/paperless-ngx-dedupe#1448 — retried Undo reports documents already
+        // back in Paperless as already restored instead of missing from the recycle bin.
         await expect(
           page.getByRole('status').filter({
-            hasText: 'Nothing to restore. 1 document is no longer in the recycle bin.',
+            hasText: '1 document already restored.',
           }),
         ).toBeVisible({ timeout: 15000 });
       }
@@ -189,10 +191,9 @@ test('detail recycle bin prompt shows emptied confirmation after emptying bin', 
     const recycleDialog = page.getByRole('dialog', { name: 'Delete Complete', exact: true });
     await expect(recycleDialog).toBeVisible({ timeout: 15_000 });
     await recycleDialog.getByRole('button', { name: 'Empty Recycle Bin', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: 'Empty Recycle Bin', exact: true })
-      .getByRole('button', { name: 'Empty Recycle Bin', exact: true })
-      .click();
+    const emptyConfirm = page.getByRole('dialog', { name: 'Empty Recycle Bin', exact: true });
+    await emptyConfirm.getByLabel(/Type 1 to confirm/).fill('1');
+    await emptyConfirm.getByRole('button', { name: 'Empty Recycle Bin', exact: true }).click();
 
     await expect(
       recycleDialog.getByRole('status').filter({ hasText: 'Recycle bin emptied successfully.' }),
