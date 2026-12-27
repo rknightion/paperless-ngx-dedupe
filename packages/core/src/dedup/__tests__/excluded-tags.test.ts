@@ -144,3 +144,47 @@ it('preserves exclusion arrays through configuration backup import', async () =>
     'Synthetic tag',
   ]);
 });
+
+it('preserves the remaining pair when one member of a 3-member pending group gets an excluded tag during incremental analysis', async () => {
+  const text = Array.from({ length: 100 }, (_, i) => `syntheticword${i}`).join(' ');
+  for (const id of [1, 2, 3]) {
+    handle.db
+      .insert(document)
+      .values({
+        id: `doc-${id}`,
+        paperlessId: id,
+        title: 'Synthetic duplicate',
+        tagsJson: JSON.stringify(id === 1 ? ['skip'] : ['ordinary']),
+        syncedAt: '2024-01-01',
+      })
+      .run();
+    handle.db
+      .insert(documentContent)
+      .values({ documentId: `doc-${id}`, normalizedText: text, wordCount: 100 })
+      .run();
+  }
+
+  const pendingPaperlessIds = () =>
+    handle.sqlite
+      .prepare(
+        "SELECT d.paperless_id FROM duplicate_member m JOIN duplicate_group g ON g.id=m.group_id JOIN document d ON d.id=m.document_id WHERE g.status='pending' ORDER BY d.paperless_id",
+      )
+      .all();
+
+  await runAnalysis(handle.db, { force: true });
+  expect(pendingPaperlessIds()).toEqual([
+    { paperless_id: 1 },
+    { paperless_id: 2 },
+    { paperless_id: 3 },
+  ]);
+
+  // Exclude doc-1 while doc-2 and doc-3 stay completed with valid cached signatures.
+  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
+  const result = await runAnalysis(handle.db);
+  expect(result).toMatchObject({
+    groupsRemoved: 1,
+    groupsCreated: 1,
+    skipReasons: { excludedByTag: 1 },
+  });
+  expect(pendingPaperlessIds()).toEqual([{ paperless_id: 2 }, { paperless_id: 3 }]);
+});

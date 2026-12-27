@@ -1065,6 +1065,221 @@ describe('runAnalysis pipeline', () => {
       expect(doc.processingStatus).toBe('completed');
     }
   });
+
+  it('matches synthetic native PDF and OCR copies with ligatures, NFD accents, and line-wrap hyphens', async () => {
+    const pdfParagraph =
+      'Of\uFB01cial \uFB02owchart con\uFB01dentiality agreement dated 2025-01-01 reference 12-34 ' +
+      'between café partners regarding infrastructure maintenance verification compliance ' +
+      'schedule documentation audit trail summary deliverable';
+    const ocrParagraph =
+      'Official flowchart con-\nfidentiality agree-\r\nment dated 2025-01-01 reference 12-34 ' +
+      'between cafe\u0301 part-\nners regarding infra\u2010\nstructure main-\ntenance veri\u00AD\nfication ' +
+      'compli-\nance schedule docu-\nmentation audit trail summary deliv-\nerable';
+
+    const pdfFullText = Array.from({ length: 4 }, (_, i) => `${pdfParagraph} section${i}`).join(
+      '\n',
+    );
+    const ocrFullText = Array.from({ length: 4 }, (_, i) => `${ocrParagraph} section${i}`).join(
+      '\n',
+    );
+
+    const normPdf = normalizeText(pdfFullText);
+    const normOcr = normalizeText(ocrFullText);
+    expect(normPdf.normalizedText).toBe(normOcr.normalizedText);
+    expect(normPdf.contentHash).toBe(normOcr.contentHash);
+    expect(normPdf.normalizedText).toContain('2025-01-01');
+    expect(normPdf.normalizedText).toContain('12-34');
+
+    const now = new Date().toISOString();
+    const docPdf = db
+      .insert(document)
+      .values({ paperlessId: 101, title: 'PDF Copy', processingStatus: 'pending', syncedAt: now })
+      .returning({ id: document.id })
+      .get();
+    db.insert(documentContent)
+      .values({
+        documentId: docPdf.id,
+        fullText: pdfFullText,
+        normalizedText: normPdf.normalizedText,
+        wordCount: normPdf.wordCount,
+        contentHash: normPdf.contentHash,
+      })
+      .run();
+
+    const docOcr = db
+      .insert(document)
+      .values({ paperlessId: 102, title: 'OCR Copy', processingStatus: 'pending', syncedAt: now })
+      .returning({ id: document.id })
+      .get();
+    db.insert(documentContent)
+      .values({
+        documentId: docOcr.id,
+        fullText: ocrFullText,
+        normalizedText: normOcr.normalizedText,
+        wordCount: normOcr.wordCount,
+        contentHash: normOcr.contentHash,
+      })
+      .run();
+
+    const result = await runAnalysis(db);
+    expect(result.groupsCreated).toBe(1);
+
+    const members = db
+      .select({ documentId: duplicateMember.documentId })
+      .from(duplicateMember)
+      .all()
+      .map((m) => m.documentId)
+      .sort();
+    expect(members).toEqual([docPdf.id, docOcr.id].sort());
+  });
+
+  it('backfills stale normalizedText from full_text and clears stale signatures for already-synced rows', async () => {
+    const pdfParagraph =
+      'Of\uFB01cial \uFB02owchart con\uFB01dentiality agreement dated 2025-01-01 reference 12-34 ' +
+      'between café partners regarding infrastructure maintenance verification compliance ' +
+      'schedule documentation audit trail summary deliverable';
+    const ocrParagraph =
+      'Official flowchart con-\nfidentiality agree-\r\nment dated 2025-01-01 reference 12-34 ' +
+      'between cafe\u0301 part-\nners regarding infra\u2010\nstructure main-\ntenance veri\u00AD\nfication ' +
+      'compli-\nance schedule docu-\nmentation audit trail summary deliv-\nerable';
+
+    const pdfFullText = Array.from({ length: 4 }, (_, i) => `${pdfParagraph} part${i}`).join('\n');
+    const ocrFullText = Array.from({ length: 4 }, (_, i) => `${ocrParagraph} part${i}`).join('\n');
+
+    const legacyNormalize = (text: string) => {
+      const normalizedText = text.toLowerCase().replace(/\s+/g, ' ').trim();
+      const wordCount = normalizedText === '' ? 0 : normalizedText.split(' ').length;
+      const contentHash = createHash('sha256').update(normalizedText).digest('hex');
+      return { normalizedText, wordCount, contentHash };
+    };
+
+    const oldPdf = legacyNormalize(pdfFullText);
+    const oldOcr = legacyNormalize(ocrFullText);
+    expect(oldPdf.contentHash).not.toBe(oldOcr.contentHash);
+
+    const now = '2025-01-01T00:00:00.000Z';
+    const docPdf = db
+      .insert(document)
+      .values({
+        paperlessId: 201,
+        title: 'Synced PDF',
+        processingStatus: 'completed',
+        syncedAt: now,
+      })
+      .returning({ id: document.id })
+      .get();
+    db.insert(documentContent)
+      .values({
+        documentId: docPdf.id,
+        fullText: pdfFullText,
+        normalizedText: oldPdf.normalizedText,
+        wordCount: oldPdf.wordCount,
+        contentHash: oldPdf.contentHash,
+      })
+      .run();
+
+    const docOcr = db
+      .insert(document)
+      .values({
+        paperlessId: 202,
+        title: 'Synced OCR',
+        processingStatus: 'completed',
+        syncedAt: now,
+      })
+      .returning({ id: document.id })
+      .get();
+    db.insert(documentContent)
+      .values({
+        documentId: docOcr.id,
+        fullText: ocrFullText,
+        normalizedText: oldOcr.normalizedText,
+        wordCount: oldOcr.wordCount,
+        contentHash: oldOcr.contentHash,
+      })
+      .run();
+
+    // Legacy row without fullText must remain untouched.
+    const legacyNullText = generateText('unrelated legacy row without stored full text', 10);
+    const docLegacy = db
+      .insert(document)
+      .values({
+        paperlessId: 203,
+        title: 'Legacy No FullText',
+        processingStatus: 'completed',
+        syncedAt: now,
+      })
+      .returning({ id: document.id })
+      .get();
+    db.insert(documentContent)
+      .values({
+        documentId: docLegacy.id,
+        fullText: null,
+        normalizedText: legacyNullText,
+        wordCount: legacyNullText.split(' ').length,
+        contentHash: createHash('sha256').update(legacyNullText).digest('hex'),
+      })
+      .run();
+
+    const sigBytes = DEFAULT_DEDUP_CONFIG.numPermutations * 4;
+    db.insert(documentSignature)
+      .values([
+        {
+          documentId: docPdf.id,
+          minhashSignature: Buffer.alloc(sigBytes, 1),
+          algorithmVersion: '1.6.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: docOcr.id,
+          minhashSignature: Buffer.alloc(sigBytes, 2),
+          algorithmVersion: '1.6.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    const first = await runAnalysis(db);
+    expect(first.groupsCreated).toBe(1);
+
+    const expected = normalizeText(pdfFullText);
+    const pdfRow = db
+      .select()
+      .from(documentContent)
+      .where(eq(documentContent.documentId, docPdf.id))
+      .get()!;
+    const ocrRow = db
+      .select()
+      .from(documentContent)
+      .where(eq(documentContent.documentId, docOcr.id))
+      .get()!;
+    const legacyRow = db
+      .select()
+      .from(documentContent)
+      .where(eq(documentContent.documentId, docLegacy.id))
+      .get()!;
+
+    expect(pdfRow.normalizedText).toBe(expected.normalizedText);
+    expect(pdfRow.wordCount).toBe(expected.wordCount);
+    expect(pdfRow.contentHash).toBe(expected.contentHash);
+    expect(ocrRow.normalizedText).toBe(expected.normalizedText);
+    expect(ocrRow.wordCount).toBe(expected.wordCount);
+    expect(ocrRow.contentHash).toBe(expected.contentHash);
+    expect(legacyRow.normalizedText).toBe(legacyNullText);
+
+    const members = db
+      .select({ documentId: duplicateMember.documentId })
+      .from(duplicateMember)
+      .all()
+      .map((m) => m.documentId)
+      .sort();
+    expect(members).toEqual([docPdf.id, docOcr.id].sort());
+
+    // Subsequent incremental run should not re-backfill or regenerate signatures.
+    const second = await runAnalysis(db);
+    expect(second.signaturesGenerated).toBe(0);
+  });
 });
 
 describe('remembered pair decisions', () => {
