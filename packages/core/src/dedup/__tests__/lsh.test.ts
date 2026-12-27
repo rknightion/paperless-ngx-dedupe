@@ -26,16 +26,20 @@ describe('LSHIndex', () => {
     expect(index.getCandidates(signature)).toEqual(new Set(['synthetic-document']));
   });
 
-  it('indexes 20,000 unrelated signatures within 80 MB of heap', () => {
-    const signatures = Array.from({ length: 20_000 }, () => randomFillSync(new Uint32Array(256)));
-    const lsh = new LSHIndex(256, 32);
-    const before = getHeapStatistics().used_heap_size;
-    for (const [index, signature] of signatures.entries())
-      lsh.insert(`document-${index}`, signature);
-    const growth = getHeapStatistics().used_heap_size - before;
-    expect(growth).toBeLessThan(80 * 1024 * 1024);
-    expect(lsh.getCandidates(signatures[0])).toContain('document-0');
-  }, 60_000);
+  it.each([32, 42])(
+    'indexes 20,000 unrelated signatures within 80 MB of heap with %i bands',
+    (bands) => {
+      const signatures = Array.from({ length: 20_000 }, () => randomFillSync(new Uint32Array(256)));
+      const lsh = new LSHIndex(256, bands);
+      const before = getHeapStatistics().used_heap_size;
+      for (const [index, signature] of signatures.entries())
+        lsh.insert(`document-${index}`, signature);
+      const growth = getHeapStatistics().used_heap_size - before;
+      expect(growth).toBeLessThan(80 * 1024 * 1024);
+      expect(lsh.getCandidates(signatures[0])).toContain('document-0');
+    },
+    60_000,
+  );
 
   it('matches the original band hash candidate sets across boundary values', () => {
     const signatures = Array.from({ length: 100 }, () => randomFillSync(new Uint32Array(256)));

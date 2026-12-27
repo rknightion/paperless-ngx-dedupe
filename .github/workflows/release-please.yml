@@ -72,22 +72,3 @@ jobs:
       BAO_ADDR: ${{ secrets.BAO_ADDR }}
       TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
       TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}
-
-  # Edge build on every non-release push to main: publishes the :main multi-arch image
-  # (replaces the removed amd64-only ci.yml docker job — now multi-arch).
-  edge:
-    needs: release-please
-    if: needs.release-please.outputs.release_created != 'true'
-    permissions:
-      contents: write
-      packages: write
-      id-token: write
-      attestations: write
-      security-events: write
-    uses: ./.github/workflows/publish.yml
-    with:
-      release_tag: ""
-    secrets:
-      BAO_ADDR: ${{ secrets.BAO_ADDR }}
-      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
-      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}

@@ -5,7 +5,7 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { eq, inArray, count, sql } from 'drizzle-orm';
+import { and, eq, inArray, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
@@ -112,10 +112,36 @@ export async function runAnalysis(
 
     const allDocIds = new Set(allDocs.map((d) => d.id));
 
-    // Docs to process: pending-only or all if force
-    const docsToProcess = force ? allDocs : allDocs.filter((d) => d.processingStatus === 'pending');
+    // Load existing signatures before selecting incremental work so stale algorithm versions rebuild automatically
+    const existingSignatures = new Map<
+      string,
+      { numPermutations: number; algorithmVersion: string }
+    >();
+    if (!force) {
+      const sigs = db
+        .select({
+          documentId: documentSignature.documentId,
+          numPermutations: documentSignature.numPermutations,
+          algorithmVersion: documentSignature.algorithmVersion,
+        })
+        .from(documentSignature)
+        .all();
+      for (const sig of sigs) {
+        existingSignatures.set(sig.documentId, {
+          numPermutations: sig.numPermutations,
+          algorithmVersion: sig.algorithmVersion,
+        });
+      }
+    }
 
-    const docsToProcessIds = new Set(docsToProcess.map((d) => d.id));
+    // Docs to process: pending-only, plus any document whose stored signature used an older algorithm version (or all if force)
+    const docsToProcess = force
+      ? allDocs
+      : allDocs.filter((d) => {
+          if (d.processingStatus === 'pending') return true;
+          const existing = existingSignatures.get(d.id);
+          return existing !== undefined && existing.algorithmVersion !== ALGORITHM_VERSION;
+        });
 
     logger.info({ total: allDocs.length, toProcess: docsToProcess.length }, 'Documents loaded');
     await onProgress?.(
@@ -126,21 +152,6 @@ export async function runAnalysis(
     // Stage 3: Generate MinHash signatures
     let sigGenerated = 0;
     let sigReused = 0;
-
-    // Load existing signatures for reuse check
-    const existingSignatures = new Map<string, number>();
-    if (!force) {
-      const sigs = db
-        .select({
-          documentId: documentSignature.documentId,
-          numPermutations: documentSignature.numPermutations,
-        })
-        .from(documentSignature)
-        .all();
-      for (const sig of sigs) {
-        existingSignatures.set(sig.documentId, sig.numPermutations);
-      }
-    }
 
     const processedDocIds: string[] = [];
     const skippedDocIds: string[] = [...excludedDocIds];
@@ -154,8 +165,13 @@ export async function runAnalysis(
       const batchSucceededIds = new Set<string>();
 
       for (const doc of batch) {
-        // Check if signature already exists with matching numPermutations
-        if (!force && existingSignatures.get(doc.id) === config.numPermutations) {
+        // Check if signature already exists with matching numPermutations and algorithmVersion
+        const existing = existingSignatures.get(doc.id);
+        if (
+          !force &&
+          existing?.numPermutations === config.numPermutations &&
+          existing.algorithmVersion === ALGORITHM_VERSION
+        ) {
           sigReused++;
           batchSucceededIds.add(doc.id);
         } else {
@@ -187,19 +203,27 @@ export async function runAnalysis(
           numPermutations: number;
           createdAt: string;
         }> = [];
+        const obsoleteSignatureIds: string[] = [];
         const now = new Date().toISOString();
+        const markSkipped = (docId: string) => {
+          skippedDocIds.push(docId);
+          // Delete any prior signature so ineligible stale/changed docs don't retry every run.
+          if (force || existingSignatures.has(docId)) {
+            obsoleteSignatureIds.push(docId);
+          }
+        };
 
         for (const doc of docsNeedingContent) {
           const content = contentByDocId.get(doc.id);
 
           if (!content || !content.normalizedText) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipNoContent++;
             continue;
           }
 
           if ((content.wordCount ?? 0) < config.minWords) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipTooShort++;
             continue;
           }
@@ -210,7 +234,7 @@ export async function runAnalysis(
             config.minWords,
           );
           if (!shingles) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipShinglesFailed++;
             continue;
           }
@@ -227,20 +251,39 @@ export async function runAnalysis(
           batchSucceededIds.add(doc.id);
         }
 
-        if (pendingSignatures.length > 0) {
+        const versionRebuildIds = !force
+          ? docsNeedingContent.filter((d) => d.processingStatus !== 'pending').map((d) => d.id)
+          : [];
+
+        if (pendingSignatures.length > 0 || obsoleteSignatureIds.length > 0) {
           db.transaction((tx) => {
-            tx.insert(documentSignature)
-              .values(pendingSignatures)
-              .onConflictDoUpdate({
-                target: documentSignature.documentId,
-                set: {
-                  minhashSignature: sql`excluded.minhash_signature`,
-                  algorithmVersion: sql`excluded.algorithm_version`,
-                  numPermutations: sql`excluded.num_permutations`,
-                  createdAt: sql`excluded.created_at`,
-                },
-              })
-              .run();
+            // Keep rebuilt/invalidated documents pending until Stage 9 completes so an
+            // interrupted upgrade run retains its reconciliation scope on the next run.
+            if (versionRebuildIds.length > 0) {
+              tx.update(document)
+                .set({ processingStatus: 'pending' })
+                .where(inArray(document.id, versionRebuildIds))
+                .run();
+            }
+            if (obsoleteSignatureIds.length > 0) {
+              tx.delete(documentSignature)
+                .where(inArray(documentSignature.documentId, obsoleteSignatureIds))
+                .run();
+            }
+            if (pendingSignatures.length > 0) {
+              tx.insert(documentSignature)
+                .values(pendingSignatures)
+                .onConflictDoUpdate({
+                  target: documentSignature.documentId,
+                  set: {
+                    minhashSignature: sql`excluded.minhash_signature`,
+                    algorithmVersion: sql`excluded.algorithm_version`,
+                    numPermutations: sql`excluded.num_permutations`,
+                    createdAt: sql`excluded.created_at`,
+                  },
+                })
+                .run();
+            }
           });
           sigGenerated += pendingSignatures.length;
         }
@@ -291,7 +334,12 @@ export async function runAnalysis(
             minhashSignature: documentSignature.minhashSignature,
           })
           .from(documentSignature)
-          .where(eq(documentSignature.numPermutations, config.numPermutations))
+          .where(
+            and(
+              eq(documentSignature.numPermutations, config.numPermutations),
+              eq(documentSignature.algorithmVersion, ALGORITHM_VERSION),
+            ),
+          )
           .all();
 
         const idx = new LSHIndex(config.numPermutations, config.numBands);
@@ -367,9 +415,9 @@ export async function runAnalysis(
     // Stage 5: Find candidate pairs
     await onProgress?.(0.5, 'Finding candidate pairs...');
 
-    let searchDocIds = force
-      ? [...allDocIds]
-      : processedDocIds.filter((id) => docsToProcessIds.has(id));
+    // Include skipped docsToProcess (e.g. invalidated stale-version docs) so Stage 5 expands
+    // their pending groups for remaining members and Stage 8 reconciles stale groups.
+    let searchDocIds = force ? [...allDocIds] : docsToProcess.map((d) => d.id);
 
     let candidatePairCount = 0;
     const filteredPairs: { docId1: string; docId2: string; jaccard: number }[] = [];

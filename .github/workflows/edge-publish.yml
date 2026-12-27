@@ -1,0 +1,43 @@
+name: edge-publish
+
+# Publishes the :main edge image after CI succeeds on main.
+# `workflows:` matches the workflow's `name:` field in ci.yml, not its filename.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only push events on main from this repository pass the job gate below
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  # Serialise valid main edge publishes (cancel-in-progress: false). Rejected or superseded
+  # workflow_run triggers get a per-run group so they cannot queue behind or evict a valid run.
+  group: edge-publish-${{ (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha) && github.ref || format('noop-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish edge image
+    # Require head_sha == github.sha so superseded commits are skipped and container-publish's
+    # merge job (which derives main-<sha> tags from github.sha) stays aligned with checkout-ref.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      release_tag: ""
+      checkout-ref: ${{ github.event.workflow_run.head_sha }}
+    secrets:
+      BAO_ADDR: ${{ secrets.BAO_ADDR }}
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}

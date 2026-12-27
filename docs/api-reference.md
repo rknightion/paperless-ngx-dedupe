@@ -450,7 +450,7 @@ Legacy field name `confidenceWeightDiscriminative` is accepted and automatically
 {
   "data": {
     "numPermutations": 256,
-    "numBands": 32,
+    "numBands": 42,
     "ngramSize": 3,
     "minWords": 20,
     "similarityThreshold": 0.75,
