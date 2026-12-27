@@ -5,7 +5,7 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { eq, inArray, count, sql } from 'drizzle-orm';
+import { and, eq, inArray, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
@@ -112,8 +112,36 @@ export async function runAnalysis(
 
     const allDocIds = new Set(allDocs.map((d) => d.id));
 
-    // Docs to process: pending-only or all if force
-    const docsToProcess = force ? allDocs : allDocs.filter((d) => d.processingStatus === 'pending');
+    // Load existing signatures before selecting incremental work so stale algorithm versions rebuild automatically
+    const existingSignatures = new Map<
+      string,
+      { numPermutations: number; algorithmVersion: string }
+    >();
+    if (!force) {
+      const sigs = db
+        .select({
+          documentId: documentSignature.documentId,
+          numPermutations: documentSignature.numPermutations,
+          algorithmVersion: documentSignature.algorithmVersion,
+        })
+        .from(documentSignature)
+        .all();
+      for (const sig of sigs) {
+        existingSignatures.set(sig.documentId, {
+          numPermutations: sig.numPermutations,
+          algorithmVersion: sig.algorithmVersion,
+        });
+      }
+    }
+
+    // Docs to process: pending-only, plus any document whose stored signature used an older algorithm version (or all if force)
+    const docsToProcess = force
+      ? allDocs
+      : allDocs.filter((d) => {
+          if (d.processingStatus === 'pending') return true;
+          const existing = existingSignatures.get(d.id);
+          return existing !== undefined && existing.algorithmVersion !== ALGORITHM_VERSION;
+        });
 
     const docsToProcessIds = new Set(docsToProcess.map((d) => d.id));
 
@@ -127,21 +155,6 @@ export async function runAnalysis(
     let sigGenerated = 0;
     let sigReused = 0;
 
-    // Load existing signatures for reuse check
-    const existingSignatures = new Map<string, number>();
-    if (!force) {
-      const sigs = db
-        .select({
-          documentId: documentSignature.documentId,
-          numPermutations: documentSignature.numPermutations,
-        })
-        .from(documentSignature)
-        .all();
-      for (const sig of sigs) {
-        existingSignatures.set(sig.documentId, sig.numPermutations);
-      }
-    }
-
     const processedDocIds: string[] = [];
     const skippedDocIds: string[] = [...excludedDocIds];
     let skipNoContent = 0;
@@ -154,8 +167,13 @@ export async function runAnalysis(
       const batchSucceededIds = new Set<string>();
 
       for (const doc of batch) {
-        // Check if signature already exists with matching numPermutations
-        if (!force && existingSignatures.get(doc.id) === config.numPermutations) {
+        // Check if signature already exists with matching numPermutations and algorithmVersion
+        const existing = existingSignatures.get(doc.id);
+        if (
+          !force &&
+          existing?.numPermutations === config.numPermutations &&
+          existing.algorithmVersion === ALGORITHM_VERSION
+        ) {
           sigReused++;
           batchSucceededIds.add(doc.id);
         } else {
@@ -291,7 +309,12 @@ export async function runAnalysis(
             minhashSignature: documentSignature.minhashSignature,
           })
           .from(documentSignature)
-          .where(eq(documentSignature.numPermutations, config.numPermutations))
+          .where(
+            and(
+              eq(documentSignature.numPermutations, config.numPermutations),
+              eq(documentSignature.algorithmVersion, ALGORITHM_VERSION),
+            ),
+          )
           .all();
 
         const idx = new LSHIndex(config.numPermutations, config.numBands);

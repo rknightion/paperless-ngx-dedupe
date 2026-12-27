@@ -1020,7 +1020,7 @@
               <div class="text-muted flex items-center gap-1.5 text-sm">
                 <label for="num-perms">Permutations</label>
                 <InfoIcon
-                  text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Must evenly divide by LSH Bands. Default: 256."
+                  text="Number of hash functions in the MinHash signature. More permutations = more accurate Jaccard estimates but slower processing. Even division uses every signature position; uneven division is also allowed. Default: 256."
                   position="top"
                   label="More information about Permutations"
                 />
@@ -1038,7 +1038,7 @@
               <div class="text-muted flex items-center gap-1.5 text-sm">
                 <label for="num-bands">LSH Bands</label>
                 <InfoIcon
-                  text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons to score. Must evenly divide Permutations. Default: 32."
+                  text="Number of bands for Locality-Sensitive Hashing. More bands = more candidate pairs found (higher recall) but more comparisons and memory. Even division uses every signature position; uneven division is also allowed. Default: 42."
                   position="top"
                   label="More information about LSH Bands"
                 />
