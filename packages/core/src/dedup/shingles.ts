@@ -14,8 +14,21 @@ export function fnv1a32(str: string): number {
   return hash >>> 0;
 }
 
+/**
+ * Normalise punctuation, symbols, compatibility ligatures, and case for shingling
+ * without altering the stored normalizedText or exact contentHash.
+ */
+function normalizeForShingles(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ');
+}
+
 export function textToShingles(text: string, ngramSize = 3, minWords = 20): Set<number> | null {
-  const words = text.split(/\s+/).filter((w) => w.length > 0);
+  const words = normalizeForShingles(text)
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
   if (words.length < minWords) {
     return null;
   }
