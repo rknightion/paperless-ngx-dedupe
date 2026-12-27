@@ -119,9 +119,11 @@ for (const surface of ['detail', 'bulk', 'wizard', 'deleted queue'])
       if (surface === 'wizard') {
         await undo.click();
         await confirm.getByRole('button', { name: 'Restore documents', exact: true }).click();
+        // Source: rknightion/paperless-ngx-dedupe#1448 — retried Undo reports documents already
+        // back in Paperless as already restored instead of missing from the recycle bin.
         await expect(
           page.getByRole('status').filter({
-            hasText: 'Nothing to restore. 1 document is no longer in the recycle bin.',
+            hasText: '1 document already restored.',
           }),
         ).toBeVisible({ timeout: 15000 });
       }
@@ -131,3 +133,75 @@ for (const surface of ['detail', 'bulk', 'wizard', 'deleted queue'])
       await request.post('http://localhost:18923/__control__/reset');
     }
   });
+
+test('detail recycle bin prompt refreshes trash count after undo', async ({
+  page,
+  request,
+  seedDB,
+  clearDB,
+}) => {
+  const seed = seedDB();
+  await request.post('http://localhost:18923/__control__/reset');
+  try {
+    await page.goto(`/duplicates/${seed.groupIds[0]}`);
+    await page.getByRole('button', { name: 'Delete Duplicates', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Delete Non-Primary Documents', exact: true })
+      .getByRole('button', { name: 'Delete Documents', exact: true })
+      .click();
+
+    const recycleDialog = page.getByRole('dialog', { name: 'Delete Complete', exact: true });
+    await expect(recycleDialog).toBeVisible({ timeout: 15_000 });
+    await expect(recycleDialog.getByText('1 document currently in the recycle bin.')).toBeVisible();
+
+    await recycleDialog.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Restore deletion run', exact: true })
+      .getByRole('button', { name: 'Restore documents', exact: true })
+      .click();
+    await expect(
+      recycleDialog.getByRole('status').filter({ hasText: 'Restored 1 document' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(recycleDialog.getByText('The recycle bin is empty.')).toBeVisible();
+    await expect(
+      recycleDialog.getByRole('button', { name: 'Empty Recycle Bin', exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    clearDB();
+    await request.post('http://localhost:18923/__control__/reset');
+  }
+});
+
+test('detail recycle bin prompt shows emptied confirmation after emptying bin', async ({
+  page,
+  request,
+  seedDB,
+  clearDB,
+}) => {
+  const seed = seedDB();
+  await request.post('http://localhost:18923/__control__/reset');
+  try {
+    await page.goto(`/duplicates/${seed.groupIds[0]}`);
+    await page.getByRole('button', { name: 'Delete Duplicates', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Delete Non-Primary Documents', exact: true })
+      .getByRole('button', { name: 'Delete Documents', exact: true })
+      .click();
+
+    const recycleDialog = page.getByRole('dialog', { name: 'Delete Complete', exact: true });
+    await expect(recycleDialog).toBeVisible({ timeout: 15_000 });
+    await recycleDialog.getByRole('button', { name: 'Empty Recycle Bin', exact: true }).click();
+    const emptyConfirm = page.getByRole('dialog', { name: 'Empty Recycle Bin', exact: true });
+    await emptyConfirm.getByLabel(/Type 1 to confirm/).fill('1');
+    await emptyConfirm.getByRole('button', { name: 'Empty Recycle Bin', exact: true }).click();
+
+    await expect(
+      recycleDialog.getByRole('status').filter({ hasText: 'Recycle bin emptied successfully.' }),
+    ).toBeVisible();
+    await expect(recycleDialog.getByText('The recycle bin is empty.')).toHaveCount(0);
+    await expect(recycleDialog.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+  } finally {
+    clearDB();
+    await request.post('http://localhost:18923/__control__/reset');
+  }
+});

@@ -5,17 +5,22 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { eq, inArray, count, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
-import { syncState } from '../schema/sqlite/app.js';
+import { appConfig, syncState } from '../schema/sqlite/app.js';
 import { createLogger } from '../logger.js';
+import { NORMALIZATION_VERSION, normalizeText } from '../sync/normalize.js';
 import { textToShingles } from './shingles.js';
 import { MinHash } from './minhash.js';
 import { LSHIndex } from './lsh.js';
 import { computeSimilarityScore } from './scoring.js';
-import { emptyDiscriminativeTokens, extractDiscriminativeTokens } from './discriminative.js';
+import {
+  emptyDiscriminativeTokens,
+  extractDiscriminativeTokens,
+  MAX_DISCRIMINATIVE_TEXT_CHARS,
+} from './discriminative.js';
 import { sampleText } from './fuzzy.js';
 import { UnionFind } from './union-find.js';
 import { getDedupConfig } from './config.js';
@@ -42,6 +47,130 @@ const SIGNATURE_BATCH_SIZE = 50;
 const GROUP_WRITE_BATCH_SIZE = 50;
 const MEMBER_INSERT_BATCH_SIZE = 100;
 const SQL_VARIABLE_LIMIT = 500;
+const BACKFILL_BATCH_SIZE = 500;
+const NORMALIZATION_VERSION_KEY = 'dedup.normalizationVersion';
+
+/**
+ * Re-normalizes stored `document_content.full_text` rows locally when the text
+ * normalization version advances, clearing stale signatures and re-queuing
+ * changed rows without re-fetching from Paperless.
+ */
+async function backfillNormalizationIfNeeded(
+  db: AppDatabase,
+  logger: ReturnType<typeof createLogger>,
+  onProgress?: AnalysisOptions['onProgress'],
+): Promise<void> {
+  const versionRow = db
+    .select({ value: appConfig.value })
+    .from(appConfig)
+    .where(eq(appConfig.key, NORMALIZATION_VERSION_KEY))
+    .get();
+  const storedVersion = versionRow ? Number(versionRow.value) : 0;
+  if (Number.isFinite(storedVersion) && storedVersion >= NORMALIZATION_VERSION) {
+    return;
+  }
+
+  let lastId: string | null = null;
+  let updatedRows = 0;
+
+  while (true) {
+    const batch = db
+      .select({
+        id: documentContent.id,
+        documentId: documentContent.documentId,
+        fullText: documentContent.fullText,
+        normalizedText: documentContent.normalizedText,
+        wordCount: documentContent.wordCount,
+        contentHash: documentContent.contentHash,
+      })
+      .from(documentContent)
+      .where(
+        lastId === null
+          ? isNotNull(documentContent.fullText)
+          : and(isNotNull(documentContent.fullText), gt(documentContent.id, lastId)),
+      )
+      .orderBy(asc(documentContent.id))
+      .limit(BACKFILL_BATCH_SIZE)
+      .all();
+
+    if (batch.length === 0) break;
+    lastId = batch[batch.length - 1].id;
+
+    const contentUpdates: Array<{
+      id: string;
+      documentId: string;
+      normalizedText: string;
+      wordCount: number;
+      contentHash: string;
+    }> = [];
+
+    for (const row of batch) {
+      if (row.fullText === null) continue;
+      const next = normalizeText(row.fullText);
+      if (
+        next.normalizedText !== row.normalizedText ||
+        next.wordCount !== (row.wordCount ?? 0) ||
+        next.contentHash !== row.contentHash
+      ) {
+        contentUpdates.push({
+          id: row.id,
+          documentId: row.documentId,
+          ...next,
+        });
+      }
+    }
+
+    if (contentUpdates.length > 0) {
+      const changedDocIds = contentUpdates.map((u) => u.documentId);
+      db.transaction((tx) => {
+        for (const update of contentUpdates) {
+          tx.update(documentContent)
+            .set({
+              normalizedText: update.normalizedText,
+              wordCount: update.wordCount,
+              contentHash: update.contentHash,
+            })
+            .where(eq(documentContent.id, update.id))
+            .run();
+        }
+        tx.delete(documentSignature)
+          .where(inArray(documentSignature.documentId, changedDocIds))
+          .run();
+        tx.update(document)
+          .set({ processingStatus: 'pending' })
+          .where(inArray(document.id, changedDocIds))
+          .run();
+      });
+      updatedRows += contentUpdates.length;
+      await onProgress?.(0.01, `Backfilling normalized text (${updatedRows} updated)...`);
+    }
+
+    if (batch.length < BACKFILL_BATCH_SIZE) break;
+  }
+
+  const now = new Date().toISOString();
+  db.insert(appConfig)
+    .values({
+      key: NORMALIZATION_VERSION_KEY,
+      value: String(NORMALIZATION_VERSION),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: appConfig.key,
+      set: {
+        value: String(NORMALIZATION_VERSION),
+        updatedAt: now,
+      },
+    })
+    .run();
+
+  if (updatedRows > 0) {
+    logger.info(
+      { updatedRows, normalizationVersion: NORMALIZATION_VERSION },
+      'Backfilled document normalization',
+    );
+  }
+}
 
 export async function runAnalysis(
   db: AppDatabase,
@@ -74,6 +203,8 @@ export async function runAnalysis(
     await onProgress?.(0.0, 'Loading configuration...');
     const config = getDedupConfig(db);
     logger.info({ config, force }, 'Analysis started');
+
+    await backfillNormalizationIfNeeded(db, logger, onProgress);
 
     // Stage 2: Load documents
     await onProgress?.(0.02, 'Loading documents...');
@@ -108,10 +239,36 @@ export async function runAnalysis(
 
     const allDocIds = new Set(allDocs.map((d) => d.id));
 
-    // Docs to process: pending-only or all if force
-    const docsToProcess = force ? allDocs : allDocs.filter((d) => d.processingStatus === 'pending');
+    // Load existing signatures before selecting incremental work so stale algorithm versions rebuild automatically
+    const existingSignatures = new Map<
+      string,
+      { numPermutations: number; algorithmVersion: string }
+    >();
+    if (!force) {
+      const sigs = db
+        .select({
+          documentId: documentSignature.documentId,
+          numPermutations: documentSignature.numPermutations,
+          algorithmVersion: documentSignature.algorithmVersion,
+        })
+        .from(documentSignature)
+        .all();
+      for (const sig of sigs) {
+        existingSignatures.set(sig.documentId, {
+          numPermutations: sig.numPermutations,
+          algorithmVersion: sig.algorithmVersion,
+        });
+      }
+    }
 
-    const docsToProcessIds = new Set(docsToProcess.map((d) => d.id));
+    // Docs to process: pending-only, plus any document whose stored signature used an older algorithm version (or all if force)
+    const docsToProcess = force
+      ? allDocs
+      : allDocs.filter((d) => {
+          if (d.processingStatus === 'pending') return true;
+          const existing = existingSignatures.get(d.id);
+          return existing !== undefined && existing.algorithmVersion !== ALGORITHM_VERSION;
+        });
 
     logger.info({ total: allDocs.length, toProcess: docsToProcess.length }, 'Documents loaded');
     await onProgress?.(
@@ -122,21 +279,6 @@ export async function runAnalysis(
     // Stage 3: Generate MinHash signatures
     let sigGenerated = 0;
     let sigReused = 0;
-
-    // Load existing signatures for reuse check
-    const existingSignatures = new Map<string, number>();
-    if (!force) {
-      const sigs = db
-        .select({
-          documentId: documentSignature.documentId,
-          numPermutations: documentSignature.numPermutations,
-        })
-        .from(documentSignature)
-        .all();
-      for (const sig of sigs) {
-        existingSignatures.set(sig.documentId, sig.numPermutations);
-      }
-    }
 
     const processedDocIds: string[] = [];
     const skippedDocIds: string[] = [...excludedDocIds];
@@ -150,8 +292,13 @@ export async function runAnalysis(
       const batchSucceededIds = new Set<string>();
 
       for (const doc of batch) {
-        // Check if signature already exists with matching numPermutations
-        if (!force && existingSignatures.get(doc.id) === config.numPermutations) {
+        // Check if signature already exists with matching numPermutations and algorithmVersion
+        const existing = existingSignatures.get(doc.id);
+        if (
+          !force &&
+          existing?.numPermutations === config.numPermutations &&
+          existing.algorithmVersion === ALGORITHM_VERSION
+        ) {
           sigReused++;
           batchSucceededIds.add(doc.id);
         } else {
@@ -183,19 +330,27 @@ export async function runAnalysis(
           numPermutations: number;
           createdAt: string;
         }> = [];
+        const obsoleteSignatureIds: string[] = [];
         const now = new Date().toISOString();
+        const markSkipped = (docId: string) => {
+          skippedDocIds.push(docId);
+          // Delete any prior signature so ineligible stale/changed docs don't retry every run.
+          if (force || existingSignatures.has(docId)) {
+            obsoleteSignatureIds.push(docId);
+          }
+        };
 
         for (const doc of docsNeedingContent) {
           const content = contentByDocId.get(doc.id);
 
           if (!content || !content.normalizedText) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipNoContent++;
             continue;
           }
 
           if ((content.wordCount ?? 0) < config.minWords) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipTooShort++;
             continue;
           }
@@ -206,7 +361,7 @@ export async function runAnalysis(
             config.minWords,
           );
           if (!shingles) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipShinglesFailed++;
             continue;
           }
@@ -223,20 +378,39 @@ export async function runAnalysis(
           batchSucceededIds.add(doc.id);
         }
 
-        if (pendingSignatures.length > 0) {
+        const versionRebuildIds = !force
+          ? docsNeedingContent.filter((d) => d.processingStatus !== 'pending').map((d) => d.id)
+          : [];
+
+        if (pendingSignatures.length > 0 || obsoleteSignatureIds.length > 0) {
           db.transaction((tx) => {
-            tx.insert(documentSignature)
-              .values(pendingSignatures)
-              .onConflictDoUpdate({
-                target: documentSignature.documentId,
-                set: {
-                  minhashSignature: sql`excluded.minhash_signature`,
-                  algorithmVersion: sql`excluded.algorithm_version`,
-                  numPermutations: sql`excluded.num_permutations`,
-                  createdAt: sql`excluded.created_at`,
-                },
-              })
-              .run();
+            // Keep rebuilt/invalidated documents pending until Stage 9 completes so an
+            // interrupted upgrade run retains its reconciliation scope on the next run.
+            if (versionRebuildIds.length > 0) {
+              tx.update(document)
+                .set({ processingStatus: 'pending' })
+                .where(inArray(document.id, versionRebuildIds))
+                .run();
+            }
+            if (obsoleteSignatureIds.length > 0) {
+              tx.delete(documentSignature)
+                .where(inArray(documentSignature.documentId, obsoleteSignatureIds))
+                .run();
+            }
+            if (pendingSignatures.length > 0) {
+              tx.insert(documentSignature)
+                .values(pendingSignatures)
+                .onConflictDoUpdate({
+                  target: documentSignature.documentId,
+                  set: {
+                    minhashSignature: sql`excluded.minhash_signature`,
+                    algorithmVersion: sql`excluded.algorithm_version`,
+                    numPermutations: sql`excluded.num_permutations`,
+                    createdAt: sql`excluded.created_at`,
+                  },
+                })
+                .run();
+            }
           });
           sigGenerated += pendingSignatures.length;
         }
@@ -287,7 +461,12 @@ export async function runAnalysis(
             minhashSignature: documentSignature.minhashSignature,
           })
           .from(documentSignature)
-          .where(eq(documentSignature.numPermutations, config.numPermutations))
+          .where(
+            and(
+              eq(documentSignature.numPermutations, config.numPermutations),
+              eq(documentSignature.algorithmVersion, ALGORITHM_VERSION),
+            ),
+          )
           .all();
 
         const idx = new LSHIndex(config.numPermutations, config.numBands);
@@ -363,9 +542,9 @@ export async function runAnalysis(
     // Stage 5: Find candidate pairs
     await onProgress?.(0.5, 'Finding candidate pairs...');
 
-    let searchDocIds = force
-      ? [...allDocIds]
-      : processedDocIds.filter((id) => docsToProcessIds.has(id));
+    // Include skipped docsToProcess (e.g. invalidated stale-version docs) so Stage 5 expands
+    // their pending groups for remaining members and Stage 8 reconciles stale groups.
+    let searchDocIds = force ? [...allDocIds] : docsToProcess.map((d) => d.id);
 
     let candidatePairCount = 0;
     const filteredPairs: { docId1: string; docId2: string; jaccard: number }[] = [];
@@ -385,6 +564,12 @@ export async function runAnalysis(
         }
       }
     };
+
+    if (!force) {
+      for (const excludedId of excludedDocIds) {
+        expandPendingGroups(excludedId);
+      }
+    }
 
     for (let i = 0; i < queue.length; i++) {
       const docId = queue[i];
@@ -467,6 +652,10 @@ export async function runAnalysis(
 
     // Load sampled text for fuzzy and discriminative scoring
     if (weights.fuzzy > 0 || weights.discriminativePenaltyStrength > 0) {
+      const discriminativeSampleSize = Math.max(
+        config.fuzzySampleSize,
+        MAX_DISCRIMINATIVE_TEXT_CHARS,
+      );
       for (let i = 0; i < scoringDocIdArray.length; i += SQL_VARIABLE_LIMIT) {
         const batch = scoringDocIdArray.slice(i, i + SQL_VARIABLE_LIMIT);
         const rows = db
@@ -483,7 +672,9 @@ export async function runAnalysis(
           if (data && row.normalizedText) {
             data.normalizedText = sampleText(row.normalizedText, config.fuzzySampleSize);
             data.sortedTokens = data.normalizedText.split(/\s+/).filter(Boolean).sort().join(' ');
-            data.discriminativeTokens = extractDiscriminativeTokens(data.normalizedText);
+            data.discriminativeTokens = extractDiscriminativeTokens(
+              sampleText(row.normalizedText, discriminativeSampleSize),
+            );
           }
         }
 

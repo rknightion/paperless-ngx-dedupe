@@ -5,7 +5,7 @@
     ".agents/skills/audit-performance/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/audit-performance/SKILL.md": "4904d5c24de53f4341fc9d36e87781cad34b2106f3679ede1584bc6ffceba08c",
     ".agents/skills/audit-tests/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
-    ".agents/skills/audit-tests/SKILL.md": "25cf914e1acfcf4b7c5199bc5e38dfe50400c6b7af987fd47142e21d070916b2",
+    ".agents/skills/audit-tests/SKILL.md": "f6669995da031d2dd79ed5b386c219182195940aad44f5b7971df22f54b5974b",
     ".agents/skills/commit-and-pr/LICENSE": "96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd",
     ".agents/skills/commit-and-pr/SKILL.md": "85a270e7b507807cd018a6a0305a1dbf379255234de336964bf04dcb04b841c4",
     ".agents/skills/diagnosing-bugs/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
@@ -37,6 +37,6 @@
   },
   "ref": "main",
   "schema": 1,
-  "sha": "43ae150aec39e78042ae49111ae2dec94494efae",
+  "sha": "72f0d75f6b9487b51ac391922f3288a73c966082",
   "source": "rknightion/.github"
 }

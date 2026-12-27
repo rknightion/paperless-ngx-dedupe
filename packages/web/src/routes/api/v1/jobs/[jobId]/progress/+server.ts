@@ -1,4 +1,4 @@
-import { getJob } from '@paperless-dedupe/core';
+import { getJobForDelivery } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 
 function parseResultJson(raw: string | null | undefined): Record<string, unknown> {
@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const jobId = params.jobId;
   const db = locals.db;
 
-  const initialJob = getJob(db, jobId);
+  const initialJob = getJobForDelivery(db, jobId);
   if (!initialJob) {
     return new Response(
       JSON.stringify({ error: { code: 'NOT_FOUND', message: `Job '${jobId}' not found` } }),
@@ -75,7 +75,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       // Poll every 500ms
       state.intervalId = setInterval(() => {
         try {
-          const currentJob = getJob(db, jobId);
+          const currentJob = getJobForDelivery(db, jobId);
 
           if (!currentJob) {
             sendEvent('complete', { progress: 0, message: 'Job not found', status: 'failed' });

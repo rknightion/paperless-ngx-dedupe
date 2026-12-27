@@ -495,4 +495,202 @@ test.describe('Bulk Operations Wizard', () => {
     await nextButton.click();
     await expect(page.getByText('Review Matching Groups', { exact: true })).toBeVisible();
   });
+
+  test('threshold change preserves still-matching exclusions, prunes below-threshold exclusions, and notifies', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+
+    await page.goto('/duplicates/wizard');
+    await expect(page.getByText('3 pending groups match this threshold')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByText('Review Matching Groups', { exact: true })).toBeVisible();
+
+    // Exclude Alpha (99%) and Gamma (96%), leaving Beta (98%) selected.
+    await page.getByLabel('Include Synthetic Kept Alpha').uncheck();
+    await page.getByLabel('Include Synthetic Kept Gamma').uncheck();
+    await expect(page.getByText('Selected: 1 of 3')).toBeVisible();
+
+    // Raise threshold to 97%: Alpha stays excluded, Gamma is pruned with a clear notice.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('#threshold-range').fill('97');
+    await expect(page.getByText('2 pending groups match this threshold')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await expect(page.getByLabel('Include Synthetic Kept Alpha')).not.toBeChecked();
+    await expect(page.getByLabel('Include Synthetic Kept Beta')).toBeChecked();
+    await expect(page.getByText('Selected: 1 of 2')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('kept 1 excluded group');
+    await expect(page.getByRole('status')).toContainText('removed 1');
+
+    // Lower threshold back to 95%: Alpha remains excluded and the notice confirms retention.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('#threshold-range').fill('95');
+    await expect(page.getByText('3 pending groups match this threshold')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await expect(page.getByLabel('Include Synthetic Kept Alpha')).not.toBeChecked();
+    await expect(page.getByLabel('Include Synthetic Kept Gamma')).toBeChecked();
+    await expect(page.getByText('Selected: 2 of 3')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('kept 1 excluded group');
+  });
+
+  test('surfaces HTTP errors for match count, group list, and expanded members without caching failed loads', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+
+    let countCalls = 0;
+    let listCalls = 0;
+    let alphaDetailCalls = 0;
+
+    await page.route('**/api/v1/duplicates?*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('limit') === '1') {
+        countCalls += 1;
+        if (countCalls === 1) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: { code: 'INTERNAL_ERROR', message: 'Synthetic match count outage' },
+            }),
+          });
+          return;
+        }
+      } else if (url.searchParams.get('limit') === '10') {
+        listCalls += 1;
+        if (listCalls === 1) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: { code: 'INTERNAL_ERROR', message: 'Synthetic groups outage' },
+            }),
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
+
+    await page.route('**/api/v1/duplicates/wiz-group-a?light=true', async (route) => {
+      alphaDetailCalls += 1;
+      if (alphaDetailCalls === 1) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: { code: 'INTERNAL_ERROR', message: 'Synthetic member outage' },
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto('/duplicates/wizard');
+    await expect(page.getByRole('alert')).toContainText('Synthetic match count outage');
+    await expect(page.getByText(/pending groups match this threshold/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByText('3 pending groups match this threshold')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Synthetic groups outage');
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByText('Selected: 3 of 3')).toBeVisible();
+
+    await page.getByTitle('Expanded view').click();
+    await expect(page.getByRole('alert')).toContainText('Synthetic member outage');
+    expect(alphaDetailCalls).toBe(1);
+
+    // Failed member loads must not be cached as empty; toggling back retries and succeeds.
+    await page.getByTitle('Condensed view').click();
+    await page.getByTitle('Expanded view').click();
+    await expect.poll(() => alphaDetailCalls).toBe(2);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByText('Vendor Alpha').first()).toBeVisible();
+  });
+
+  test('Step 4 keeps deletion preview on retryable JOB_ALREADY_RUNNING 409 and discards on stale CONFLICT 409', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+
+    let previewRequests = 0;
+    let deleteRequests = 0;
+    const submittedTokens: string[] = [];
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      previewRequests += 1;
+      const response = await route.fetch();
+      await route.fulfill({ response });
+    });
+
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      deleteRequests += 1;
+      submittedTokens.push(route.request().postDataJSON().planToken);
+      if (deleteRequests === 1) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: {
+              code: 'JOB_ALREADY_RUNNING',
+              message: 'The operation is already running',
+              retryable: true,
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'CONFLICT',
+            message: 'Conflict',
+            retryable: false,
+          },
+        }),
+      });
+    });
+
+    await page.goto('/duplicates/wizard');
+    await expect(page.getByText('3 pending groups match this threshold')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.locator('div.font-medium', { hasText: 'Delete Non-Primary Documents' }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    const reviewSection = page.getByRole('region', { name: 'Reviewed deletion plan' });
+    await expect(reviewSection).toContainText('Primary kept: Synthetic Kept Alpha');
+
+    await page.getByLabel('I understand this action affects 3 groups').check();
+    await page
+      .getByLabel('I understand deleted documents will be moved to the Paperless-NGX recycle bin')
+      .check();
+
+    const executeButton = page.getByRole('button', { name: 'Execute', exact: true });
+    await executeButton.click();
+
+    // Retryable JOB_ALREADY_RUNNING 409 keeps the preview and allows immediate retry with the same token.
+    await expect(reviewSection).toContainText('Primary kept: Synthetic Kept Alpha');
+    await expect(page.getByRole('alert')).toContainText('already running');
+    await expect(executeButton).toBeEnabled();
+    expect(previewRequests).toBe(1);
+
+    await executeButton.click();
+    expect(submittedTokens[0]).toBe(submittedTokens[1]);
+    expect(previewRequests).toBe(1);
+
+    // Non-retryable CONFLICT 409 discards the stale preview and prompts to refresh.
+    await expect(reviewSection).not.toContainText('Primary kept: Synthetic Kept Alpha');
+    await expect(page.getByRole('alert')).toContainText('expired or conflicts');
+    await expect(page.getByRole('button', { name: 'Refresh preview' })).toBeVisible();
+    await expect(executeButton).toBeDisabled();
+  });
 });

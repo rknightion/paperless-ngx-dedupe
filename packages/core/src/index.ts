@@ -235,6 +235,7 @@ export {
 export {
   createJob,
   getJob,
+  getJobForDelivery,
   getJobByHistoryKey,
   listJobs,
   listJobHistory,
@@ -243,6 +244,7 @@ export {
   completeJob,
   failJob,
   cancelJob,
+  finalizeCancelledJob,
   pauseJob,
   resumeJob,
   clearJobHistory,
@@ -289,7 +291,7 @@ export type { WorkerName } from './jobs/worker-paths.js';
 export { syncDocuments } from './sync/sync-documents.js';
 export { purgeAllDocumentData } from './sync/purge.js';
 export type { PurgeResult } from './sync/purge.js';
-export { normalizeText } from './sync/normalize.js';
+export { normalizeText, NORMALIZATION_VERSION } from './sync/normalize.js';
 export type { NormalizedResult } from './sync/normalize.js';
 export { computeFingerprint } from './sync/fingerprint.js';
 export type {
@@ -468,11 +470,17 @@ export {
   DEFAULT_AI_CONFIG,
   OPENAI_MODELS,
   AI_CONFIG_PREFIX,
+  aiCustomFieldOverrideSchema,
+  aiFieldOverridesSchema,
   aiFieldSelectionSchema,
+  aiResultOverridesMapSchema,
 } from './ai/types.js';
 export type {
   AiConfig,
   AiBatchResult,
+  AiCustomFieldOverride,
+  AiFieldOverrides,
+  AiFieldOverridesInput,
   AiFieldSelection,
   AiFieldSelectionInput,
 } from './ai/types.js';
@@ -566,7 +574,10 @@ export type {
   CustomFieldDiscoveryTaskData,
   RunCustomFieldDiscoveryOperationOptions,
 } from './ai/custom-field-discovery-operation.js';
-export { normalizeCustomFieldRecommendations } from './ai/custom-fields.js';
+export {
+  normalizeCustomFieldRecommendations,
+  normalizeCustomFieldValue,
+} from './ai/custom-fields.js';
 export {
   CustomFieldPolicyError,
   getCustomFieldPolicy,
@@ -598,6 +609,7 @@ export type { ProcessScope, ApplyScope } from './ai/scopes.js';
 export { getAiResultGroups } from './ai/grouping.js';
 export type { GroupByField, AiResultGroup, AiGroupedResults } from './ai/grouping.js';
 export {
+  AiOverrideValidationError,
   claimAiMutationPlan,
   computeApplyPreflight,
   createAiApplyPlan,

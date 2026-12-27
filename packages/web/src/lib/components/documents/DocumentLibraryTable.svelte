@@ -154,6 +154,8 @@
         <tbody class="max-lg:block">
           {#each items as item (item.id)}
             {@const duplicateHref = duplicatesHref(item)}
+            {@const groupLabel = `${item.duplicateGroupCount} ${item.duplicateGroupCount === 1 ? 'group' : 'groups'}`}
+            {@const aiLabel = item.aiStatus?.replaceAll('_', ' ') ?? 'Unprocessed'}
             {@const aiHref = aiReviewHref(
               item.id,
               item.aiStatus,
@@ -204,11 +206,10 @@
                 {#if duplicateHref}
                   <a
                     href={duplicateHref}
-                    aria-label="Review duplicates for {item.title}"
+                    aria-label="{groupLabel}, review duplicates for {item.title}"
                     class="text-accent hover:text-accent-hover rounded-sm font-mono text-sm font-semibold tabular-nums underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    {item.duplicateGroupCount}
-                    {item.duplicateGroupCount === 1 ? 'group' : 'groups'}
+                    {groupLabel}
                   </a>
                   {#if item.duplicateGroupStatus}
                     <span class="text-muted block font-mono text-xs uppercase max-lg:inline">
@@ -223,14 +224,14 @@
                 {#if aiHref}
                   <a
                     href={aiHref}
-                    aria-label="Review AI result for {item.title}"
+                    aria-label="{aiLabel}, review AI result for {item.title}"
                     class="text-accent hover:text-accent-hover rounded-sm font-mono text-xs uppercase underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    {item.aiStatus?.replaceAll('_', ' ')}
+                    {aiLabel}
                   </a>
                 {:else}
                   <span class="text-muted font-mono text-xs uppercase">
-                    {item.aiStatus ? item.aiStatus.replaceAll('_', ' ') : 'Unprocessed'}
+                    {aiLabel}
                   </span>
                 {/if}
                 {#if item.aiFreshness}

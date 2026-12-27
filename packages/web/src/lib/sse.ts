@@ -24,10 +24,12 @@ export interface JobCompletion {
   alreadyMissingDocuments?: number;
   deletedGroups?: number;
   restored?: number;
+  alreadyRestored?: number;
   notRestorable?: number;
   applied?: number;
   failed?: number;
-  conflicts?: number;
+  conflicts?: number | ReadonlyArray<{ groupId: string; reason: 'missing' | 'changed' }>;
+  errors?: ReadonlyArray<{ groupId: string; code: string; retryable: boolean }>;
 }
 
 export interface SSEDisconnectDetail {

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import type Database from 'better-sqlite3';
 import { eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
@@ -14,9 +12,24 @@ import { acquireOperation, releaseOperation } from '../scheduler/coordinator.js'
 import { planNamedMetadataMerge, type NamedMergeDocument } from './metadata-merge.js';
 import { type PaperlessCustomFieldInstance } from '../paperless/types.js';
 
-export const REVIEWED_MUTATION_PLAN_TTL_MS = 15 * 60 * 1000;
+import {
+  claimMutationPlan,
+  completeMutationPlan,
+  hashToken,
+  insertMutationPlan,
+  MutationPlanError,
+  parseMutationPlanPayload,
+  REVIEWED_MUTATION_PLAN_TTL_MS,
+  type ReviewedMutationOperation,
+  sqliteFor,
+} from './mutation-plan-lifecycle.js';
 
-export type ReviewedMutationOperation = 'ai_apply' | 'ai_revert' | 'duplicate_delete';
+export {
+  MutationPlanError,
+  type MutationPlanFailure,
+  REVIEWED_MUTATION_PLAN_TTL_MS,
+  type ReviewedMutationOperation,
+} from './mutation-plan-lifecycle.js';
 
 export type FrozenDuplicateDocument = {
   documentId: string;
@@ -62,16 +75,6 @@ export type DuplicateDeletionPlanPreview = {
 export type DuplicateGroupRevalidation =
   { ok: true } | { ok: false; reason: 'missing' | 'changed' };
 
-export type MutationPlanFailure =
-  'not_found' | 'expired' | 'claimed' | 'consumed' | 'operation_mismatch' | 'invalid_payload';
-
-export class MutationPlanError extends Error {
-  constructor(public readonly reason: MutationPlanFailure) {
-    super(`Reviewed mutation plan is ${reason.replaceAll('_', ' ')}`);
-    this.name = 'MutationPlanError';
-  }
-}
-
 export type DuplicateDeletionPreviewFailure =
   | 'duplicate_group'
   | 'too_many_groups'
@@ -116,11 +119,6 @@ const duplicateDeletionPayloadSchema = z.object({
 
 const GROUP_QUERY_CHUNK_SIZE = 400;
 
-type ClaimedPlanRow = {
-  id: string;
-  payloadJson: string;
-};
-
 export type ClaimedDuplicateDeletionPlan = DuplicateDeletionPlanPayload & {
   planId: string;
 };
@@ -153,27 +151,25 @@ export type DuplicateDeletionCheckpointState = {
   documents: DuplicateDocumentCheckpoint[];
 };
 
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
+export type DuplicateDeletionConflict = {
+  groupId: string;
+  reason: 'missing' | 'changed';
+};
 
-function sqliteFor(db: AppDatabase): Database.Database {
-  const sqlite = (db as unknown as { $client?: Database.Database }).$client;
-  if (!sqlite) throw new Error('AppDatabase does not expose its SQLite client');
-  return sqlite;
-}
+export type DuplicateDeletionError = {
+  groupId: string;
+  code: 'paperless_delete_failed';
+  retryable: boolean;
+};
 
-function parseDuplicateDeletionPayload(payloadJson: string): DuplicateDeletionPlanPayload {
-  let payload: unknown;
-  try {
-    payload = JSON.parse(payloadJson);
-  } catch {
-    throw new MutationPlanError('invalid_payload');
-  }
-  const parsed = duplicateDeletionPayloadSchema.safeParse(payload);
-  if (!parsed.success) throw new MutationPlanError('invalid_payload');
-  return parsed.data;
-}
+export type DuplicateDeletionCheckpointSummary = {
+  planId: string;
+  deletedDocuments: number;
+  alreadyMissingDocuments: number;
+  deletedGroups: number;
+  conflicts: DuplicateDeletionConflict[];
+  errors: DuplicateDeletionError[];
+};
 
 function chunks<T>(values: readonly T[], size: number): T[][] {
   const result: T[][] = [];
@@ -387,7 +383,10 @@ export function createDuplicateDeletionPlan(
       let previousGroups: FrozenDuplicateGroup[] = [];
       if (options.planToken) {
         const previous = getReviewedMutationPlan(tx, options.planToken, 'duplicate_delete', now);
-        const payload = parseDuplicateDeletionPayload(previous.payloadJson);
+        const payload = parseMutationPlanPayload(
+          previous.payloadJson,
+          duplicateDeletionPayloadSchema,
+        );
         if (Boolean(payload.mergeMetadata) !== Boolean(options.mergeMetadata)) {
           throw new MutationPlanError('invalid_payload');
         }
@@ -410,16 +409,7 @@ export function createDuplicateDeletionPlan(
         ...(options.mergeMetadata ? { mergeMetadata: true } : {}),
       };
 
-      tx.insert(reviewedMutationPlan)
-        .values({
-          id: nanoid(),
-          tokenHash: hashToken(token),
-          operation: 'duplicate_delete',
-          expiresAt,
-          payloadJson: JSON.stringify(payload),
-          consumedAt: null,
-        })
-        .run();
+      insertMutationPlan(tx, token, 'duplicate_delete', expiresAt, payload);
 
       return { token, expiresAt, groups: hydratePreviewGroups(tx, groups) };
     },
@@ -555,62 +545,16 @@ export function claimDuplicateDeletionPlan(
   jobId: string,
   now: Date = new Date(),
 ): ClaimedDuplicateDeletionPlan {
-  const sqlite = sqliteFor(db);
-  const nowIso = now.toISOString();
-  sqlite.exec('BEGIN IMMEDIATE');
-  try {
-    const plan = sqlite
-      .prepare(
-        `UPDATE reviewed_mutation_plan
-         SET claimed_by_job_id = COALESCE(claimed_by_job_id, ?),
-             claimed_at = COALESCE(claimed_at, ?)
-         WHERE token_hash = ?
-           AND operation = 'duplicate_delete'
-           AND (
-             (
-               claimed_by_job_id IS NULL
-               AND consumed_at IS NULL
-               AND expires_at > ?
-             )
-             OR claimed_by_job_id = ?
-           )
-         RETURNING id, payload_json AS payloadJson`,
-      )
-      .get(jobId, nowIso, hashToken(token), nowIso, jobId) as ClaimedPlanRow | undefined;
-    if (!plan) {
-      const existing = sqlite
-        .prepare(
-          `SELECT operation, expires_at AS expiresAt, consumed_at AS consumedAt,
-                  claimed_by_job_id AS claimedByJobId
-           FROM reviewed_mutation_plan WHERE token_hash = ?`,
-        )
-        .get(hashToken(token)) as
-        | {
-            operation: string;
-            expiresAt: string;
-            consumedAt: string | null;
-            claimedByJobId: string | null;
-          }
-        | undefined;
-      if (!existing) throw new MutationPlanError('not_found');
-      if (existing.operation !== 'duplicate_delete') {
-        throw new MutationPlanError('operation_mismatch');
-      }
-      if (existing.claimedByJobId && existing.claimedByJobId !== jobId) {
-        throw new MutationPlanError('claimed');
-      }
-      if (existing.expiresAt <= nowIso) throw new MutationPlanError('expired');
-      throw new MutationPlanError('consumed');
-    }
-
-    const payload = parseDuplicateDeletionPayload(plan.payloadJson);
-    initializeDuplicateDeletionCheckpoints(sqlite, plan.id, payload, nowIso);
-    sqlite.exec('COMMIT');
-    return { planId: plan.id, ...payload };
-  } catch (error) {
-    sqlite.exec('ROLLBACK');
-    throw error;
-  }
+  const { planId, payload } = claimMutationPlan(
+    db,
+    token,
+    'duplicate_delete',
+    jobId,
+    now,
+    duplicateDeletionPayloadSchema,
+    initializeDuplicateDeletionCheckpoints,
+  );
+  return { planId, ...payload };
 }
 
 export function getDuplicateDeletionCheckpointState(
@@ -644,6 +588,44 @@ export function getDuplicateDeletionCheckpointState(
       };
     });
   return { groups, documents };
+}
+
+export function summarizeDuplicateDeletionCheckpoints(
+  sqlite: Database.Database,
+  planId: string,
+): DuplicateDeletionCheckpointSummary {
+  const state = getDuplicateDeletionCheckpointState(sqlite, planId);
+  const failedGroups = new Map<string, boolean>();
+  for (const checkpoint of state.documents) {
+    if (checkpoint.status === 'delete_failed') {
+      failedGroups.set(
+        checkpoint.groupId,
+        (failedGroups.get(checkpoint.groupId) ?? false) || checkpoint.retryable === true,
+      );
+    }
+  }
+  return {
+    planId,
+    deletedDocuments: state.documents.filter(({ status }) => status === 'reconciled').length,
+    alreadyMissingDocuments: state.documents.filter(
+      ({ status, outcome }) => status === 'reconciled' && outcome === 'already_missing',
+    ).length,
+    deletedGroups: state.groups.filter(({ status }) => status === 'completed').length,
+    conflicts: state.groups
+      .filter(
+        (
+          checkpoint,
+        ): checkpoint is typeof checkpoint & {
+          conflictReason: 'missing' | 'changed';
+        } => checkpoint.status === 'conflict' && checkpoint.conflictReason !== null,
+      )
+      .map(({ groupId, conflictReason }) => ({ groupId, reason: conflictReason })),
+    errors: [...failedGroups].map(([groupId, retryable]) => ({
+      groupId,
+      code: 'paperless_delete_failed',
+      retryable,
+    })),
+  };
 }
 
 export function markDuplicateGroupStarted(
@@ -958,19 +940,7 @@ export function completeDuplicateDeletionPlan(
   jobId: string,
   now: Date,
 ): boolean {
-  const completed = sqlite
-    .prepare(
-      `UPDATE reviewed_mutation_plan
-       SET completed_at = COALESCE(completed_at, ?),
-           consumed_at = COALESCE(consumed_at, ?)
-       WHERE id = ? AND claimed_by_job_id = ?
-         AND NOT EXISTS (
-           SELECT 1 FROM reviewed_mutation_group_checkpoint
-           WHERE plan_id = ? AND status NOT IN ('completed', 'conflict')
-         )`,
-    )
-    .run(now.toISOString(), now.toISOString(), planId, jobId, planId);
-  return completed.changes === 1;
+  return completeMutationPlan(sqlite, planId, jobId, 'duplicate_delete', now);
 }
 
 export function withDuplicateMutationLease<T>(

@@ -1,5 +1,56 @@
 # Changelog
 
+## [1.6.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.1...v1.6.0) (2026-12-27)
+
+
+### Features
+
+* **ai:** scope processing by tag and respect entity creation settings ([#1399](https://github.com/rknightion/paperless-ngx-dedupe/issues/1399)) ([a5dce9c](https://github.com/rknightion/paperless-ngx-dedupe/commit/a5dce9c64f8e2ab1e1a87c6f03f7fc2c99c69460))
+* **ai:** support apply-time inline suggestion overrides in review drawer ([#1432](https://github.com/rknightion/paperless-ngx-dedupe/issues/1432)) ([9145484](https://github.com/rknightion/paperless-ngx-dedupe/commit/9145484c63e165d3432d68c97e9957c7005e20d4))
+
+
+### Bug Fixes
+
+* align review history with custom field selection and preflight ([#1406](https://github.com/rknightion/paperless-ngx-dedupe/issues/1406)) ([f824a92](https://github.com/rknightion/paperless-ngx-dedupe/commit/f824a920694c875bfa1d2fcda2eb0e39e5e74e3e))
+* **dedup:** canonicalize dates/times in discriminative checks and align long-document scanning cap ([#1434](https://github.com/rknightion/paperless-ngx-dedupe/issues/1434)) ([fe9ecc4](https://github.com/rknightion/paperless-ngx-dedupe/commit/fe9ecc45b883a72b6ed86bb2dd97b2ee6846c64a))
+* **dedup:** handle empty-content and algorithm version bump to 1.6.0 ([#1457](https://github.com/rknightion/paperless-ngx-dedupe/issues/1457)) ([38b2806](https://github.com/rknightion/paperless-ngx-dedupe/commit/38b2806db93a0108e60ec27f9f340045e2a46964))
+* **dedup:** parse European decimals and score currency-qualified amounts ([#1445](https://github.com/rknightion/paperless-ngx-dedupe/issues/1445)) ([a44a422](https://github.com/rknightion/paperless-ngx-dedupe/commit/a44a4225446f1431a553f6296d50f94b9536875e))
+* **duplicates:** lock member actions to target snapshot, show Paperless IDs, and use reviewed group delete plans ([#1439](https://github.com/rknightion/paperless-ngx-dedupe/issues/1439)) ([1f4f117](https://github.com/rknightion/paperless-ngx-dedupe/commit/1f4f117f163982fa671474c030ea7a57aa2c70b3))
+* **duplicates:** preserve matching wizard exclusions, surface errors, and tie-break paging ([#1455](https://github.com/rknightion/paperless-ngx-dedupe/issues/1455)) ([80c40d9](https://github.com/rknightion/paperless-ngx-dedupe/commit/80c40d977ae88457e07ed98eae3fc452ce22f51a))
+* **duplicates:** report honest conflict/partial counts and enable undo on partial failures ([#1437](https://github.com/rknightion/paperless-ngx-dedupe/issues/1437)) ([fc22dfc](https://github.com/rknightion/paperless-ngx-dedupe/commit/fc22dfc7329e6e91ad35deae12db4a8189b396e7))
+* **duplicates:** scope detail page state per group, guard skip during mutations, and fix recycle-bin feedback ([#1447](https://github.com/rknightion/paperless-ngx-dedupe/issues/1447)) ([0027140](https://github.com/rknightion/paperless-ngx-dedupe/commit/00271406e7f527e67a144bc18929fec89ff4d2a9))
+* **duplicates:** show total deleted count in purge confirmation and guard with mutation lease ([#1442](https://github.com/rknightion/paperless-ngx-dedupe/issues/1442)) ([1e6fc35](https://github.com/rknightion/paperless-ngx-dedupe/commit/1e6fc35852448d3600ca771d9c5a22a38ed0bc42))
+* improve keyboard navigation and announce review and job outcomes ([#1409](https://github.com/rknightion/paperless-ngx-dedupe/issues/1409)) ([0aff67e](https://github.com/rknightion/paperless-ngx-dedupe/commit/0aff67e1779c8603dca3bb76e8b0cbc29857025a))
+* recover from review failures and retain document navigation ([#1403](https://github.com/rknightion/paperless-ngx-dedupe/issues/1403)) ([0265cd8](https://github.com/rknightion/paperless-ngx-dedupe/commit/0265cd8db70f24dfe575fa6854f708ac4e0ee33e))
+* retain the reviewed processed tag in apply plans ([#1418](https://github.com/rknightion/paperless-ngx-dedupe/issues/1418)) ([8553eae](https://github.com/rknightion/paperless-ngx-dedupe/commit/8553eaef5063efcbeb20faeeb8fa046003e78065))
+* **web:** harden duplicate inbox bulk actions, paging, and delete preview ([#1452](https://github.com/rknightion/paperless-ngx-dedupe/issues/1452)) ([9908ebf](https://github.com/rknightion/paperless-ngx-dedupe/commit/9908ebfb7acb66f56623e9c0b946e6f21fb99d64))
+
+
+### Miscellaneous
+
+* **deps:** update pnpm to v12.31.0 ([#1393](https://github.com/rknightion/paperless-ngx-dedupe/issues/1393)) ([f8016a5](https://github.com/rknightion/paperless-ngx-dedupe/commit/f8016a5632d3c5224862baa5e0dd1a4e1a719e0a))
+* **deps:** update rknightion/.github action to v1.65.1 ([#1386](https://github.com/rknightion/paperless-ngx-dedupe/issues/1386)) ([e890b59](https://github.com/rknightion/paperless-ngx-dedupe/commit/e890b59667eb2c0ef226525f216b90eb304a1ba6))
+* **deps:** update rknightion/.github action to v1.65.3 ([#1398](https://github.com/rknightion/paperless-ngx-dedupe/issues/1398)) ([e82ec21](https://github.com/rknightion/paperless-ngx-dedupe/commit/e82ec21d17b85c0db0682f091820ee29bc82280f))
+* **deps:** update rknightion/.github action to v1.67.1 ([#1415](https://github.com/rknightion/paperless-ngx-dedupe/issues/1415)) ([e70845d](https://github.com/rknightion/paperless-ngx-dedupe/commit/e70845d4a6e0376e667811f4fdba9ad4f2764342))
+* **deps:** update rknightion/.github action to v1.67.2 ([#1420](https://github.com/rknightion/paperless-ngx-dedupe/issues/1420)) ([f46e33a](https://github.com/rknightion/paperless-ngx-dedupe/commit/f46e33a2eca94f9c15e1bcc006aebef3413d55e6))
+* **deps:** update rknightion/.github action to v1.68.0 ([#1436](https://github.com/rknightion/paperless-ngx-dedupe/issues/1436)) ([49a0c7f](https://github.com/rknightion/paperless-ngx-dedupe/commit/49a0c7fdf4cdb6faebaca1af0a789e28049a654e))
+* **deps:** update rknightion/.github action to v1.68.1 ([#1443](https://github.com/rknightion/paperless-ngx-dedupe/issues/1443)) ([1c42b36](https://github.com/rknightion/paperless-ngx-dedupe/commit/1c42b36505847940644341aa78f87c47724e4372))
+* **docs:** add local just docs-check recipe matching CI ([#1460](https://github.com/rknightion/paperless-ngx-dedupe/issues/1460)) ([87a5520](https://github.com/rknightion/paperless-ngx-dedupe/commit/87a5520354b8e1003bd88ef549bb76a1a8f990a4))
+* **vended:** sync from rknightion/.github main ([#1410](https://github.com/rknightion/paperless-ngx-dedupe/issues/1410)) ([c9c57d0](https://github.com/rknightion/paperless-ngx-dedupe/commit/c9c57d087123bf72fd3748c66369f84985c3c412))
+
+
+### Documentation
+
+* refresh documentation for changes since v1.5.1 ([#1405](https://github.com/rknightion/paperless-ngx-dedupe/issues/1405)) ([2bb08be](https://github.com/rknightion/paperless-ngx-dedupe/commit/2bb08be09f9536adc1d201ba6d7e78c0fed66e93))
+
+
+### Refactoring
+
+* **ai:** remove the unused extraction schema ([#1416](https://github.com/rknightion/paperless-ngx-dedupe/issues/1416)) ([d6a053f](https://github.com/rknightion/paperless-ngx-dedupe/commit/d6a053fa8351e40bf52ce7e8b57b1d7979b20def))
+* **ai:** share the result summary projection and mapper ([#1421](https://github.com/rknightion/paperless-ngx-dedupe/issues/1421)) ([422328d](https://github.com/rknightion/paperless-ngx-dedupe/commit/422328de76a71a5efcc4d40e2f18786e31a5c0e9))
+* share mutation plan lifecycle operations ([#1413](https://github.com/rknightion/paperless-ngx-dedupe/issues/1413)) ([04e7651](https://github.com/rknightion/paperless-ngx-dedupe/commit/04e765151bdb54365f76b6d471d6d4c2a46a4176))
+* **web:** share the Paperless media proxy and auth headers ([#1433](https://github.com/rknightion/paperless-ngx-dedupe/issues/1433)) ([4fe7842](https://github.com/rknightion/paperless-ngx-dedupe/commit/4fe7842b63f11d21486ebe79b2e9aa8364fb09cc))
+
 ## [1.5.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.0...v1.5.1) (2026-12-25)
 
 

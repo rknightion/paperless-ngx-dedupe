@@ -1,5 +1,5 @@
 import { apiSuccess, apiError, ErrorCode } from '$lib/server/api';
-import { getJob } from '@paperless-dedupe/core';
+import { getJobForDelivery } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 
 function withoutInternalHistoryKey(value: object): Record<string, unknown> {
@@ -9,7 +9,7 @@ function withoutInternalHistoryKey(value: object): Record<string, unknown> {
 }
 
 export const GET: RequestHandler = async ({ params, locals }) => {
-  const job = getJob(locals.db, params.jobId);
+  const job = getJobForDelivery(locals.db, params.jobId);
 
   if (!job) {
     return apiError(ErrorCode.NOT_FOUND, { operation: 'get_job', retryable: false });

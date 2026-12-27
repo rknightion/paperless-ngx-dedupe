@@ -55,4 +55,27 @@ describe('normalizeText', () => {
     const result = normalizeText('ÜBER Straße CAFÉ');
     expect(result.normalizedText).toBe('über straße café');
   });
+
+  it('should apply NFKC normalization for PDF ligatures and NFC/NFD diacritics', () => {
+    const ligaturePdf = normalizeText('Of\uFB01ce \uFB02ow \uFB00ect \uFB03cient \uFB04e Café');
+    const asciiPlain = normalizeText('Office flow ffect fficient ffle Cafe\u0301');
+
+    expect(ligaturePdf.normalizedText).toBe('office flow ffect fficient ffle café');
+    expect(asciiPlain.normalizedText).toBe(ligaturePdf.normalizedText);
+    expect(asciiPlain.contentHash).toBe(ligaturePdf.contentHash);
+  });
+
+  it('should rejoin alphabetic line-wrap hyphens while preserving numeric and inline hyphens', () => {
+    const ocrWrapped = normalizeText(
+      'Con-\nfidential docu-\r\nment pro\u2010\ncess in\u00AD\nvoice con\u00ADtract a-\nb-\nc',
+    );
+    expect(ocrWrapped.normalizedText).toBe('confidential document process invoice contract abc');
+
+    const preservedHyphens = normalizeText(
+      'Self-service invoice 2025-01-01 batch 12-34 wrapped 2025-\n01-01 and 12-\n34',
+    );
+    expect(preservedHyphens.normalizedText).toBe(
+      'self-service invoice 2025-01-01 batch 12-34 wrapped 2025- 01-01 and 12- 34',
+    );
+  });
 });

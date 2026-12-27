@@ -6,14 +6,20 @@
     type UndoDeletionRun,
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
+  import { untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
   import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import BulkDeletePreview from '$lib/components/duplicates/BulkDeletePreview.svelte';
+  import {
+    pruneSelectedGroupIds,
+    resolveBatchStatusFeedback,
+  } from '$lib/components/duplicates/duplicate-inbox-state';
   import DuplicateInboxFilters from '$lib/components/duplicates/DuplicateInboxFilters.svelte';
   import DuplicateInboxList from '$lib/components/duplicates/DuplicateInboxList.svelte';
+  import UndoDeletion from '$lib/components/duplicates/UndoDeletion.svelte';
   import { trackCsvExported, trackDuplicatesBulkAction, trackPurgeDeleted } from '$lib/faro-events';
   import DownloadSimpleIcon from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import GraphIcon from 'phosphor-svelte/lib/GraphIcon';
@@ -28,7 +34,9 @@
   let showDeletePreview = $state(false);
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
+  let recycleBinBusy = $state(false);
   let pageHeading = $state<HTMLHeadingElement | null>(null);
+  let bulkActionsHeight = $state(0);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let previewGroup = $state<{
@@ -43,29 +51,46 @@
     };
   });
 
+  let lastUrlSearch = page.url.search;
+
   $effect(() => {
-    void data.groups;
-    void page.url.search;
-    selectedIds = new Set();
-    showDeletePreview = false;
+    const currentSearch = page.url.search;
+    const currentGroups = data.groups;
+    if (currentSearch !== lastUrlSearch) {
+      lastUrlSearch = currentSearch;
+      selectedIds = new Set();
+      showDeletePreview = false;
+      return;
+    }
+    const currentSelected = untrack(() => selectedIds);
+    const nextSelected = pruneSelectedGroupIds(currentSelected, currentGroups);
+    if (nextSelected.size !== currentSelected.size) {
+      selectedIds = nextSelected;
+      if (nextSelected.size === 0) {
+        showDeletePreview = false;
+      }
+    }
   });
 
   async function batchStatus(status: 'false_positive' | 'ignored') {
+    if (isSubmitting || selectedIds.size === 0) return;
+    const requestedIds = [...selectedIds];
     isSubmitting = true;
     actionFeedback = null;
-    trackDuplicatesBulkAction(status, selectedIds.size);
+    trackDuplicatesBulkAction(status, requestedIds.length);
     try {
       const response = await fetch('/api/v1/batch/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupIds: [...selectedIds], status }),
+        body: JSON.stringify({ groupIds: requestedIds, status }),
       });
       const body = await response.json();
       if (!response.ok) {
         actionFeedback = { type: 'error', message: body.error?.message ?? 'Action failed' };
         return;
       }
-      actionFeedback = { type: 'success', message: body.message ?? 'Action completed' };
+      const updated = typeof body.data?.updated === 'number' ? body.data.updated : 0;
+      actionFeedback = resolveBatchStatusFeedback(updated, requestedIds.length);
       selectedIds = new Set();
       await invalidateAll();
     } catch {
@@ -105,15 +130,14 @@
         isSubmitting = false;
         const outcome = resolveDeletionOutcome(event);
         deletionRun = outcome.deletionRun;
+        showRecycleBinPrompt = outcome.openRecycleBinPrompt;
         if (outcome.outcome === 'completed') {
           selectedIds = new Set();
-          await invalidateAll();
-          showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-        } else {
-          showRecycleBinPrompt = false;
-          actionFeedback = { type: outcome.tone, message: outcome.message };
-          await invalidateAll();
         }
+        if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
+          actionFeedback = { type: outcome.tone, message: outcome.message };
+        }
+        await invalidateAll();
       },
       onDisconnect: () => {
         deleteStream = null;
@@ -156,7 +180,10 @@
   <title>Duplicates - Paperless NGX Dedupe</title>
 </svelte:head>
 
-<div class="space-y-4">
+<div
+  class={['duplicates-page space-y-4', { 'has-bulk-actions': selectedIds.size > 0 }]}
+  style:--bulk-actions-height={`${bulkActionsHeight}px`}
+>
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
     <div class="flex items-baseline gap-3">
       <h1 bind:this={pageHeading} tabindex="-1" class="text-ink text-2xl font-bold tracking-tight">
@@ -186,7 +213,7 @@
           class="text-ember"
           onclick={() => (showPurgeConfirm = true)}
         >
-          Purge {data.deletedGroupCount} Deleted
+          Purge All {data.deletedGroupCount} Deleted
         </Button>
       {/if}
       <!-- One primary action per view region: the wizard is the committing one. -->
@@ -204,13 +231,17 @@
   {#if actionFeedback}
     <div
       role={actionFeedback.type === 'error' ? 'alert' : 'status'}
-      class="border px-3 py-2 text-sm {actionFeedback.type === 'success'
+      class="flex flex-wrap items-center justify-between gap-3 border px-3 py-2 text-sm {actionFeedback.type ===
+      'success'
         ? 'border-success bg-success-light text-success'
         : actionFeedback.type === 'warning'
           ? 'border-warn bg-warn-light text-warn'
           : 'border-ember bg-ember-light text-ember'}"
     >
-      {actionFeedback.message}
+      <span>{actionFeedback.message}</span>
+      {#if !showRecycleBinPrompt && deletionRun}
+        <UndoDeletion run={deletionRun} />
+      {/if}
     </div>
   {/if}
 
@@ -252,6 +283,7 @@
     paginationMode={data.paginationMode}
     nextCursor={data.nextCursor}
     {selectedIds}
+    busy={isSubmitting}
     onselectionchange={(ids) => (selectedIds = ids)}
     onpreview={(group) => (previewGroup = group)}
   />
@@ -261,6 +293,7 @@
     <section
       class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5"
       aria-label="Bulk actions"
+      bind:offsetHeight={bulkActionsHeight}
     >
       <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
       <Button
@@ -290,8 +323,9 @@
       </Button>
       <button
         type="button"
+        disabled={isSubmitting}
         onclick={() => (selectedIds = new Set())}
-        class="text-on-inverse hover:text-on-inverse/80 text-sm underline"
+        class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
       >
         Clear selection
       </button>
@@ -313,9 +347,15 @@
 
 <ConfirmDialog
   open={showPurgeConfirm}
-  title="Purge Deleted Groups"
-  message="This permanently removes {data.deletedGroupCount} deleted group records from this app. Paperless-NGX documents are not affected."
-  confirmLabel="Purge"
+  title="Purge All {data.deletedGroupCount} Deleted {data.deletedGroupCount === 1
+    ? 'Group'
+    : 'Groups'}"
+  message="This permanently removes all {data.deletedGroupCount} deleted group {data.deletedGroupCount ===
+  1
+    ? 'record'
+    : 'records'} across all filters from this app."
+  detail="Paperless-NGX documents are not affected."
+  confirmLabel="Purge All"
   variant="ember"
   onconfirm={purgeDeleted}
   oncancel={() => (showPurgeConfirm = false)}
@@ -326,9 +366,18 @@
     open
     title="Delete complete"
     fallbackFocus={pageHeading}
-    onclose={() => (showRecycleBinPrompt = false)}
+    closeDisabled={recycleBinBusy}
+    onclose={() => {
+      if (!recycleBinBusy) showRecycleBinPrompt = false;
+    }}
   >
-    <RecycleBinPrompt {deletionRun} onclose={() => (showRecycleBinPrompt = false)} />
+    <RecycleBinPrompt
+      {deletionRun}
+      onbusychange={(busy) => (recycleBinBusy = busy)}
+      onclose={() => {
+        if (!recycleBinBusy) showRecycleBinPrompt = false;
+      }}
+    />
   </ModalDialog>
 {/if}
 
@@ -342,3 +391,16 @@
     onclose={() => (previewGroup = null)}
   />
 {/if}
+
+<style>
+  .duplicates-page.has-bulk-actions :global(tbody :focus) {
+    /* Clear the bulk bar, the main padding and the focus outline. */
+    scroll-margin-bottom: calc(var(--bulk-actions-height) + 1rem);
+  }
+
+  @media (min-width: 48rem) {
+    .duplicates-page.has-bulk-actions :global(tbody :focus) {
+      scroll-margin-bottom: calc(var(--bulk-actions-height) + 1.75rem);
+    }
+  }
+</style>

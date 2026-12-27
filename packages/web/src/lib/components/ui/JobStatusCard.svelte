@@ -39,7 +39,13 @@
   });
 
   let resultSummary = $derived.by(() => {
-    if (status !== 'completed' || !resultJson) return null;
+    if (!resultJson) return null;
+    if (
+      status !== 'completed' &&
+      !(type === 'batch_operation' && (status === 'failed' || status === 'cancelled'))
+    ) {
+      return null;
+    }
     try {
       const result = JSON.parse(resultJson);
 
@@ -56,9 +62,14 @@
       }
 
       if (type === 'batch_operation') {
+        const deletedDocuments = Math.max(
+          0,
+          Number(result.deletedDocuments ?? 0) - Number(result.alreadyMissingDocuments ?? 0),
+        );
         const parts: string[] = [];
-        if (result.deletedDocuments > 0) parts.push(`${result.deletedDocuments} documents deleted`);
+        if (deletedDocuments > 0) parts.push(`${deletedDocuments} documents deleted`);
         if (result.deletedGroups > 0) parts.push(`${result.deletedGroups} groups resolved`);
+        if (result.conflicts?.length > 0) parts.push(`${result.conflicts.length} conflicts`);
         if (result.errors?.length > 0) parts.push(`${result.errors.length} errors`);
         return parts.length > 0 ? parts.join(', ') : 'No changes';
       }

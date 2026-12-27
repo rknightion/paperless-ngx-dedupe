@@ -31,9 +31,10 @@ import {
   normalizeSuggestedLabel,
   normalizeSuggestedTags,
 } from './normalize.js';
-import { recordFeedback } from './feedback.js';
+import { recordFeedback, type AiFeedback } from './feedback.js';
 import { normalizeCustomFieldRecommendations } from './custom-fields.js';
 import type { AiCustomFieldRecommendation } from './providers/types.js';
+import type { AiCustomFieldOverride, AiFieldOverrides } from './types.js';
 
 const logger = createLogger('ai-apply');
 
@@ -68,6 +69,8 @@ export interface ApplyOptions {
   liveDocument?: PaperlessDocument;
   /** Exact field identifiers persisted to the apply audit. */
   auditFields?: readonly string[];
+  /** Reviewer-supplied apply-time field overrides from the reviewed plan. */
+  overrides?: AiFieldOverrides;
   /** Testable crash boundary hook, invoked after the durable intent write. */
   afterIntentPersisted?: () => void;
   /** Testable crash boundary hook, invoked after Paperless accepts the mutation. */
@@ -94,6 +97,129 @@ function customValue(fields: readonly PaperlessCustomFieldInstance[], fieldId: n
   return fields.find(({ field }) => field === fieldId)?.value;
 }
 
+function mergeCustomFieldOverrides(
+  base: AiCustomFieldRecommendation[],
+  overrides: readonly AiCustomFieldOverride[] | undefined,
+): AiCustomFieldRecommendation[] {
+  if (!overrides || overrides.length === 0) return base;
+  const merged = base.map((entry) => ({ ...entry }));
+  const indexById = new Map(merged.map((entry, idx) => [entry.fieldId, idx]));
+  for (const override of overrides) {
+    const idx = indexById.get(override.fieldId);
+    if (idx !== undefined) {
+      merged[idx] = { ...merged[idx], value: override.value };
+    } else {
+      indexById.set(override.fieldId, merged.length);
+      merged.push({
+        fieldId: override.fieldId,
+        value: override.value,
+        confidence: 1,
+        evidence: '',
+      });
+    }
+  }
+  return merged;
+}
+
+function buildAppliedCorrections(
+  base: {
+    title: string | null;
+    correspondent: string | null;
+    documentType: string | null;
+    tags: string[];
+    created: string | null;
+    customFields: AiCustomFieldRecommendation[];
+  },
+  effective: {
+    title: string | null;
+    correspondent: string | null;
+    documentType: string | null;
+    tags: string[];
+    created: string | null;
+    customFields: AiCustomFieldRecommendation[];
+  },
+  update: DocumentUpdate,
+  options: Pick<ApplyOptions, 'fields' | 'customFieldIds' | 'overrides'>,
+): AiFeedback['corrections'] | null {
+  if (!options.overrides) return null;
+  const corrections: NonNullable<AiFeedback['corrections']> = {};
+  if (
+    options.fields.includes('title') &&
+    options.overrides.title !== undefined &&
+    update.title !== undefined &&
+    effective.title !== base.title
+  ) {
+    corrections.title = { suggested: base.title, corrected: effective.title };
+  }
+  if (
+    options.fields.includes('correspondent') &&
+    options.overrides.correspondent !== undefined &&
+    update.correspondent !== undefined &&
+    effective.correspondent !== base.correspondent
+  ) {
+    corrections.correspondent = {
+      suggested: base.correspondent,
+      corrected: effective.correspondent,
+    };
+  }
+  if (
+    options.fields.includes('documentType') &&
+    options.overrides.documentType !== undefined &&
+    update.documentType !== undefined &&
+    effective.documentType !== base.documentType
+  ) {
+    corrections.documentType = {
+      suggested: base.documentType,
+      corrected: effective.documentType,
+    };
+  }
+  if (
+    options.fields.includes('tags') &&
+    options.overrides.tags !== undefined &&
+    update.tags !== undefined &&
+    JSON.stringify(effective.tags) !== JSON.stringify(base.tags)
+  ) {
+    corrections.tags = { suggested: base.tags, corrected: effective.tags };
+  }
+  if (
+    options.fields.includes('created') &&
+    options.overrides.created !== undefined &&
+    update.created !== undefined &&
+    effective.created !== base.created
+  ) {
+    corrections.created = { suggested: base.created, corrected: effective.created };
+  }
+  if (
+    options.fields.includes('customFields') &&
+    options.overrides.customFields?.length &&
+    update.customFields !== undefined
+  ) {
+    const approvedIds = options.customFieldIds ? new Set(options.customFieldIds) : null;
+    const baseById = new Map(base.customFields.map((entry) => [entry.fieldId, entry.value]));
+    const effectiveById = new Map(
+      effective.customFields.map((entry) => [entry.fieldId, entry.value]),
+    );
+    const changedSuggested: Array<{ fieldId: number; value: unknown }> = [];
+    const changedCorrected: Array<{ fieldId: number; value: unknown }> = [];
+    for (const override of options.overrides.customFields) {
+      if (approvedIds && !approvedIds.has(override.fieldId)) continue;
+      const beforeValue = baseById.get(override.fieldId) ?? null;
+      const afterValue = effectiveById.get(override.fieldId) ?? null;
+      if (JSON.stringify(beforeValue) !== JSON.stringify(afterValue)) {
+        changedSuggested.push({ fieldId: override.fieldId, value: beforeValue });
+        changedCorrected.push({ fieldId: override.fieldId, value: afterValue });
+      }
+    }
+    if (changedCorrected.length > 0) {
+      corrections.customFields = {
+        suggested: JSON.stringify(changedSuggested),
+        corrected: JSON.stringify(changedCorrected),
+      };
+    }
+  }
+  return Object.keys(corrections).length > 0 ? corrections : null;
+}
+
 export async function applyAiResult(
   db: AppDatabase,
   client: PaperlessClient,
@@ -116,16 +242,39 @@ export async function applyAiResult(
       if (!row) throw new Error(`AI result not found: ${resultId}`);
 
       // Normalize suggestions defensively (belt-and-suspenders for pre-existing data)
-      const suggestedTitle = normalizeSuggestedLabel(row.suggestedTitle);
-      const suggestedCorrespondent = normalizeSuggestedLabel(row.suggestedCorrespondent);
-      const suggestedDocumentType = normalizeSuggestedLabel(row.suggestedDocumentType);
-      const suggestedTags = normalizeSuggestedTags(
+      const baseTitle = normalizeSuggestedLabel(row.suggestedTitle);
+      const baseCorrespondent = normalizeSuggestedLabel(row.suggestedCorrespondent);
+      const baseDocumentType = normalizeSuggestedLabel(row.suggestedDocumentType);
+      const baseTags = normalizeSuggestedTags(
         row.suggestedTagsJson ? JSON.parse(row.suggestedTagsJson) : [],
       );
-      const suggestedCreated = normalizeSuggestedDate(row.suggestedCreated);
+      const baseCreated = normalizeSuggestedDate(row.suggestedCreated);
       const rawSuggestedCustomFields: AiCustomFieldRecommendation[] = row.suggestedCustomFieldsJson
         ? JSON.parse(row.suggestedCustomFieldsJson)
         : [];
+
+      const suggestedTitle =
+        options.overrides?.title !== undefined ? options.overrides.title.trim() : baseTitle;
+      const suggestedCorrespondent =
+        options.overrides?.correspondent !== undefined
+          ? options.overrides.correspondent === null
+            ? null
+            : options.overrides.correspondent.trim()
+          : baseCorrespondent;
+      const suggestedDocumentType =
+        options.overrides?.documentType !== undefined
+          ? options.overrides.documentType === null
+            ? null
+            : options.overrides.documentType.trim()
+          : baseDocumentType;
+      const suggestedTags =
+        options.overrides?.tags !== undefined ? options.overrides.tags : baseTags;
+      const suggestedCreated =
+        options.overrides?.created !== undefined ? options.overrides.created : baseCreated;
+      const mergedRawCustomFields = mergeCustomFieldOverrides(
+        rawSuggestedCustomFields,
+        options.overrides?.customFields,
+      );
 
       if (
         !options.auditFields &&
@@ -134,7 +283,7 @@ export async function applyAiResult(
         !suggestedDocumentType &&
         suggestedTags.length === 0 &&
         !suggestedCreated &&
-        rawSuggestedCustomFields.length === 0
+        mergedRawCustomFields.length === 0
       ) {
         markAiResultFailed(db, resultId, 'No suggestions to apply', 'no_suggestions');
         throw new Error('No suggestions to apply');
@@ -161,8 +310,12 @@ export async function applyAiResult(
           options.fields.includes('customFields') ? client.getCustomFields() : Promise.resolve([]),
         ]);
       }
-      const suggestedCustomFields = normalizeCustomFieldRecommendations(
+      const baseSuggestedCustomFields = normalizeCustomFieldRecommendations(
         rawSuggestedCustomFields,
+        customFields,
+      );
+      const suggestedCustomFields = normalizeCustomFieldRecommendations(
+        mergedRawCustomFields,
         customFields,
       );
 
@@ -615,6 +768,34 @@ export async function applyAiResult(
         recordFeedback(db, resultId, {
           action: 'partial_applied',
           rejectedFields: excludedFields,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      const corrections = buildAppliedCorrections(
+        {
+          title: baseTitle,
+          correspondent: baseCorrespondent,
+          documentType: baseDocumentType,
+          tags: baseTags,
+          created: baseCreated,
+          customFields: baseSuggestedCustomFields,
+        },
+        {
+          title: suggestedTitle,
+          correspondent: suggestedCorrespondent,
+          documentType: suggestedDocumentType,
+          tags: suggestedTags,
+          created: suggestedCreated,
+          customFields: suggestedCustomFields,
+        },
+        update,
+        options,
+      );
+      if (corrections) {
+        recordFeedback(db, resultId, {
+          action: 'corrected',
+          corrections,
           timestamp: new Date().toISOString(),
         });
       }

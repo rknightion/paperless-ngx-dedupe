@@ -1,19 +1,8 @@
 import { z } from 'zod';
+import { OperationConflictError, withDuplicateMutationLeaseAsync } from '@paperless-dedupe/core';
 import { apiError, apiSuccess, ErrorCode } from '$lib/server/api';
+import { buildPaperlessAuthHeaders } from '$lib/server/paperless-auth';
 import type { RequestHandler } from './$types';
-
-function buildAuthHeaders(config: App.Locals['config']): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (config.PAPERLESS_API_TOKEN) {
-    headers['Authorization'] = `Token ${config.PAPERLESS_API_TOKEN}`;
-  } else if (config.PAPERLESS_USERNAME && config.PAPERLESS_PASSWORD) {
-    const encoded = Buffer.from(
-      `${config.PAPERLESS_USERNAME}:${config.PAPERLESS_PASSWORD}`,
-    ).toString('base64');
-    headers['Authorization'] = `Basic ${encoded}`;
-  }
-  return headers;
-}
 
 export const GET: RequestHandler = async ({ locals }) => {
   const config = locals.config;
@@ -22,7 +11,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
   try {
     const upstream = await fetch(url, {
-      headers: buildAuthHeaders(config),
+      headers: buildPaperlessAuthHeaders(config),
       signal: AbortSignal.timeout(15000),
     });
 
@@ -39,6 +28,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 const bodySchema = z.object({
   action: z.literal('empty'),
+  expectedCount: z.number().int().min(0),
 });
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -49,30 +39,86 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const body = await request.json().catch(() => null);
   const result = bodySchema.safeParse(body);
   if (!result.success) {
-    return apiError(ErrorCode.VALIDATION_FAILED, { operation: 'update_trash', retryable: false });
+    return apiError(ErrorCode.VALIDATION_FAILED, {
+      operation: 'update_trash',
+      retryable: false,
+      validationIssues: result.error.issues,
+    });
   }
 
   const config = locals.config;
   const baseUrl = config.PAPERLESS_URL.replace(/\/+$/, '');
-  const url = `${baseUrl}/api/trash/`;
+  const authHeaders = buildPaperlessAuthHeaders(config);
+  const countUrl = `${baseUrl}/api/trash/?page_size=1`;
+  const emptyUrl = `${baseUrl}/api/trash/`;
 
   try {
-    const upstream = await fetch(url, {
-      method: 'POST',
-      headers: {
-        ...buildAuthHeaders(config),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ action: 'empty' }),
-      signal: AbortSignal.timeout(30000),
+    return await withDuplicateMutationLeaseAsync(locals.db, async () => {
+      const countUpstream = await fetch(countUrl, {
+        headers: authHeaders,
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (!countUpstream.ok) {
+        return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
+      }
+
+      const countJson = await countUpstream.json();
+      const currentCount =
+        typeof countJson?.count === 'number' && Number.isFinite(countJson.count)
+          ? countJson.count
+          : 0;
+      if (currentCount !== result.data.expectedCount) {
+        return apiError(
+          ErrorCode.CONFLICT,
+          {
+            operation: 'update_trash',
+            retryable: true,
+            validationIssues: [
+              {
+                path: ['expectedCount'],
+                message: `Recycle bin currently contains ${currentCount} ${currentCount === 1 ? 'document' : 'documents'} (expected ${result.data.expectedCount}). Refresh and try again.`,
+              },
+            ],
+          },
+          409,
+        );
+      }
+
+      const upstream = await fetch(emptyUrl, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'empty' }),
+        signal: AbortSignal.timeout(30000),
+      });
+
+      if (!upstream.ok) {
+        return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
+      }
+
+      return apiSuccess({ emptied: true });
     });
-
-    if (!upstream.ok) {
-      return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
+  } catch (error) {
+    if (error instanceof OperationConflictError) {
+      return apiError(
+        ErrorCode.CONFLICT,
+        {
+          operation: 'update_trash',
+          retryable: true,
+          validationIssues: [
+            {
+              path: ['lease'],
+              message:
+                'A duplicate deletion or restore operation is already running. Try again after it finishes.',
+            },
+          ],
+        },
+        409,
+      );
     }
-
-    return apiSuccess({ emptied: true });
-  } catch {
     return apiError(ErrorCode.BAD_GATEWAY, { operation: 'update_trash', retryable: true });
   }
 };

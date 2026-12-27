@@ -185,12 +185,14 @@
           <button
             type="button"
             onclick={() => navigate({ sortOrder: sortOrder === 'desc' ? 'asc' : 'desc' }, 'legacy')}
-            aria-label="Toggle sort order"
+            aria-label="Sort order: {sortOrder === 'desc' ? 'descending' : 'ascending'}"
             class="border-border text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2"
           >
-            {#if sortOrder === 'desc'}<ArrowDownIcon class="h-4 w-4" />{:else}<ArrowUpIcon
-                class="h-4 w-4"
-              />{/if}
+            {#if sortOrder === 'desc'}
+              <ArrowDownIcon class="h-4 w-4" aria-hidden="true" />
+            {:else}
+              <ArrowUpIcon class="h-4 w-4" aria-hidden="true" />
+            {/if}
           </button>
         </div>
       </div>

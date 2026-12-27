@@ -40,14 +40,14 @@ For each document, the sync process:
 
 - Stores metadata (title, correspondent, document type, tags, dates)
 - Extracts the full OCR text content
-- Normalizes the text: lowercases, collapses whitespace and trims
+- Normalizes the text: applies NFKC Unicode normalization, rejoins alphabetic line-wrap hyphens, lowercases, collapses whitespace and trims
 - Computes a fingerprint (a change-detection hash of content and metadata) so future syncs can skip unchanged documents
 
 After the first full sync, incremental syncs only fetch documents that have changed.
 
 ## Step 2: Shingling
 
-Before comparing documents, the normalized text is split into overlapping word groups called **shingles** (also known as n-grams).
+Before comparing documents, punctuation, symbols and compatibility ligatures are normalised into spaces for shingling without altering the stored exact content hash. The text is then split into overlapping word groups called **shingles** (also known as n-grams).
 
 With the default `ngramSize` of 3, the sentence "the quick brown fox jumps" produces these shingles:
 
@@ -79,7 +79,7 @@ This means we can estimate how similar two documents are by comparing their shor
 
 Even with compact signatures, comparing every pair of documents is still O(n^2). LSH solves this by only comparing documents that are **likely** to be similar.
 
-The technique works by dividing each signature into **bands** (default: 32). Each band is a short segment of the signature. Documents are placed into hash buckets based on each band. Two documents that land in the same bucket for _any_ band become a **candidate pair**.
+The technique works by dividing each signature into **bands** (default: 42). Each band is a short segment of the signature. Documents are placed into hash buckets based on each band. Two documents that land in the same bucket for _any_ band become a **candidate pair**.
 
 The band/row structure creates an S-curve probability threshold:
 
@@ -87,7 +87,7 @@ The band/row structure creates an S-curve probability threshold:
 - Pairs with low similarity are almost certain to be filtered out
 - The transition region depends on the number of bands and rows per band
 
-With 256 permutations and 32 bands, the effective candidate funnel is tuned for moderate recall before the final `similarityThreshold` filter (default: 0.75) removes weaker matches.
+With 256 permutations and 42 bands (6 rows per band across 252 signature positions), the candidate funnel captures OCR-noise near-copies down to the pre-filter range while keeping false candidates and index memory bounded before the final `similarityThreshold` filter (default: 0.75) removes weaker matches.
 
 ## Step 5: Similarity Scoring
 
@@ -188,8 +188,9 @@ cached dashboard estimate.
 
 | Permutations | Bands | Rows/Band | Effect |
 | ------------ | ----- | --------- | ------ |
-| 256          | 32    | 8         | Default balance of recall/precision |
-| 256          | 16    | 16        | Fewer candidates, higher precision |
+| 256          | 42    | 6         | Default balance of near-copy recall, candidate volume, and index memory |
+| 256          | 32    | 8         | Fewer candidates and lower memory, higher precision |
+| 256          | 16    | 16        | Narrowest candidate pool, highest precision |
 | 128          | 16    | 8         | Faster, with less stable estimates |
 | 512          | 32    | 16        | More stable estimates, higher CPU |
 

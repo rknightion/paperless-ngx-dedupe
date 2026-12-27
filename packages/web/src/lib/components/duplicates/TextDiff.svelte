@@ -101,7 +101,7 @@
   {#if loadState === 'idle'}
     <p class="text-muted text-sm">Scroll down to load text comparison...</p>
   {:else if loadState === 'loading'}
-    <p class="text-muted text-sm">Loading OCR text...</p>
+    <p role="status" class="text-muted text-sm">Loading OCR text...</p>
   {:else if loadState === 'error'}
     <p role="alert" class="text-ember text-sm">{errorMessage}</p>
     <button type="button" class="text-accent mt-1 text-sm underline" onclick={fetchContent}>

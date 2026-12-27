@@ -83,6 +83,7 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await expect(aiHelp).toBeHidden();
 
     await page.goto(`/duplicates/${seed.groupIds[0]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
     await expect(
       page.getByRole('button', { name: 'Keyboard shortcuts (?)', exact: true }),
     ).toBeVisible();
@@ -163,6 +164,7 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     // Duplicate review: all single-key shortcuts including ? are disabled
     const dupUrl = `/duplicates/${seed.groupIds[0]}?returnParams=queue%3Dpending`;
     await page.goto(dupUrl);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
     await expect(
       page.getByRole('button', { name: 'Keyboard shortcuts (?)', exact: true }),
     ).toBeVisible();
@@ -180,7 +182,12 @@ test.describe('Keyboard shortcuts preference, Shift+? help, and AI guards', () =
     await dialogSwitch.click();
     await expect(dialogSwitch).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
-    await page.reload();
+    // The duplicate page requests file metadata from its client effect, not during SSR.
+    const filesPath = `/api/v1/duplicates/${seed.groupIds[0]}/files`;
+    await Promise.all([
+      page.waitForRequest((request) => new URL(request.url()).pathname === filesPath),
+      page.reload(),
+    ]);
     await page.keyboard.press('Shift+?');
     await expect(helpDialog).toBeVisible();
     await page.keyboard.press('Escape');

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
@@ -11,13 +11,21 @@
   import { goto } from '$app/navigation';
   import { Button, Checkbox, ConfirmDialog, RecycleBinPrompt, Spinner } from '$lib/components';
   import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
+  import {
+    createDeletionPreview,
+    formatPlanConflictMessage,
+    getDeletionPreviewRemainingMs,
+    isDeletionPreviewExpired,
+    MAX_EXPIRY_TIMER_MS,
+    type DuplicateDeletionPreview,
+  } from '$lib/duplicate-deletion-preview';
   import { connectJobSSE } from '$lib/sse';
   import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon';
   import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircleIcon';
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
   import XCircleIcon from 'phosphor-svelte/lib/XCircleIcon';
-  import { type FrozenDuplicateGroup } from '@paperless-dedupe/core';
-  import MetadataMergePreview from './MetadataMergePreview.svelte';
+  import DeletionPlanList from './DeletionPlanList.svelte';
+  import UndoDeletion from './UndoDeletion.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
 
@@ -25,7 +33,9 @@
     groupId: string;
     status: string;
     memberCount: number;
-    onaction?: () => void;
+    disabled?: boolean;
+    onaction?: () => void | Promise<void>;
+    onbusychange?: (busy: boolean) => void;
     returnParams?: string;
     returnUrl?: string;
   }
@@ -34,12 +44,14 @@
     groupId,
     status,
     memberCount,
+    disabled = false,
     onaction,
+    onbusychange,
     returnParams = '',
     returnUrl = '',
   }: Props = $props();
 
-  let returnHref = $derived(
+  const returnHref = $derived(
     returnUrl || (returnParams ? `/duplicates?${returnParams}` : '/duplicates'),
   );
 
@@ -50,98 +62,194 @@
 
   let showDeleteConfirm = $state(false);
   let mergeMetadata = $state(false);
-  let mergePreview = $state<FrozenDuplicateGroup['merge'] | null>(null);
-  let mergePlanToken = $state<string | null>(null);
-  let mergeLoading = $state(false);
-  let mergeError = $state<string | null>(null);
-  let mergeGeneration = 0;
+  let preview = $state<DuplicateDeletionPreview | null>(null);
+  let previewLoading = $state(false);
+  let previewExpired = $state(false);
+  let previewError = $state<string | null>(null);
+  let previewGeneration = 0;
+  let previewController: AbortController | null = null;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
+  let recycleBinBusy = $state(false);
   let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
+  let activeGroupId = untrack(() => groupId);
 
-  onDestroy(() => deleteStream?.close());
+  const controlsDisabled = $derived(isUpdating || disabled);
+
+  $effect.pre(() => {
+    if (groupId !== activeGroupId) {
+      activeGroupId = groupId;
+      deleteStream?.close();
+      deleteStream = null;
+      isUpdating = false;
+      feedback = null;
+      closeDeleteConfirm();
+      deleteProgress = null;
+      showRecycleBinPrompt = false;
+      recycleBinBusy = false;
+      deletionRun = null;
+    }
+  });
+
+  $effect(() => {
+    if (!showDeleteConfirm || !preview) {
+      previewExpired = false;
+      return;
+    }
+    const remaining = getDeletionPreviewRemainingMs(preview.expiresAt);
+    if (remaining === null) return;
+    if (remaining <= 0) {
+      previewExpired = true;
+      return;
+    }
+    previewExpired = false;
+    if (remaining > MAX_EXPIRY_TIMER_MS) return;
+    const timer = setTimeout(() => {
+      previewExpired = true;
+    }, remaining);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    onbusychange?.(isUpdating);
+  });
+
+  onDestroy(() => {
+    deleteStream?.close();
+    deleteStream = null;
+    previewController?.abort();
+    previewController = null;
+    onbusychange?.(false);
+  });
 
   async function closeRecycleBinPrompt() {
+    if (recycleBinBusy) return;
     showRecycleBinPrompt = false;
     await tick();
     await goto(returnHref);
   }
 
-  async function previewMerge(enabled: boolean) {
+  function closeDeleteConfirm() {
+    showDeleteConfirm = false;
+    previewController?.abort();
+    previewController = null;
+    previewGeneration++;
+    previewLoading = false;
+    preview = null;
+    previewExpired = false;
+    previewError = null;
+    mergeMetadata = false;
+  }
+
+  function openDeleteConfirm() {
+    if (readOnly || controlsDisabled || memberCount < 2) return;
+    showDeleteConfirm = true;
+    void loadDeletePreview(false);
+  }
+
+  async function loadDeletePreview(enabled: boolean) {
+    previewController?.abort();
+    const controller = new AbortController();
+    previewController = controller;
     mergeMetadata = enabled;
-    mergePreview = null;
-    mergePlanToken = null;
-    mergeError = null;
-    const generation = ++mergeGeneration;
-    mergeLoading = enabled;
-    if (!enabled) return;
+    preview = null;
+    previewExpired = false;
+    previewError = null;
+    const generation = ++previewGeneration;
+    previewLoading = true;
     const selectedGroup = groupId;
     try {
-      const response = await fetch('/api/v1/batch/delete-non-primary/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupIds: [selectedGroup], mergeMetadata: true }),
+      const result = await createDeletionPreview([selectedGroup], {
+        mergeMetadata: enabled,
+        signal: controller.signal,
       });
-      const body = await response.json();
-      if (generation !== mergeGeneration || !showDeleteConfirm || selectedGroup !== groupId) return;
-      if (!response.ok) throw new Error(body.error?.message ?? 'Unable to preview metadata');
-      mergePreview = body.data.groups[0].merge;
-      mergePlanToken = body.data.planToken;
+      if (generation !== previewGeneration || !showDeleteConfirm || selectedGroup !== groupId) {
+        return;
+      }
+      preview = result;
+      previewExpired = isDeletionPreviewExpired(result.expiresAt);
     } catch (error) {
-      if (generation === mergeGeneration)
-        mergeError = error instanceof Error ? error.message : 'Unable to preview metadata';
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      if (generation === previewGeneration && showDeleteConfirm && selectedGroup === groupId) {
+        previewError =
+          error instanceof Error
+            ? error.message
+            : 'Unable to create the reviewed deletion preview. Try again.';
+      }
     } finally {
-      if (generation === mergeGeneration) mergeLoading = false;
+      if (generation === previewGeneration) previewLoading = false;
     }
   }
 
   async function setStatus(newStatus: string) {
+    if (controlsDisabled) return;
+    const targetGroupId = groupId;
     isUpdating = true;
     feedback = null;
     try {
-      const res = await fetch(`/api/v1/duplicates/${groupId}/status`, {
+      const res = await fetch(`/api/v1/duplicates/${targetGroupId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       });
       if (!res.ok) throw new Error('Failed to update status');
-      onaction?.();
+      if (groupId !== targetGroupId) return;
+      await onaction?.();
     } catch (e) {
-      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+      if (groupId === targetGroupId) {
+        feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+      }
     } finally {
-      isUpdating = false;
+      if (groupId === targetGroupId) {
+        isUpdating = false;
+      }
     }
   }
 
   async function deleteNonPrimary() {
-    if (readOnly) return;
-    if (mergeMetadata && (mergeLoading || !mergePlanToken || mergeError)) return;
-    showDeleteConfirm = false;
+    if (
+      readOnly ||
+      controlsDisabled ||
+      previewLoading ||
+      !preview ||
+      previewExpired ||
+      previewError
+    ) {
+      return;
+    }
+    if (isDeletionPreviewExpired(preview.expiresAt)) {
+      previewExpired = true;
+      return;
+    }
+    const targetGroupId = groupId;
+    const planToken = preview.planToken;
+    closeDeleteConfirm();
     isUpdating = true;
     feedback = null;
     try {
       const res = await fetch('/api/v1/batch/delete-non-primary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          mergeMetadata
-            ? { planToken: mergePlanToken, confirm: true }
-            : { groupIds: [groupId], confirm: true },
-        ),
+        body: JSON.stringify({ planToken, confirm: true }),
       });
-      if (!res.ok) throw new Error('Failed to start delete operation');
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(formatPlanConflictMessage(res.status, json?.error?.message));
+      }
+      if (groupId !== targetGroupId) return;
 
-      const json = await res.json();
-      const jobId = json.data?.jobId;
+      const jobId = json?.data?.jobId;
       if (jobId) {
         deleteProgress = { progress: 0, message: 'Starting...' };
         deleteStream?.close();
         deleteStream = connectJobSSE(jobId, {
           onProgress: (data) => {
+            if (groupId !== targetGroupId) return;
             deleteProgress = { progress: data.progress, message: data.message ?? '' };
           },
           onConnectionStateChange: (state) => {
+            if (groupId !== targetGroupId) return;
             if (state === 'reconnecting' && deleteProgress) {
               deleteProgress = {
                 ...deleteProgress,
@@ -151,12 +259,13 @@
           },
           onComplete: (event) => {
             deleteStream = null;
+            if (groupId !== targetGroupId) return;
             deleteProgress = null;
             isUpdating = false;
             const outcome = resolveDeletionOutcome(event);
             deletionRun = outcome.deletionRun;
             showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-            if (outcome.outcome !== 'completed') {
+            if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
               feedback = {
                 tone: outcome.tone === 'error' ? 'error' : 'warning',
                 message: outcome.message,
@@ -165,6 +274,7 @@
           },
           onDisconnect: () => {
             deleteStream = null;
+            if (groupId !== targetGroupId) return;
             deleteProgress = null;
             isUpdating = false;
             const outcome = deletionDisconnectedOutcome();
@@ -175,11 +285,13 @@
         });
       } else {
         isUpdating = false;
-        onaction?.();
+        await onaction?.();
       }
     } catch (e) {
-      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
-      isUpdating = false;
+      if (groupId === targetGroupId) {
+        feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+        isUpdating = false;
+      }
     }
   }
 </script>
@@ -196,7 +308,7 @@
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5 max-md:[&>svg]:hidden"
       icon={XCircleIcon}
       onclick={() => setStatus('false_positive')}
-      disabled={isUpdating}
+      disabled={controlsDisabled}
     >
       Not a Duplicate
     </Button>
@@ -206,7 +318,7 @@
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5 max-md:[&>svg]:hidden"
       icon={CheckCircleIcon}
       onclick={() => setStatus('ignored')}
-      disabled={isUpdating}
+      disabled={controlsDisabled}
     >
       Keep All
     </Button>
@@ -218,11 +330,8 @@
       describedBy={deleteCountId}
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5"
       icon={TrashIcon}
-      onclick={() => {
-        void previewMerge(false);
-        showDeleteConfirm = true;
-      }}
-      disabled={readOnly || isUpdating || memberCount < 2}
+      onclick={openDeleteConfirm}
+      disabled={readOnly || controlsDisabled || memberCount < 2}
       title={readOnly ? 'Paperless is read-only' : undefined}
     >
       Delete Duplicates
@@ -240,14 +349,14 @@
       variant="secondary"
       icon={ArrowCounterClockwiseIcon}
       onclick={() => setStatus('pending')}
-      disabled={isUpdating}
+      disabled={controlsDisabled}
     >
       Reopen
     </Button>
   {/if}
 
   {#if deleteProgress}
-    <div class="text-muted flex items-center gap-2 text-sm">
+    <div role="status" class="text-muted flex items-center gap-2 text-sm">
       <Spinner size="sm" label={null} class="text-accent" />
       <span class="font-mono text-xs tabular-nums">
         {deleteProgress.message || `${Math.round(deleteProgress.progress * 100)}%`}
@@ -262,34 +371,55 @@
     >
       {feedback.message}
     </span>
+    {#if !showRecycleBinPrompt && deletionRun}
+      <UndoDeletion run={deletionRun} />
+    {/if}
   {/if}
 </div>
 
 <ConfirmDialog
   open={showDeleteConfirm}
   title="Delete Non-Primary Documents"
-  message="This will delete all non-primary documents in this group from Paperless-NGX. Documents are moved to the Paperless-NGX recycle bin and can be restored from there."
+  message="Review the kept primary document and the documents that will be moved to the Paperless-NGX recycle bin. Deleted documents can be restored from the recycle bin."
   confirmLabel="Delete Documents"
   variant="ember"
-  confirmDisabled={readOnly || (mergeMetadata && (mergeLoading || !mergePlanToken || !!mergeError))}
+  confirmDisabled={readOnly ||
+    controlsDisabled ||
+    previewLoading ||
+    !preview ||
+    previewExpired ||
+    !!previewError}
   onconfirm={deleteNonPrimary}
-  oncancel={() => {
-    showDeleteConfirm = false;
-  }}
+  oncancel={closeDeleteConfirm}
 >
-  <div class="mt-4">
+  <div class="mt-4 space-y-3">
     <Checkbox
       checked={mergeMetadata}
-      disabled={mergeLoading}
+      disabled={previewLoading}
       label="Copy missing tags and metadata to the kept document"
-      onchange={(checked) => previewMerge(checked)}
+      onchange={(checked) => void loadDeletePreview(checked)}
     />
-    {#if mergeLoading}
-      <p class="text-muted mt-2 text-sm">Preparing metadata preview…</p>
-    {:else if mergeError}
-      <p role="alert" class="text-ember mt-2 text-sm">{mergeError}</p>
-    {:else if mergePreview}
-      <MetadataMergePreview merge={mergePreview} />
+    {#if previewLoading}
+      <p role="status" class="text-muted text-sm">Preparing deletion preview…</p>
+    {:else if previewError}
+      <p role="alert" class="text-ember text-sm">{previewError}</p>
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => void loadDeletePreview(mergeMetadata)}
+        disabled={previewLoading || isUpdating}
+      >
+        Refresh preview
+      </Button>
+    {:else if preview}
+      <div class="max-h-[45vh] overflow-y-auto pr-1">
+        <DeletionPlanList
+          {preview}
+          expired={previewExpired}
+          disabled={previewLoading || isUpdating}
+          onrefresh={() => void loadDeletePreview(mergeMetadata)}
+        />
+      </div>
     {/if}
   </div>
 </ConfirmDialog>
@@ -299,8 +429,13 @@
     open
     title="Delete Complete"
     fallbackFocus={deleteButtonRef}
+    closeDisabled={recycleBinBusy}
     onclose={() => void closeRecycleBinPrompt()}
   >
-    <RecycleBinPrompt {deletionRun} onclose={() => void closeRecycleBinPrompt()} />
+    <RecycleBinPrompt
+      {deletionRun}
+      onbusychange={(busy) => (recycleBinBusy = busy)}
+      onclose={() => void closeRecycleBinPrompt()}
+    />
   </ModalDialog>
 {/if}

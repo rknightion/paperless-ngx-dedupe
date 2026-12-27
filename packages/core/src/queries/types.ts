@@ -98,6 +98,7 @@ export interface DuplicateInboxPage {
   items: DuplicateGroupSummary[];
   nextCursor: string | null;
   counts: DuplicateInboxQueueCounts;
+  totalDeleted: number;
   query: DuplicateInboxQuery;
 }
 

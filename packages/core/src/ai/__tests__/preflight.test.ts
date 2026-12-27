@@ -8,7 +8,11 @@ import { aiProcessingResult } from '../../schema/sqlite/ai-processing.js';
 import type { PaperlessClient } from '../../paperless/client.js';
 import type { AiApplyField } from '../apply.js';
 import { setAiConfig } from '../config.js';
-import { computeApplyPreflight } from '../preflight.js';
+import {
+  AiOverrideValidationError,
+  computeApplyPreflight,
+  createAiApplyPlan,
+} from '../preflight.js';
 import type { ApplyScope } from '../scopes.js';
 
 function createMockClient(): PaperlessClient {
@@ -16,6 +20,7 @@ function createMockClient(): PaperlessClient {
     getCorrespondents: vi.fn().mockResolvedValue([]),
     getDocumentTypes: vi.fn().mockResolvedValue([]),
     getTags: vi.fn().mockResolvedValue([]),
+    getDocumentMetadata: vi.fn().mockResolvedValue({ customFields: [] }),
   } as unknown as PaperlessClient;
 }
 
@@ -176,6 +181,55 @@ describe('computeApplyPreflight', () => {
     });
   });
 
+  it('custom field parity: reviewed preflight counts only documents with a checked suggestion', async () => {
+    db.update(aiProcessingResult)
+      .set({ suggestedCustomFieldsJson: '[{"fieldId":71,"value":"REF-1"}]' })
+      .where(eq(aiProcessingResult.id, resultId))
+      .run();
+    db.insert(document)
+      .values({
+        id: 'doc-2',
+        paperlessId: 2,
+        title: 'Receipt',
+        processingStatus: 'completed',
+        syncedAt: '2024-01-01T00:00:00Z',
+      })
+      .run();
+    const second = db
+      .insert(aiProcessingResult)
+      .values({
+        documentId: 'doc-2',
+        paperlessId: 2,
+        provider: 'openai',
+        model: 'gpt-5.4-mini',
+        suggestedCustomFieldsJson: '[{"fieldId":72,"value":"REF-2"}]',
+        appliedStatus: 'pending_review',
+        createdAt: '2024-01-01T00:00:00Z',
+      })
+      .returning({ id: aiProcessingResult.id })
+      .get();
+
+    const { preflight } = await createAiApplyPlan(
+      db,
+      createMockClient(),
+      { type: 'selected_result_ids', resultIds: [resultId, second.id] },
+      {
+        title: false,
+        correspondent: false,
+        documentType: false,
+        tags: false,
+        created: false,
+        processedTag: false,
+        customFieldIds: [72],
+      },
+    );
+    expect(preflight).toMatchObject({
+      totalDocuments: 2,
+      fieldsChanged: { customFields: 1 },
+      noOpCount: 1,
+    });
+  });
+
   it('returns numeric zero counts for an empty selection', async () => {
     const preview = await computeApplyPreflight(
       db,
@@ -202,5 +256,178 @@ describe('computeApplyPreflight', () => {
     const afterThreshold = await computeApplyPreflight(db, createMockClient(), scope, options);
     expect(afterThreshold.lowConfidenceCount).toBe(1);
     expect(afterThreshold).not.toHaveProperty('gateResults');
+  });
+
+  it('evaluates preflight counts and new entities using apply-time overrides without mutating stored rows', async () => {
+    db.update(aiProcessingResult)
+      .set({
+        suggestedTitle: 'Invoice', // matches currentTitle -> would be no-op without override
+        suggestedCorrespondent: 'Existing Corp',
+        suggestedTagsJson: '["ExistingTag"]',
+        suggestedCreated: '2024-01-01',
+      })
+      .where(eq(aiProcessingResult.id, resultId))
+      .run();
+
+    const client = {
+      getCorrespondents: vi.fn().mockResolvedValue([{ id: 1, name: 'Existing Corp' }]),
+      getDocumentTypes: vi.fn().mockResolvedValue([]),
+      getTags: vi.fn().mockResolvedValue([{ id: 1, name: 'ExistingTag' }]),
+      getCustomFields: vi.fn().mockResolvedValue([
+        {
+          id: 71,
+          name: 'Reference',
+          dataType: 'string',
+          extraData: { selectOptions: [] },
+          documentCount: 0,
+        },
+      ]),
+      getDocumentMetadata: vi.fn().mockResolvedValue({
+        id: 1,
+        title: 'Invoice',
+        correspondent: 1,
+        documentType: null,
+        tags: [1],
+        created: '2024-01-01T00:00:00Z',
+        customFields: [],
+      }),
+    } as unknown as PaperlessClient;
+
+    const preview = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      {
+        title: true,
+        correspondent: true,
+        documentType: false,
+        tags: true,
+        created: true,
+        processedTag: false,
+        customFieldIds: [71],
+      },
+      {
+        overrides: {
+          [resultId]: {
+            title: '  Edited Invoice Title  ',
+            correspondent: 'Brand New Corp',
+            tags: ['EditedTag', 'editedtag'],
+            created: '2024-06-15',
+            customFields: [{ fieldId: 71, value: '  REF-999  ' }],
+          },
+        },
+      },
+    );
+
+    expect(preview.overrides).toEqual({
+      [resultId]: {
+        title: 'Edited Invoice Title',
+        correspondent: 'Brand New Corp',
+        tags: ['EditedTag'],
+        created: '2024-06-15',
+        customFields: [{ fieldId: 71, value: 'REF-999' }],
+      },
+    });
+    expect(preview.preflight).toMatchObject({
+      totalDocuments: 1,
+      fieldsChanged: {
+        title: 1,
+        correspondent: 1,
+        tags: 1,
+        created: 1,
+        customFields: 1,
+      },
+      newEntitiesCreated: {
+        correspondents: ['Brand New Corp'],
+        tags: ['EditedTag'],
+      },
+      noOpCount: 0,
+    });
+
+    // Stored AI suggestions remain untouched
+    const stored = db
+      .select()
+      .from(aiProcessingResult)
+      .where(eq(aiProcessingResult.id, resultId))
+      .get()!;
+    expect(stored.suggestedTitle).toBe('Invoice');
+    expect(stored.suggestedCorrespondent).toBe('Existing Corp');
+    expect(stored.suggestedCreated).toBe('2024-01-01');
+  });
+
+  it('refuses invalid override values at preflight before fetching live document metadata', async () => {
+    const client = {
+      getCorrespondents: vi.fn().mockResolvedValue([]),
+      getDocumentTypes: vi.fn().mockResolvedValue([]),
+      getTags: vi.fn().mockResolvedValue([]),
+      getCustomFields: vi.fn().mockResolvedValue([
+        {
+          id: 7,
+          name: 'Status',
+          dataType: 'select',
+          extraData: { selectOptions: [{ id: 'open', label: 'Open' }] },
+          documentCount: 0,
+        },
+      ]),
+      getDocumentMetadata: vi.fn(),
+    } as unknown as PaperlessClient;
+
+    const baseSelection = {
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: true,
+      processedTag: false,
+      customFieldIds: [7],
+    };
+
+    for (const badOverride of [
+      { title: '   ' },
+      { title: 'a'.repeat(129) },
+      { correspondent: '' },
+      { correspondent: null },
+      { documentType: ' ' },
+      { tags: [] },
+      { tags: ['valid', '   '] },
+      { created: '2026-02-30' },
+      { created: 'not-a-date' },
+      { customFields: [{ fieldId: 999, value: 'anything' }] },
+      { customFields: [{ fieldId: 7, value: 'unknown-option' }] },
+    ]) {
+      await expect(
+        createAiApplyPlan(
+          db,
+          client,
+          { type: 'selected_result_ids', resultIds: [resultId] },
+          baseSelection,
+          { overrides: { [resultId]: badOverride } },
+        ),
+      ).rejects.toBeInstanceOf(AiOverrideValidationError);
+    }
+
+    // Also reject override keys outside the reviewed scope
+    await expect(
+      createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        baseSelection,
+        { overrides: { 'other-result-id': { title: 'Valid Title' } } },
+      ),
+    ).rejects.toBeInstanceOf(AiOverrideValidationError);
+
+    // Also reject custom field overrides not selected in customFieldIds
+    await expect(
+      createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        { ...baseSelection, customFieldIds: [] },
+        { overrides: { [resultId]: { customFields: [{ fieldId: 7, value: 'open' }] } } },
+      ),
+    ).rejects.toBeInstanceOf(AiOverrideValidationError);
+
+    expect(client.getDocumentMetadata).not.toHaveBeenCalled();
   });
 });

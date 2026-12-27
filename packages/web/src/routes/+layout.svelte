@@ -84,11 +84,12 @@
       return;
     }
     if (event.key !== 'Tab' || !drawer) return;
-    const focusable = [
+    // Only the selected theme radio is in the Tab order.
+    const tabStops = [
       ...drawer.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
-    ].filter((element) => element.offsetParent !== null);
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    ].filter((element) => element.tabIndex >= 0 && element.offsetParent !== null);
+    const first = tabStops[0];
+    const last = tabStops[tabStops.length - 1];
     if (!first || !last) return;
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
@@ -144,6 +145,14 @@
   <!-- The shell never scrolls: the rail and top bar are fixed and main is the
        only scrolling region. -->
   <div class="bg-canvas flex h-dvh overflow-hidden">
+    <a
+      href="#main-content"
+      inert={contentInert}
+      class="bg-accent text-on-accent sr-only rounded-md px-3 py-2 text-sm font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
+    >
+      Skip to main content
+    </a>
+
     {#if sidebarOpen}
       <button
         type="button"
@@ -240,7 +249,11 @@
           </p>
         </header>
 
-        <main class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
+        <main
+          id="main-content"
+          tabindex="-1"
+          class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 md:p-6"
+        >
           {#if data.readOnly}
             <div
               role="note"

@@ -1,9 +1,15 @@
-import { extractDiscriminativeTokens, type DiscriminativeTokens } from './discriminative.js';
+import {
+  extractDiscriminativeTokens,
+  MAX_DISCRIMINATIVE_TEXT_CHARS,
+  partitionAmountMatches,
+  type DiscriminativeTokens,
+} from './discriminative.js';
 
 const MAX_VALUES_PER_CATEGORY = 4;
 const MAX_DISPLAY_VALUE_LENGTH = 40;
 
-export type MatchExplanationCategory = 'date' | 'amount' | 'identifier' | 'reference' | 'route';
+export type MatchExplanationCategory =
+  'date' | 'time' | 'amount' | 'identifier' | 'reference' | 'route';
 
 export interface MatchExplanationShared {
   category: MatchExplanationCategory;
@@ -39,12 +45,13 @@ interface CategoryDefinition {
   label: string;
   tokens: keyof Pick<
     DiscriminativeTokens,
-    'dates' | 'amounts' | 'identifiers' | 'references' | 'routes'
+    'dates' | 'times' | 'amounts' | 'identifiers' | 'references' | 'routes'
   >;
 }
 
 const CATEGORIES: readonly CategoryDefinition[] = [
   { category: 'date', label: 'Dates', tokens: 'dates' },
+  { category: 'time', label: 'Times', tokens: 'times' },
   { category: 'amount', label: 'Amounts', tokens: 'amounts' },
   { category: 'identifier', label: 'Identifiers', tokens: 'identifiers' },
   { category: 'reference', label: 'References', tokens: 'references' },
@@ -96,12 +103,9 @@ function difference(left: Set<string>, right: Set<string>): Set<string> {
   return new Set([...left].filter((value) => !right.has(value)));
 }
 
-/** This runs on the request thread, so one very long document must not stall the server. */
-const MAX_EXPLANATION_TEXT_CHARS = 50_000;
-
 function explanationTokens(text: string | null | undefined) {
   return extractDiscriminativeTokens(
-    (text ?? '').slice(0, MAX_EXPLANATION_TEXT_CHARS).toLowerCase(),
+    (text ?? '').slice(0, MAX_DISCRIMINATIVE_TEXT_CHARS).toLowerCase(),
   );
 }
 
@@ -130,9 +134,13 @@ export function buildMatchExplanation(
       for (const definition of CATEGORIES) {
         const primaryCategory = primaryTokens[definition.tokens];
         const comparisonCategory = comparisonTokens[definition.tokens];
+        const amountMatch =
+          definition.category === 'amount'
+            ? partitionAmountMatches(primaryCategory, comparisonCategory)
+            : null;
         const commonValues = boundedValues(
           definition.category,
-          intersection(primaryCategory, comparisonCategory),
+          amountMatch ? amountMatch.shared : intersection(primaryCategory, comparisonCategory),
         );
         if (commonValues.length > 0) {
           shared.push({
@@ -144,11 +152,11 @@ export function buildMatchExplanation(
 
         const primaryValues = boundedValues(
           definition.category,
-          difference(primaryCategory, comparisonCategory),
+          amountMatch ? amountMatch.onlyLeft : difference(primaryCategory, comparisonCategory),
         );
         const comparisonValues = boundedValues(
           definition.category,
-          difference(comparisonCategory, primaryCategory),
+          amountMatch ? amountMatch.onlyRight : difference(comparisonCategory, primaryCategory),
         );
         if (primaryValues.length > 0 || comparisonValues.length > 0) {
           differences.push({

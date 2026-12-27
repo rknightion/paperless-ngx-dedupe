@@ -10,6 +10,7 @@ import { tokenSortRatio, tokenSortRatioSorted, sampleText } from './fuzzy.js';
 import {
   computeDiscriminativeScoreFromTokens,
   extractDiscriminativeTokens,
+  MAX_DISCRIMINATIVE_TEXT_CHARS,
 } from './discriminative.js';
 import type {
   DocumentScoringData,
@@ -44,8 +45,13 @@ export function computeSimilarityScore(
         );
 
   // Always compute discriminative score for UI visibility
-  const tokens1 = doc1.discriminativeTokens ?? extractDiscriminativeTokens(doc1.normalizedText);
-  const tokens2 = doc2.discriminativeTokens ?? extractDiscriminativeTokens(doc2.normalizedText);
+  const discriminativeMaxChars = Math.max(maxChars, MAX_DISCRIMINATIVE_TEXT_CHARS);
+  const tokens1 =
+    doc1.discriminativeTokens ??
+    extractDiscriminativeTokens(sampleText(doc1.normalizedText, discriminativeMaxChars));
+  const tokens2 =
+    doc2.discriminativeTokens ??
+    extractDiscriminativeTokens(sampleText(doc2.normalizedText, discriminativeMaxChars));
   const discriminativeScore = computeDiscriminativeScoreFromTokens(tokens1, tokens2);
 
   // 2-component weighted average for base score

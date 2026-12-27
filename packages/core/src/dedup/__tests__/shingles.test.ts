@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
+import { normalizeText } from '../../sync/normalize.js';
 import { fnv1a32, textToShingles } from '../shingles.js';
 
 describe('fnv1a32', () => {
@@ -74,5 +76,27 @@ describe('textToShingles', () => {
     const text = Array.from({ length: 20 }, (_, i) => `word${i}`).join('   ');
     const result = textToShingles(text);
     expect(result).not.toBeNull();
+  });
+
+  it('normalises punctuation and OCR typography for shingling without altering contentHash', () => {
+    const rawA =
+      'Invoice Total: $1,234.56 (Due Date: 01/15/2024) — Terms & Conditions, Ltd.; Account "A-901", ﬁle reference #1, section one, section two, section three, paid in full.';
+    const rawB =
+      'Invoice Total $1 234 56 Due Date 01-15-2024 - Terms Conditions Ltd Account “A 901” file reference 1 section one section two section three paid in full';
+
+    const normA = normalizeText(rawA);
+    const normB = normalizeText(rawB);
+
+    const expectedHashA = createHash('sha256')
+      .update(rawA.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim())
+      .digest('hex');
+    expect(normA.contentHash).toBe(expectedHashA);
+    expect(normA.contentHash).not.toBe(normB.contentHash);
+
+    const shinglesA = textToShingles(normA.normalizedText);
+    const shinglesB = textToShingles(normB.normalizedText);
+    expect(shinglesA).not.toBeNull();
+    expect(shinglesB).not.toBeNull();
+    expect([...shinglesA!].sort((a, b) => a - b)).toEqual([...shinglesB!].sort((a, b) => a - b));
   });
 });

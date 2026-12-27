@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { invalidateAll, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { browser } from '$app/env';
@@ -11,6 +13,11 @@
   import AiFailureQueue from '$lib/components/ai/AiFailureQueue.svelte';
   import { trackAiResultAction, trackAiBulkAction } from '$lib/faro-events';
   import {
+    activeReviewState,
+    buildAiOverridesFromDraft,
+    clearFieldDraft,
+    describeAiOverrides,
+    fieldDrafts,
     selectedIds,
     getActiveResultId,
     closeDetail,
@@ -19,6 +26,9 @@
     createDefaultFieldSelection,
     selectResult,
     removeSelection,
+    toggleAiFieldSelection,
+    getSelectedBatchCustomFields,
+    syncSelectedBatchCustomFields,
   } from '$lib/components/ai/AiReviewStore.svelte';
   import {
     aiMutationCopy,
@@ -27,6 +37,7 @@
   } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import type {
+    AiFieldOverrides,
     AiResultSummary,
     ApplyPreflightResult,
     AiFieldSelection,
@@ -61,6 +72,8 @@
   // ── Bulk Apply State ──
   let showPreflight = $state(false);
   let preflightData = $state<ApplyPreflightResult | null>(null);
+  let preflightOverrides = $state<Record<string, AiFieldOverrides> | undefined>(undefined);
+  let preflightScopeIds = $state<string[]>([]);
   let preflightLoading = $state(false);
   let _applyJobId = $state<string | null>(null);
   let activeOperation = $state<AiMutationOperation>('apply');
@@ -70,7 +83,6 @@
   let applySseConnection: ReturnType<typeof connectJobSSE> | null = null;
   let pendingApplyToken = $state<string | null>(null);
   let searchInputRef = $state<HTMLInputElement | null>(null);
-  let batchCustomFieldIds = $state('');
   let batchSelection = $state<AiFieldSelection>(createDefaultBatchFieldSelection());
 
   // ── Mobile Detection ──
@@ -86,6 +98,22 @@
   // ── Derived ──
   const results = $derived(data.results);
   const activeResultId = $derived(getActiveResultId());
+  const batchCustomFields = $derived(
+    data.extractEnabled.customFields ? getSelectedBatchCustomFields() : [],
+  );
+
+  $effect(() => {
+    syncSelectedBatchCustomFields(results);
+  });
+
+  $effect(() => {
+    const available = new SvelteSet(batchCustomFields.map(([id]) => id));
+    untrack(() => {
+      const checked = batchSelection.customFieldIds;
+      const remaining = checked.filter((id) => available.has(id));
+      if (remaining.length !== checked.length) batchSelection.customFieldIds = remaining;
+    });
+  });
 
   // Cleanup on unmount
   $effect(() => {
@@ -99,7 +127,7 @@
   async function handleApply(
     id: string,
     selection: AiFieldSelection,
-    options: { allowClearing: boolean },
+    options: { allowClearing: boolean; overrides?: Record<string, AiFieldOverrides> },
   ) {
     if (readOnly) return;
     const fieldsApplied = [
@@ -165,10 +193,14 @@
   async function runPreflight(
     scope: Record<string, unknown>,
     selection: AiFieldSelection,
-    options = { allowClearing: false },
+    options: { allowClearing: boolean; overrides?: Record<string, AiFieldOverrides> } = {
+      allowClearing: false,
+    },
   ) {
     preflightLoading = true;
     preflightData = null;
+    preflightOverrides = undefined;
+    preflightScopeIds = [];
     showPreflight = true;
     try {
       const res = await fetch('/api/v1/ai/results/preflight', {
@@ -181,9 +213,15 @@
         const preview = json.data as AiMutationPlanPreview;
         preflightData = preview.preflight;
         pendingApplyToken = preview.token;
+        preflightOverrides = preview.overrides;
+        preflightScopeIds = preview.resultIds;
       } else {
         showPreflight = false;
-        addToast('error', json.error?.message ?? 'Failed to compute preflight');
+        const message =
+          json.error?.validationIssues?.[0]?.message ??
+          json.error?.message ??
+          'Failed to compute preflight';
+        addToast('error', message);
       }
     } catch {
       showPreflight = false;
@@ -219,6 +257,9 @@
         addToast(outcome.toastType, outcome.message);
         if (outcome.clearSelection) {
           selectedIds.clear();
+          for (const appliedId of preflightScopeIds) {
+            clearFieldDraft(appliedId);
+          }
         }
         invalidateAll();
       },
@@ -270,6 +311,8 @@
   function handlePreflightCancel() {
     showPreflight = false;
     preflightData = null;
+    preflightOverrides = undefined;
+    preflightScopeIds = [];
     pendingApplyToken = null;
   }
 
@@ -277,15 +320,7 @@
     if (readOnly) return;
     const ids = [...selectedIds];
     if (ids.length === 0) return;
-    const customFieldIds = [
-      ...new Set(
-        batchCustomFieldIds
-          .split(',')
-          .map((value) => Number(value.trim()))
-          .filter((value) => Number.isInteger(value) && value > 0),
-      ),
-    ].sort((a, b) => a - b);
-    const selection = { ...batchSelection, customFieldIds };
+    const selection = batchSelection;
     if (
       !selection.title &&
       !selection.correspondent &&
@@ -424,7 +459,19 @@
 
   <AiKeyboardHandler
     {results}
-    onapply={(id, selection) => handleApply(id, selection, { allowClearing: false })}
+    onapply={(id, selection) => {
+      const detail =
+        activeReviewState.resultId === id && activeReviewState.detail
+          ? activeReviewState.detail
+          : results.find((item: AiResultSummary) => item.id === id);
+      const overrides = detail
+        ? buildAiOverridesFromDraft(detail, selection, fieldDrafts.get(id))
+        : undefined;
+      return handleApply(id, selection, {
+        allowClearing: false,
+        ...(overrides ? { overrides: { [id]: overrides } } : {}),
+      });
+    }}
     onreject={handleReject}
     {searchInputRef}
   />
@@ -505,11 +552,16 @@
         <Checkbox bind:checked={batchSelection.processedTag} label="Processed tag" />
       {/if}
       {#if data.extractEnabled.customFields}
-        <TextField
-          label="Custom field IDs (comma-separated)"
-          bind:value={batchCustomFieldIds}
-          inputmode="numeric"
-        />
+        {#each batchCustomFields as [fieldId, name] (fieldId)}
+          <Checkbox
+            label={name}
+            checked={batchSelection.customFieldIds.includes(fieldId)}
+            onchange={() =>
+              (batchSelection = toggleAiFieldSelection(batchSelection, `customField:${fieldId}`))}
+          />
+        {:else}
+          <p class="text-muted text-sm">No custom fields suggested for selected documents.</p>
+        {/each}
       {/if}
     </fieldset>
   {/if}
@@ -637,6 +689,10 @@
 <AiPreflightDialog
   open={showPreflight}
   preflight={preflightData}
+  editedFields={describeAiOverrides(
+    preflightOverrides,
+    activeReviewState.detail ? [...results, activeReviewState.detail] : results,
+  )}
   loading={preflightLoading}
   onconfirm={handlePreflightConfirm}
   oncancel={handlePreflightCancel}

@@ -28,7 +28,6 @@ runWorkerTask(async (ctx, onProgress) => {
   const plan = claimAiMutationPlan(ctx.db, taskData.planToken, 'ai_apply', ctx.jobId);
   await onProgress(0, `Applying 0 of ${plan.resultIds.length}`);
   const result = await executeClaimedAiApplyPlan(ctx.db, client, plan, ctx.jobId, {
-    processedTagName: aiConfig.processedTagName,
     protectedTagsEnabled: aiConfig.protectedTagsEnabled,
     protectedTagNames: aiConfig.protectedTagNames,
   });

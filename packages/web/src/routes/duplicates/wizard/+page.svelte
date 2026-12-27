@@ -3,17 +3,31 @@
   import {
     createDeletionPreview,
     formatPlanConflictMessage,
+    formatRetryableJobConflictMessage,
     getDeletionPreviewRemainingMs,
     isDeletionPreviewExpired,
+    isRetryableJobConflict,
     MAX_EXPIRY_TIMER_MS,
     type DuplicateDeletionPreview,
   } from '$lib/duplicate-deletion-preview';
+  import {
+    extractApiErrorMessage,
+    fetchWizardGroupMembers,
+    fetchWizardGroups,
+    fetchWizardMatchCount,
+    reconcileExcludedGroupsForThreshold,
+    type ExcludedGroupEntry,
+    type WizardGroupSummary,
+  } from './wizard-helpers';
   import DeletionPlanList from '$lib/components/duplicates/DeletionPlanList.svelte';
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import KeeperSelection from '$lib/components/duplicates/KeeperSelection.svelte';
+  import UndoDeletion from '$lib/components/duplicates/UndoDeletion.svelte';
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
+    resolveWizardDeletionSummary,
+    type FeedbackTone,
     type UndoDeletionRun,
     type WorkflowOutcome,
   } from '$lib/job-workflows';
@@ -65,32 +79,25 @@
   let matchCount = $state<number | null>(null);
   let totalMemberCountAll = $state<number | null>(null);
   let isLoadingCount = $state(false);
+  let matchCountError = $state<string | null>(null);
   let matchCountGeneration = 0;
 
   // Step 2
   let sortBy = $state<'confidence' | 'created_at' | 'member_count'>('confidence');
   let sortOrder = $state<'asc' | 'desc'>('desc');
-  let groups = $state<
-    Array<{
-      id: string;
-      primaryDocumentTitle: string | null;
-      primaryPaperlessId: number | null;
-      primaryThumbnailUrl?: string | null;
-      confidenceScore: number;
-      memberCount: number;
-      jaccardSimilarity: number | null;
-      fuzzyTextRatio: number | null;
-      discriminativeScore: number | null;
-    }>
-  >([]);
+  let groups = $state<WizardGroupSummary[]>([]);
   let groupsTotal = $state(0);
   let groupsOffset = $state(0);
-  const excludedGroups = new SvelteMap<string, number>();
+  const excludedGroups = new SvelteMap<string, ExcludedGroupEntry>();
+  let exclusionNotice = $state<string | null>(null);
   let isLoadingGroups = $state(false);
+  let groupsError = $state<string | null>(null);
+  let groupsGeneration = 0;
   let viewMode = $state<'condensed' | 'expanded'>('condensed');
 
   // Expanded view member cache
   const memberCache = new SvelteMap<string, DuplicateGroupMember[]>();
+  const memberErrors = new SvelteMap<string, string>();
   let memberCacheGeneration = 0;
 
   // Preview modal
@@ -107,6 +114,7 @@
   let deletionPreview = $state<DuplicateDeletionPreview | null>(null);
   let deletionPreviewLoading = $state(false);
   let deletionPreviewError = $state<string | null>(null);
+  let deletionExecutionError = $state<string | null>(null);
   let deletionPreviewExpired = $state(false);
   let previewGeneration = 0;
   let previewController: AbortController | null = null;
@@ -117,6 +125,9 @@
   let executionResult = $state<{
     outcome: WorkflowOutcome;
     success: boolean;
+    tone?: FeedbackTone;
+    heading?: string;
+    summary?: string;
     processed: number;
     errors: string[];
   } | null>(null);
@@ -133,7 +144,7 @@
   // ── Derived values ────────────────────────────────────────────────────
   const selectedCount = $derived(Math.max(0, groupsTotal - excludedGroups.size));
   const excludedMemberCount = $derived(
-    [...excludedGroups.values()].reduce((sum, count) => sum + count, 0),
+    [...excludedGroups.values()].reduce((sum, entry) => sum + entry.memberCount, 0),
   );
   const selectedMemberCount = $derived(
     totalMemberCountAll !== null ? Math.max(0, totalMemberCountAll - excludedMemberCount) : null,
@@ -197,7 +208,14 @@
     ]),
   });
 
-  const canProceedStep1 = $derived(matchCount !== null && matchCount > 0 && !isLoadingCount);
+  const canProceedStep1 = $derived(
+    matchCount !== null && matchCount > 0 && !isLoadingCount && !matchCountError,
+  );
+  const pendingExclusionSummary = $derived(
+    lastReviewedThreshold !== null && lastReviewedThreshold !== threshold && excludedGroups.size > 0
+      ? reconcileExcludedGroupsForThreshold(excludedGroups, threshold)
+      : null,
+  );
   const canProceedStep4 = $derived(
     confirmChecks.understand &&
       (selectedAction !== 'delete' ||
@@ -212,68 +230,76 @@
   async function fetchMatchCount() {
     const generation = ++matchCountGeneration;
     isLoadingCount = true;
-    try {
-      const res = await fetch(
-        `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=1`,
-      );
-      const json = await res.json();
-      if (generation !== matchCountGeneration) return;
-      matchCount = json.meta?.total ?? 0;
-      totalMemberCountAll = json.meta?.totalMemberCount ?? null;
-    } catch {
-      if (generation !== matchCountGeneration) return;
-      matchCount = 0;
+    matchCountError = null;
+    const result = await fetchWizardMatchCount(fetch, threshold);
+    if (generation !== matchCountGeneration) return;
+    if (result.ok) {
+      matchCount = result.total;
+      totalMemberCountAll = result.totalMemberCount;
+    } else {
+      matchCount = null;
       totalMemberCountAll = null;
+      matchCountError = result.error;
     }
-    if (generation === matchCountGeneration) {
-      isLoadingCount = false;
-    }
+    isLoadingCount = false;
   }
 
   async function fetchGroups() {
+    const generation = ++groupsGeneration;
     isLoadingGroups = true;
-    try {
-      const res = await fetch(
-        `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=10&offset=${groupsOffset}&sortBy=${sortBy}&sortOrder=${sortOrder}&includeMedia=true`,
-      );
-      const json = await res.json();
-      groups = json.data ?? [];
-      groupsTotal = json.meta?.total ?? 0;
-      if (typeof json.meta?.totalMemberCount === 'number') {
-        totalMemberCountAll = json.meta.totalMemberCount;
-      }
-    } catch {
+    groupsError = null;
+    const result = await fetchWizardGroups(fetch, {
+      thresholdPercent: threshold,
+      offset: groupsOffset,
+      sortBy,
+      sortOrder,
+    });
+    if (generation !== groupsGeneration) return;
+    if (!result.ok) {
       groups = [];
       groupsTotal = 0;
+      groupsError = result.error;
+      isLoadingGroups = false;
+      return;
+    }
+    groups = result.groups;
+    groupsTotal = result.total;
+    if (result.totalMemberCount !== null) {
+      totalMemberCountAll = result.totalMemberCount;
     }
     isLoadingGroups = false;
     if (viewMode === 'expanded') {
-      fetchMembersForExpandedView();
+      void fetchMembersForExpandedView();
     }
   }
 
-  async function fetchMembersForExpandedView() {
+  async function fetchMembersForExpandedView(targetIds?: string[]) {
     const generation = memberCacheGeneration;
-    const uncached = groups.filter((g) => !memberCache.has(g.id));
-    if (uncached.length === 0) return;
-    const results = await Promise.all(
-      uncached.map(async (g) => {
-        try {
-          const res = await fetch(`/api/v1/duplicates/${g.id}?light=true`);
-          const json = await res.json();
-          return { id: g.id, members: json.data.members as DuplicateGroupMember[] };
-        } catch {
-          return { id: g.id, members: [] as DuplicateGroupMember[] };
-        }
-      }),
+    const targetSet = targetIds ? new Set(targetIds) : null;
+    const uncached = groups.filter(
+      (g) => !memberCache.has(g.id) && (!targetSet || targetSet.has(g.id)),
     );
+    if (uncached.length === 0) return;
+    for (const g of uncached) {
+      memberErrors.delete(g.id);
+    }
+    const results = await Promise.all(uncached.map((g) => fetchWizardGroupMembers(fetch, g.id)));
     if (generation !== memberCacheGeneration) return;
-    for (const r of results) memberCache.set(r.id, r.members);
+    for (const r of results) {
+      if (r.ok) {
+        memberCache.set(r.id, r.members);
+        memberErrors.delete(r.id);
+      } else {
+        memberCache.delete(r.id);
+        memberErrors.set(r.id, r.error);
+      }
+    }
   }
 
   function invalidateMemberCache() {
     memberCacheGeneration++;
     memberCache.clear();
+    memberErrors.clear();
   }
 
   // ── Effects ───────────────────────────────────────────────────────────
@@ -311,6 +337,7 @@
     deletionPreview = null;
     deletionPreviewLoading = false;
     deletionPreviewError = null;
+    deletionExecutionError = null;
     deletionPreviewExpired = false;
   }
 
@@ -323,7 +350,12 @@
         `/api/v1/duplicates?minConfidence=${threshold / 100}&status=pending&limit=${limit}&offset=${offset}&sortBy=${sortBy}&sortOrder=${sortOrder}`,
         { signal },
       );
-      if (!res.ok) throw new Error('Failed to fetch group IDs');
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(
+          extractApiErrorMessage(json, `Failed to fetch group IDs (HTTP ${res.status}).`),
+        );
+      }
       const json = await res.json();
       const items = json.data ?? [];
       if (items.length === 0) break;
@@ -346,6 +378,7 @@
     deletionPreviewLoading = true;
     deletionPreview = null;
     deletionPreviewError = null;
+    deletionExecutionError = null;
     deletionPreviewExpired = false;
     confirmChecks = { understand: false, irreversible: false };
 
@@ -390,7 +423,13 @@
     if (step === 1) {
       trackWizardThresholdSet(threshold, matchCount ?? 0);
       if (lastReviewedThreshold !== null && lastReviewedThreshold !== threshold) {
-        excludedGroups.clear();
+        const reconciliation = reconcileExcludedGroupsForThreshold(excludedGroups, threshold);
+        for (const removedId of reconciliation.removedIds) {
+          excludedGroups.delete(removedId);
+        }
+        exclusionNotice = reconciliation.notice;
+      } else {
+        exclusionNotice = null;
       }
       lastReviewedThreshold = threshold;
       groupsOffset = 0;
@@ -415,6 +454,7 @@
           confirmChecks = { understand: false, irreversible: false };
           return;
         }
+        deletionExecutionError = null;
       }
       step = 5;
       execute();
@@ -453,11 +493,11 @@
     fetchGroups();
   }
 
-  function toggleGroup(id: string, memberCount: number) {
+  function toggleGroup(id: string, memberCount: number, confidenceScore: number) {
     if (excludedGroups.has(id)) {
       excludedGroups.delete(id);
     } else {
-      excludedGroups.set(id, memberCount);
+      excludedGroups.set(id, { memberCount, confidenceScore });
     }
   }
 
@@ -508,42 +548,28 @@
               onComplete: (event) => {
                 executionStream = null;
                 const outcome = resolveDeletionOutcome(event);
+                const wizardSummary = resolveWizardDeletionSummary(outcome);
                 deletionRun = outcome.deletionRun;
                 showRecycleBinSection = outcome.openRecycleBinPrompt;
-                executionResult =
-                  outcome.outcome === 'completed'
-                    ? {
-                        outcome: 'completed',
-                        success: true,
-                        processed: plannedGroupCount,
-                        errors: [],
-                      }
-                    : {
-                        outcome: outcome.outcome,
-                        success: false,
-                        processed: 0,
-                        errors: [outcome.message],
-                      };
+                executionResult = wizardSummary;
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
                   groupCount: plannedGroupCount,
-                  success: outcome.outcome === 'completed',
-                  ...(outcome.outcome === 'completed' ? {} : { errors: 1 }),
+                  success: wizardSummary.success,
+                  ...(wizardSummary.success
+                    ? {}
+                    : { errors: Math.max(1, outcome.counts.errors + outcome.counts.conflicts) }),
                 });
                 step = 6;
               },
               onDisconnect: () => {
                 executionStream = null;
                 const outcome = deletionDisconnectedOutcome();
+                const wizardSummary = resolveWizardDeletionSummary(outcome);
                 deletionRun = outcome.deletionRun;
                 showRecycleBinSection = outcome.openRecycleBinPrompt;
-                executionResult = {
-                  outcome: outcome.outcome,
-                  success: false,
-                  processed: 0,
-                  errors: [outcome.message],
-                };
+                executionResult = wizardSummary;
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
@@ -573,8 +599,15 @@
         }
         const body = await res.json().catch(() => null);
         if (res.status === 409) {
+          if (isRetryableJobConflict(res.status, body?.error)) {
+            deletionExecutionError = formatRetryableJobConflictMessage(body?.error?.message);
+            stopWizardTimer();
+            step = 4;
+            return;
+          }
           deletionPreview = null;
           deletionPreviewExpired = false;
+          deletionExecutionError = null;
           confirmChecks = { understand: false, irreversible: false };
           deletionPreviewError = formatPlanConflictMessage(res.status, body?.error?.message);
           stopWizardTimer();
@@ -619,12 +652,12 @@
     let allGroupIds: string[];
     try {
       allGroupIds = await gatherSelectedGroupIds();
-    } catch {
+    } catch (caught) {
       executionResult = {
         outcome: 'failed',
         success: false,
         processed: 0,
-        errors: ['Failed to fetch group IDs'],
+        errors: [caught instanceof Error ? caught.message : 'Failed to fetch group IDs'],
       };
       stopWizardTimer();
       step = 6;
@@ -683,13 +716,16 @@
     matchCount = null;
     totalMemberCountAll = null;
     isLoadingCount = true;
+    matchCountError = null;
     groups = [];
     groupsTotal = 0;
     groupsOffset = 0;
     sortBy = 'confidence';
     sortOrder = 'desc';
     excludedGroups.clear();
+    exclusionNotice = null;
     isLoadingGroups = false;
+    groupsError = null;
     viewMode = 'condensed';
     invalidateMemberCache();
     previewGroupId = null;
@@ -808,11 +844,24 @@
         <div class="text-muted text-sm">
           {#if isLoadingCount}
             Loading matching groups...
+          {:else if matchCountError}
+            <div
+              role="alert"
+              class="border-ember bg-ember-light text-ember flex items-center justify-between gap-3 border px-3 py-2 text-sm"
+            >
+              <span>{matchCountError}</span>
+              <Button variant="outline" size="sm" onclick={() => fetchMatchCount()}>Retry</Button>
+            </div>
           {:else if matchCount !== null}
             <span class="text-ink font-mono font-semibold tabular-nums">{matchCount}</span>
             <span>pending groups match this threshold</span>
           {/if}
         </div>
+        {#if pendingExclusionSummary?.pendingHint}
+          <p role="status" class="text-muted text-sm">
+            {pendingExclusionSummary.pendingHint}
+          </p>
+        {/if}
       </div>
 
       <div class="mt-8 flex justify-end">
@@ -881,8 +930,32 @@
         <ConfidenceLegend />
       </div>
 
+      {#if exclusionNotice}
+        <div
+          role="status"
+          class="border-soft bg-canvas text-ink-light mt-3 flex items-center justify-between gap-3 border px-3 py-2 text-sm"
+        >
+          <span>{exclusionNotice}</span>
+          <button
+            type="button"
+            onclick={() => (exclusionNotice = null)}
+            class="text-muted hover:text-ink shrink-0 text-xs underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      {/if}
+
       {#if isLoadingGroups}
         <div class="text-muted mt-6 text-sm">Loading groups...</div>
+      {:else if groupsError}
+        <div
+          role="alert"
+          class="border-ember bg-ember-light text-ember mt-4 flex items-center justify-between gap-3 border px-3 py-2 text-sm"
+        >
+          <span>{groupsError}</span>
+          <Button variant="outline" size="sm" onclick={() => fetchGroups()}>Retry</Button>
+        </div>
       {:else if viewMode === 'condensed'}
         <!-- Condensed view -->
         <div class="mt-4 space-y-2">
@@ -891,7 +964,7 @@
               <Checkbox
                 ariaLabel={`Include ${group.primaryDocumentTitle ?? 'untitled group'}`}
                 checked={!excludedGroups.has(group.id)}
-                onchange={() => toggleGroup(group.id, group.memberCount)}
+                onchange={() => toggleGroup(group.id, group.memberCount, group.confidenceScore)}
               />
               <ThumbnailPreview
                 src={group.primaryThumbnailUrl}
@@ -953,7 +1026,9 @@
               excluded={excludedGroups.has(group.id)}
               paperlessUrl={data.paperlessUrl}
               members={memberCache.get(group.id) ?? null}
-              ontoggle={() => toggleGroup(group.id, group.memberCount)}
+              memberError={memberErrors.get(group.id) ?? null}
+              onretry={() => fetchMembersForExpandedView([group.id])}
+              ontoggle={() => toggleGroup(group.id, group.memberCount, group.confidenceScore)}
               onpreview={() => openPreview(group)}
             />
           {/each}
@@ -983,7 +1058,12 @@
 
       <div class="mt-8 flex justify-between">
         <Button variant="outline" onclick={handleBack}>Back</Button>
-        <Button onclick={handleNext} disabled={selectedCount === 0}>Next</Button>
+        <Button
+          onclick={handleNext}
+          disabled={selectedCount === 0 || isLoadingGroups || Boolean(groupsError)}
+        >
+          Next
+        </Button>
       </div>
 
       <!-- Step 3: Select Action -->
@@ -1139,8 +1219,16 @@
 
           <section aria-label="Reviewed deletion plan" class="space-y-3">
             <h3 class="text-ink text-sm font-semibold">Review documents to delete</h3>
+            {#if deletionExecutionError}
+              <div
+                role="alert"
+                class="border-warn bg-warn-light text-warn border px-3 py-2 text-sm"
+              >
+                {deletionExecutionError}
+              </div>
+            {/if}
             {#if deletionPreviewLoading && !deletionPreview}
-              <p class="text-muted text-sm">Preparing exact deletion preview…</p>
+              <p role="status" class="text-muted text-sm">Preparing exact deletion preview…</p>
             {:else if deletionPreviewError}
               <div
                 role="alert"
@@ -1210,13 +1298,39 @@
 
       <!-- Step 6: Results -->
     {:else if step === 6}
-      {#if executionResult?.outcome === 'completed'}
+      {#if executionResult?.outcome === 'completed' && executionResult.tone !== 'warning'}
         <div class="flex flex-col items-center text-center">
           <CheckCircleIcon class="text-success h-6 w-6" />
-          <h2 class="text-success mt-2 text-lg font-semibold">Operation Complete</h2>
-          <div class="border-success bg-success-light text-success mt-4 border px-4 py-3 text-sm">
-            <span class="font-mono font-semibold tabular-nums">{executionResult.processed}</span>
-            <span>groups processed successfully.</span>
+          <h2 class="text-success mt-2 text-lg font-semibold">
+            {executionResult.heading ?? 'Operation Complete'}
+          </h2>
+          <div
+            role="status"
+            class="border-success bg-success-light text-success mt-4 border px-4 py-3 text-sm"
+          >
+            {#if executionResult.summary}
+              <p>{executionResult.summary}</p>
+            {:else}
+              <span class="font-mono font-semibold tabular-nums">{executionResult.processed}</span>
+              <span>groups processed successfully.</span>
+            {/if}
+          </div>
+        </div>
+
+        {#if showRecycleBinSection && selectedAction === 'delete'}
+          <RecycleBinPrompt {deletionRun} />
+        {/if}
+      {:else if executionResult?.outcome === 'completed'}
+        <div class="flex flex-col items-center text-center">
+          <WarningCircleIcon class="text-warn h-6 w-6" />
+          <h2 class="text-warn mt-2 text-lg font-semibold">
+            {executionResult.heading ?? 'Completed with Warnings'}
+          </h2>
+          <div
+            role="status"
+            class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
+          >
+            <p>{executionResult.summary}</p>
           </div>
         </div>
 
@@ -1248,6 +1362,11 @@
               <p>{message}</p>
             {/each}
           </div>
+          {#if deletionRun && selectedAction === 'delete'}
+            <div class="mt-4">
+              <UndoDeletion run={deletionRun} />
+            </div>
+          {/if}
         </div>
       {:else}
         <div class="flex flex-col items-center text-center">
@@ -1261,6 +1380,11 @@
               <p>{error}</p>
             {/each}
           </div>
+          {#if deletionRun && selectedAction === 'delete'}
+            <div class="mt-4">
+              <UndoDeletion run={deletionRun} />
+            </div>
+          {/if}
         </div>
       {/if}
 

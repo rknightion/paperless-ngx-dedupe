@@ -5,18 +5,20 @@
   import CircleNotchIcon from 'phosphor-svelte/lib/CircleNotchIcon';
   import WarningIcon from 'phosphor-svelte/lib/WarningIcon';
   import type { ApplyPreflightResult } from '@paperless-dedupe/core';
+  import type { DescribedAiOverride } from './AiReviewStore.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
 
   interface Props {
     open: boolean;
     preflight: ApplyPreflightResult | null;
+    editedFields?: DescribedAiOverride[];
     loading: boolean;
     onconfirm: () => void;
     oncancel: () => void;
   }
 
-  let { open, preflight, loading, onconfirm, oncancel }: Props = $props();
+  let { open, preflight, editedFields = [], loading, onconfirm, oncancel }: Props = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   let showNewEntities = $state(false);
@@ -152,6 +154,34 @@
           </div>
         </div>
 
+        {#if editedFields.length > 0}
+          <div>
+            <h3 class="text-ink mb-2 text-sm font-medium">Edited values</h3>
+            <dl class="border-border bg-surface divide-border divide-y border">
+              {#each editedFields as item (item.key)}
+                <div class="flex items-baseline justify-between gap-4 px-3 py-2 text-sm">
+                  <dt class="text-muted shrink-0">{item.label}</dt>
+                  <dd class="text-ink text-right font-medium break-words">
+                    {#if item.tokens && item.tokens.length > 0}
+                      <span class="inline-flex flex-wrap justify-end gap-1">
+                        {#each item.tokens as token, index (`${item.key}:${index}:${token}`)}
+                          <span
+                            class="border-border text-ink bg-canvas border px-1.5 font-mono text-xs font-normal"
+                          >
+                            {token}
+                          </span>
+                        {/each}
+                      </span>
+                    {:else}
+                      {item.value}
+                    {/if}
+                  </dd>
+                </div>
+              {/each}
+            </dl>
+          </div>
+        {/if}
+
         <!-- Confidence distribution -->
         <div>
           <h3 class="text-ink mb-2 text-sm font-medium">Confidence distribution</h3>
@@ -245,9 +275,15 @@
                     </div>
                   {/if}
                   {#if listedEntities.tags.length > 0}
-                    <div>
+                    <div class="flex flex-wrap items-center gap-1">
                       <span class="text-ink text-xs font-medium">Tags:</span>
-                      <span class="text-muted text-xs">{listedEntities.tags.join(', ')}</span>
+                      {#each listedEntities.tags as tag, index (`new-tag:${index}:${tag}`)}
+                        <span
+                          class="border-border text-ink bg-canvas border px-1.5 font-mono text-xs"
+                        >
+                          {tag}
+                        </span>
+                      {/each}
                     </div>
                   {/if}
                 </li>

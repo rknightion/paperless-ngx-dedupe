@@ -153,7 +153,7 @@ test.describe('Documents Page', () => {
       page.getByRole('row').filter({ hasText: 'Paperless #10' }).getByText('Unprocessed'),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: /Review duplicates for Test Document 6/ }),
+      page.getByRole('link', { name: /^\d+ groups?, review duplicates for Test Document 6$/i }),
     ).toHaveAttribute('href', /\/duplicates\/[^?]+\?returnTo=/);
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -180,7 +180,10 @@ test.describe('Documents Page', () => {
 
     for (const document of documents) {
       const row = page.getByRole('row').filter({ hasText: `Paperless #${document.paperlessId}` });
-      const link = row.getByRole('link', { name: `Review AI result for ${document.title}` });
+      const status = document.status.replaceAll('_', ' ');
+      const link = row.getByRole('link', {
+        name: `${status}, review AI result for ${document.title}`,
+      });
       const href = new URL((await link.getAttribute('href')) ?? '', page.url());
       expect(href.pathname).toBe('/ai-processing/review');
       expect(href.searchParams.get('queue')).toBe(document.expectedQueue);
@@ -203,7 +206,7 @@ test.describe('Documents Page', () => {
     }
 
     const duplicateTitleLinks = page.getByRole('link', {
-      name: 'Review AI result for Shared review title',
+      name: /^(pending review|failed), review AI result for Shared review title$/i,
     });
     await expect(duplicateTitleLinks).toHaveCount(2);
     const first = new URL(
@@ -235,7 +238,8 @@ test.describe('Documents Page', () => {
     db.close();
 
     await page.goto('/documents?library=true&tag=important');
-    const link = page.getByRole('link', { name: `Review duplicates for ${target.title}` });
+    const link = page.getByRole('link', { name: `review duplicates for ${target.title}` });
+    await expect(link).toHaveAccessibleName(/^\d+ groups?, review duplicates for /i);
     const href = new URL((await link.getAttribute('href')) ?? '', page.url());
     expect(href.pathname).toBe(`/duplicates/${target.groupId}`);
     expect(href.searchParams.get('returnTo')).toBe('/documents?library=true&tag=important');

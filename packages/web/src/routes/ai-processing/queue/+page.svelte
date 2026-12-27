@@ -281,7 +281,7 @@
         </Button>
       </div>
     {:else if costError}
-      <div class="border-border bg-surface flex items-center gap-3 border px-4 py-3">
+      <div role="alert" class="border-border bg-surface flex items-center gap-3 border px-4 py-3">
         <CurrencyDollarIcon class="text-muted h-4 w-4" />
         <p class="text-muted text-sm">Cost estimate unavailable</p>
       </div>

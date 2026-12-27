@@ -13,7 +13,11 @@ import { reviewedMutationPlan } from '../../schema/sqlite/review.js';
 import type { PaperlessClient } from '../../paperless/client.js';
 import { PaperlessApiError } from '../../paperless/errors.js';
 import { getAiResult } from '../queries.js';
+import { getFeedbackSummary } from '../feedback.js';
 import { setAiConfig } from '../config.js';
+import { type TaskFunction } from '../../jobs/worker-entry.js';
+import { sqliteFor } from '../../review/mutation-plan-lifecycle.js';
+import { acquireOperation } from '../../scheduler/coordinator.js';
 
 vi.mock('../../telemetry/spans.js', () => ({
   withSpan: vi
@@ -942,6 +946,101 @@ describe('reviewed AI apply plans', () => {
     expect(stored.appliedFields).toEqual(['title', 'customField:7']);
     expect(stored.preApplyCustomFields).toEqual([{ field: 7, value: 'open-id' }]);
     expect(stored.appliedCustomFields).toEqual([{ field: 7, value: 'paid-id' }]);
+  });
+
+  describe('reviewed processed tag', () => {
+    const selection = { ...titleSelection, title: false, processedTag: true };
+
+    it('uses the reviewed existing tag in the worker after the setting changes', async () => {
+      const client = createMockClient();
+      setAiConfig(db, { processedTagName: 'finance' });
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        selection,
+      );
+      setAiConfig(db, { processedTagName: 'shopping' });
+      const sqlite = sqliteFor(db);
+      const jobId = 'reviewed-tag-job';
+      acquireOperation(sqlite, 'ai_apply', jobId);
+      const runWorkerTask = vi.fn<(task: TaskFunction) => void>();
+      vi.doMock('../../jobs/worker-entry.js', () => ({ runWorkerTask }));
+      vi.doMock('../../index.js', () => ({
+        parseConfig: () => ({}),
+        toPaperlessConfig: () => ({}),
+        PaperlessClient: vi.fn(function () {
+          return client;
+        }),
+      }));
+      try {
+        await import('../../jobs/workers/ai-apply-worker.js');
+        const [[task]] = runWorkerTask.mock.calls;
+        await task({ db, sqlite, jobId, taskData: { planToken: preview.token } }, vi.fn());
+        expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, { tags: [1] });
+        expect(getAiResult(db, resultId)!.appliedFields).toEqual(['processedTag:1']);
+      } finally {
+        vi.doUnmock('../../jobs/worker-entry.js');
+        vi.doUnmock('../../index.js');
+      }
+    });
+
+    it.each([true, false])(
+      'honours the reviewed missing tag with creation %s',
+      async (createMissingEntities) => {
+        const client = createMockClient();
+        setAiConfig(db, { processedTagName: 'reviewed', createMissingEntities });
+        const preview = await createAiApplyPlan(
+          db,
+          client,
+          { type: 'selected_result_ids', resultIds: [resultId] },
+          selection,
+        );
+        expect(preview.preflight.newEntitiesCreated.tags).toEqual(
+          createMissingEntities ? ['reviewed'] : [],
+        );
+        expect(preview.preflight.skippedEntities.tags).toEqual(
+          createMissingEntities ? [] : ['reviewed'],
+        );
+        setAiConfig(db, {
+          processedTagName: 'shopping',
+          createMissingEntities: !createMissingEntities,
+        });
+        const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'missing-tag-job');
+        const result = await executeClaimedAiApplyPlan(db, client, plan, 'missing-tag-job', {
+          processedTagName: 'shopping',
+        });
+        if (createMissingEntities) {
+          expect(client.createTag).toHaveBeenCalledExactlyOnceWith('reviewed');
+          expect(client.updateDocument).toHaveBeenCalledExactlyOnceWith(1, { tags: [99] });
+        } else {
+          expect(result.skipped).toBe(1);
+          expect(client.createTag).not.toHaveBeenCalled();
+          expect(client.updateDocument).not.toHaveBeenCalled();
+        }
+      },
+    );
+
+    it('rejects a legacy apply plan without the selected tag name', async () => {
+      const client = createMockClient();
+      const preview = await createAiApplyPlan(
+        db,
+        client,
+        { type: 'selected_result_ids', resultIds: [resultId] },
+        selection,
+      );
+      const payload = JSON.parse(db.select().from(reviewedMutationPlan).get()!.payloadJson);
+      delete payload.processedTagName;
+      db.update(reviewedMutationPlan)
+        .set({ payloadJson: JSON.stringify(payload) })
+        .run();
+      const plan = claimAiMutationPlan(db, preview.token, 'ai_apply', 'legacy-tag-job');
+      await expect(
+        executeClaimedAiApplyPlan(db, client, plan, 'legacy-tag-job'),
+      ).rejects.toMatchObject({ reason: 'invalid_payload' });
+      expect(client.createTag).not.toHaveBeenCalled();
+      expect(client.updateDocument).not.toHaveBeenCalled();
+    });
   });
 
   it('creates and adds the processed tag only when that field is explicitly selected', async () => {
@@ -2808,5 +2907,200 @@ describe('document created date apply, bulk default, and revert conflict detecti
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it('applies frozen plan overrides exactly, records corrected feedback, preserves stored suggestions, and reverts cleanly', async () => {
+    const resultId = seedDatedResult({
+      appliedStatus: 'pending_review',
+      appliedFieldsJson: null,
+      preApplyCreated: null,
+      appliedCreated: null,
+    });
+    db.update(aiProcessingResult)
+      .set({
+        suggestedTitle: 'Suggested Title',
+        suggestedCorrespondent: 'Amazon',
+        suggestedDocumentType: 'Invoice',
+        suggestedTagsJson: '["finance"]',
+        suggestedCreated: '2024-03-15',
+        suggestedCustomFieldsJson: JSON.stringify([
+          { fieldId: 7, value: 'open-id', confidence: 0.9, evidence: 'Fixture' },
+        ]),
+      })
+      .where(eq(aiProcessingResult.id, resultId))
+      .run();
+
+    const liveDoc = {
+      id: 501,
+      title: 'Invoice 501',
+      content: '',
+      tags: [1],
+      correspondent: 1,
+      documentType: 1,
+      created: '2024-01-10',
+      modified: '2024-01-10T00:00:00Z',
+      added: '2024-01-10T00:00:00Z',
+      originalFileName: null,
+      archivedFileName: null,
+      archiveSerialNumber: null,
+      customFields: [
+        { field: 7, value: 'open-id' },
+        { field: 99, value: 'preserve me' },
+      ],
+    };
+
+    const client = {
+      ...createMockClient(),
+      getDocumentMetadata: vi.fn().mockImplementation(async () => ({
+        ...liveDoc,
+        tags: [...liveDoc.tags],
+        customFields: liveDoc.customFields.map((field) => ({ ...field })),
+      })),
+      updateDocument: vi.fn().mockImplementation(async (_id, update) => {
+        if (update.title !== undefined) liveDoc.title = update.title;
+        if (update.correspondent !== undefined) liveDoc.correspondent = update.correspondent;
+        if (update.documentType !== undefined) liveDoc.documentType = update.documentType;
+        if (update.tags !== undefined) liveDoc.tags = [...update.tags];
+        if (update.created !== undefined) liveDoc.created = update.created;
+        if (update.customFields !== undefined) liveDoc.customFields = update.customFields;
+      }),
+    } as unknown as PaperlessClient;
+
+    const selection = {
+      title: true,
+      correspondent: true,
+      documentType: true,
+      tags: true,
+      created: true,
+      processedTag: false,
+      customFieldIds: [7],
+    };
+
+    // Previewing without applying leaves Paperless and DB unchanged
+    const unappliedPreview = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      selection,
+      {
+        overrides: {
+          [resultId]: {
+            title: 'Unapplied Draft Title',
+          },
+        },
+      },
+    );
+    expect(unappliedPreview.overrides?.[resultId]).toEqual({ title: 'Unapplied Draft Title' });
+    expect(client.updateDocument).not.toHaveBeenCalled();
+    expect(getAiResult(db, resultId)!.suggestedTitle).toBe('Suggested Title');
+    expect(getAiResult(db, resultId)!.appliedStatus).toBe('pending_review');
+
+    // Now preview and apply full overrides
+    const preview = await createAiApplyPlan(
+      db,
+      client,
+      { type: 'selected_result_ids', resultIds: [resultId] },
+      selection,
+      {
+        overrides: {
+          [resultId]: {
+            title: 'Edited Final Title',
+            correspondent: 'Barclays',
+            documentType: 'Receipt',
+            tags: ['shopping'],
+            created: '2024-06-20',
+            customFields: [{ fieldId: 7, value: 'Paid' }],
+          },
+        },
+      },
+    );
+
+    const claimed = claimAiMutationPlan(db, preview.token, 'ai_apply', 'job-overrides-apply');
+    const outcome = await executeClaimedAiApplyPlan(db, client, claimed, 'job-overrides-apply');
+    expect(outcome.applied).toBe(1);
+    expect(liveDoc).toMatchObject({
+      title: 'Edited Final Title',
+      correspondent: 2,
+      documentType: 2,
+      tags: [2],
+      created: '2024-06-20',
+      customFields: [
+        { field: 7, value: 'paid-id' },
+        { field: 99, value: 'preserve me' },
+      ],
+    });
+
+    // Local document cache updated, original suggested* columns kept, feedback recorded
+    const localDoc = db.select().from(document).where(eq(document.id, 'doc-dated')).get()!;
+    expect(localDoc).toMatchObject({
+      title: 'Edited Final Title',
+      correspondent: 'Barclays',
+      documentType: 'Receipt',
+      tagsJson: JSON.stringify(['shopping']),
+      createdDate: '2024-06-20',
+    });
+
+    const stored = getAiResult(db, resultId)!;
+    expect(stored.suggestedTitle).toBe('Suggested Title');
+    expect(stored.suggestedCorrespondent).toBe('Amazon');
+    expect(stored.suggestedDocumentType).toBe('Invoice');
+    expect(stored.suggestedTags).toEqual(['finance']);
+    expect(stored.suggestedCreated).toBe('2024-03-15');
+    expect(stored.appliedTitle).toBe('Edited Final Title');
+    expect(stored.appliedCorrespondentId).toBe(2);
+    expect(stored.appliedDocumentTypeId).toBe(2);
+    expect(stored.appliedCreated).toBe('2024-06-20');
+
+    const feedbackSummary = getFeedbackSummary(db);
+    expect(feedbackSummary.corrections).toBe(1);
+    expect(feedbackSummary.topCorrectionPatterns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'title',
+          suggestedValue: 'Suggested Title',
+          correctedValue: 'Edited Final Title',
+          count: 1,
+        }),
+        expect.objectContaining({
+          field: 'correspondent',
+          suggestedValue: 'Amazon',
+          correctedValue: 'Barclays',
+          count: 1,
+        }),
+        expect.objectContaining({
+          field: 'created',
+          suggestedValue: '2024-03-15',
+          correctedValue: '2024-06-20',
+          count: 1,
+        }),
+      ]),
+    );
+
+    // Reverting restores pre-apply Paperless state cleanly
+    const revertPlan = await createAiRevertPlan(db, client, [resultId], selection);
+    const claimedRevert = claimAiMutationPlan(
+      db,
+      revertPlan.token,
+      'ai_revert',
+      'job-overrides-revert',
+    );
+    const revertOutcome = await executeClaimedAiRevertPlan(
+      db,
+      client,
+      claimedRevert,
+      'job-overrides-revert',
+    );
+    expect(revertOutcome.applied).toBe(1);
+    expect(liveDoc).toMatchObject({
+      title: 'Invoice 501',
+      correspondent: 1,
+      documentType: 1,
+      tags: [1],
+      created: '2024-01-10',
+      customFields: [
+        { field: 7, value: 'open-id' },
+        { field: 99, value: 'preserve me' },
+      ],
+    });
   });
 });

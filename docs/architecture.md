@@ -16,7 +16,7 @@ Paperless NGX Dedupe is one web application with its own SQLite database. This p
 | **Database** | SQLite + Drizzle ORM | Single-file database, no external dependency, excellent for single-container deployment |
 | **Background Jobs** | `worker_threads` + SQLite job queue | No Redis needed. One job per type at a time prevents resource contention |
 | **Real-time Progress** | Server-Sent Events (SSE) | Simpler than WebSockets for unidirectional progress streams |
-| **Dedup Algorithms** | Pure TypeScript MinHash/LSH | No native dependencies beyond `better-sqlite3`. Defaults: 256 permutations, 32 bands |
+| **Dedup Algorithms** | Pure TypeScript MinHash/LSH | No native dependencies beyond `better-sqlite3`. Defaults: 256 permutations, 42 bands |
 | **AI Providers** | OpenAI | Optional metadata extraction and classification |
 | **Validation** | Zod | TypeScript-first schemas for env config and API requests |
 | **Logging** | Pino | Fast structured JSON logging |
@@ -69,7 +69,7 @@ sequenceDiagram
     W->>DB: Store signatures
 
     Note over W: Stage 3: LSH candidate detection
-    W->>W: Band hashing (32 bands)
+    W->>W: Band hashing (42 bands)
     W->>W: Bucket collision → candidate pairs
 
     Note over W: Stage 4: Similarity scoring

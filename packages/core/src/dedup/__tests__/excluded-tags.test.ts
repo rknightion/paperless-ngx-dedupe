@@ -76,8 +76,8 @@ it('marks changed exclusions stale without invalidating the empty default hash',
     numPermutations: 256,
     similarityThreshold: 0.75,
   });
-  // Reference produced by the pre-exclusion algorithm for these fixed settings (algorithm 1.2.0).
-  const previousHash = '6ae35288a8f8ef59e84280e3d5dac5047b12723b8b54d5a2abafcc8af758ae36';
+  // Reference produced by the pre-exclusion algorithm formula for these fixed settings (algorithm 1.7.0).
+  const previousHash = '34d185322f89fde870efdacdbd3d2e175cb2dbf79543af20e153964814da54ff';
   expect(computeAnalysisConfigHash(config)).toBe(previousHash);
   saveAnalysisConfigHash(handle.db, previousHash);
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(false);
@@ -143,4 +143,48 @@ it('preserves exclusion arrays through configuration backup import', async () =>
     'Archive, keep',
     'Synthetic tag',
   ]);
+});
+
+it('preserves the remaining pair when one member of a 3-member pending group gets an excluded tag during incremental analysis', async () => {
+  const text = Array.from({ length: 100 }, (_, i) => `syntheticword${i}`).join(' ');
+  for (const id of [1, 2, 3]) {
+    handle.db
+      .insert(document)
+      .values({
+        id: `doc-${id}`,
+        paperlessId: id,
+        title: 'Synthetic duplicate',
+        tagsJson: JSON.stringify(id === 1 ? ['skip'] : ['ordinary']),
+        syncedAt: '2024-01-01',
+      })
+      .run();
+    handle.db
+      .insert(documentContent)
+      .values({ documentId: `doc-${id}`, normalizedText: text, wordCount: 100 })
+      .run();
+  }
+
+  const pendingPaperlessIds = () =>
+    handle.sqlite
+      .prepare(
+        "SELECT d.paperless_id FROM duplicate_member m JOIN duplicate_group g ON g.id=m.group_id JOIN document d ON d.id=m.document_id WHERE g.status='pending' ORDER BY d.paperless_id",
+      )
+      .all();
+
+  await runAnalysis(handle.db, { force: true });
+  expect(pendingPaperlessIds()).toEqual([
+    { paperless_id: 1 },
+    { paperless_id: 2 },
+    { paperless_id: 3 },
+  ]);
+
+  // Exclude doc-1 while doc-2 and doc-3 stay completed with valid cached signatures.
+  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
+  const result = await runAnalysis(handle.db);
+  expect(result).toMatchObject({
+    groupsRemoved: 1,
+    groupsCreated: 1,
+    skipReasons: { excludedByTag: 1 },
+  });
+  expect(pendingPaperlessIds()).toEqual([{ paperless_id: 2 }, { paperless_id: 3 }]);
 });

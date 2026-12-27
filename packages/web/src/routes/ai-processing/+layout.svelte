@@ -493,7 +493,7 @@
   {#if jobError}
     <div class="border-ember bg-ember-light flex items-start gap-3 border p-3">
       <span class="status-word text-ember mt-0.5"><span aria-hidden="true">●</span> FAIL</span>
-      <div class="min-w-0 flex-1">
+      <div role="alert" class="min-w-0 flex-1">
         <p class="text-ink text-sm font-semibold">Processing failed</p>
         <p class="text-ink-light mt-0.5 text-sm break-words">{jobError}</p>
       </div>
@@ -513,7 +513,7 @@
   {#if showResumeHint}
     <div class="border-border bg-surface flex items-start gap-3 border p-3">
       <span class="status-word text-warn mt-0.5"><span aria-hidden="true">◆</span> PAUSED</span>
-      <div class="min-w-0 flex-1">
+      <div role="status" class="min-w-0 flex-1">
         <p class="text-ink text-sm font-semibold">Processing paused</p>
         <p class="text-ink-light mt-0.5 text-sm">
           {stats.unprocessed.toLocaleString()} document{stats.unprocessed === 1 ? '' : 's'} remaining.

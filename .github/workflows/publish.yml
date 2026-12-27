@@ -4,6 +4,11 @@ on:
   workflow_call:
     inputs:
       release_tag: { required: false, type: string, default: "" }
+      checkout-ref:
+        description: "Exact commit to build when publishing from a successful CI run"
+        required: false
+        type: string
+        default: ""
     secrets:
       # For the lease of the build tracing token. A build without them has no tracing.
       BAO_ADDR:
@@ -27,9 +32,10 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
+    uses: rknightion/.github/.github/workflows/container-publish.yml@4c357ce7cfb8d9b7f6282fd66125ec065daa7458 # v1.69.1
     with:
       release-tag: ${{ inputs.release_tag }}
+      checkout-ref: ${{ inputs.checkout-ref }}
       otel-tracing: true
       otel-bao-role: grafana-paperless-ngx-dedupe
       otel-grafana-role: ci-traces-write

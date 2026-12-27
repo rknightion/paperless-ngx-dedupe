@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { type DiscriminativeTokens } from './discriminative.js';
 import type { ProgressCallback } from '../jobs/worker-entry.js';
 
-export const ALGORITHM_VERSION = '1.2.0';
+export const ALGORITHM_VERSION = '1.7.0';
 export const DEDUP_CONFIG_PREFIX = 'dedup.';
 export const PRIMARY_STRATEGIES = [
   'lowest_id',
@@ -32,7 +32,7 @@ export interface DocumentScoringData {
   normalizedText: string;
   /** Sorted tokens of the text sampled at the scoring options' fuzzySampleSize. */
   sortedTokens?: string;
-  /** Pre-extracted discriminative tokens of the sampled text for per-run reuse. */
+  /** Pre-extracted discriminative tokens (bounded at MAX_DISCRIMINATIVE_TEXT_CHARS) for per-run reuse. */
   discriminativeTokens?: DiscriminativeTokens;
 }
 
@@ -56,7 +56,7 @@ export const dedupConfigBaseSchema = z.object({
   excludedTagNames: z.array(z.string().min(1)).default([]),
   primaryStrategy: z.enum(PRIMARY_STRATEGIES).default('lowest_id'),
   numPermutations: z.number().int().min(16).max(1024).default(256),
-  numBands: z.number().int().min(1).max(100).default(32),
+  numBands: z.number().int().min(1).max(100).default(42),
   ngramSize: z.number().int().min(1).max(10).default(3),
   minWords: z.number().int().min(1).max(1000).default(20),
   similarityThreshold: z.number().min(0).max(1).default(0.75),
@@ -80,7 +80,7 @@ export const DEFAULT_DEDUP_CONFIG: DedupConfig = {
   excludedTagNames: [],
   primaryStrategy: 'lowest_id',
   numPermutations: 256,
-  numBands: 32,
+  numBands: 42,
   ngramSize: 3,
   minWords: 20,
   similarityThreshold: 0.75,

@@ -19,6 +19,7 @@
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import { trackGroupViewed, trackMemberAction } from '$lib/faro-events';
   import { safeDocumentReturnTarget } from '$lib/utils/safe-return';
+  import { resolveSecondarySelection, selectSecondaryByIndex } from './detail-review-state';
   import ArrowLeftIcon from 'phosphor-svelte/lib/ArrowLeftIcon';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
@@ -50,9 +51,31 @@
     return () => controller.abort();
   });
 
-  let selectedSecondaryIndex = $state(0);
+  interface MemberActionTarget {
+    groupId: string;
+    memberId: string;
+    documentId: string;
+    paperlessId: number;
+    title: string;
+  }
+
+  let activeGroupId = untrack(() => data.group.id);
+  let selectedSecondaryDocumentId = $state<string | null>(null);
+  let lastSecondaryIndex = $state(0);
   let isSettingPrimary = $state(false);
   let primaryErrorGroupId = $state<string | null>(null);
+  let isMemberAction = $state(false);
+  let memberActionError = $state<string | null>(null);
+  let pendingMemberAction = $state<{
+    kind: 'remove' | 'delete';
+    target: MemberActionTarget;
+  } | null>(null);
+  let isGroupActionUpdating = $state(false);
+  let isNavigating = $state(false);
+
+  const isMutating = $derived(isSettingPrimary || isMemberAction || isGroupActionUpdating);
+  const isNavigationBlocked = $derived(isMutating || isNavigating);
+
   let actionBar: HTMLDivElement | undefined = $state();
   function activateGroupAction(label: string) {
     const button = [...(actionBar?.querySelectorAll('button') ?? [])].find(
@@ -61,19 +84,56 @@
     if (button && !button.disabled) button.click();
   }
 
-  let isDeleted = $derived(data.group.status === 'deleted');
-  let primaryMember = $derived(
+  const isDeleted = $derived(data.group.status === 'deleted');
+  const primaryMember = $derived(
     data.group.members.find((m) => m.isPrimary) || data.group.members[0] || null,
   );
-  let secondaryMembers = $derived(
+  const secondaryMembers = $derived(
     primaryMember ? data.group.members.filter((m) => m.memberId !== primaryMember!.memberId) : [],
   );
-  let selectedSecondary = $derived(secondaryMembers[selectedSecondaryIndex] || secondaryMembers[0]);
+  const resolvedSecondary = $derived(
+    resolveSecondarySelection(secondaryMembers, selectedSecondaryDocumentId, lastSecondaryIndex),
+  );
+  const selectedSecondaryIndex = $derived(resolvedSecondary.index);
+  const selectedSecondary = $derived(resolvedSecondary.member);
 
-  let groupStatus = $derived(data.group.status);
-  let returnParams = $derived(page.url.searchParams.get('returnParams') ?? '');
-  let documentReturnUrl = $derived(safeDocumentReturnTarget(page.url.searchParams.get('returnTo')));
-  let returnUrl = $derived(
+  $effect.pre(() => {
+    const currentGroupId = data.group.id;
+    if (currentGroupId !== activeGroupId) {
+      activeGroupId = currentGroupId;
+      selectedSecondaryDocumentId = null;
+      lastSecondaryIndex = 0;
+      isSettingPrimary = false;
+      primaryErrorGroupId = null;
+      isMemberAction = false;
+      memberActionError = null;
+      pendingMemberAction = null;
+      isGroupActionUpdating = false;
+    }
+  });
+
+  $effect(() => {
+    if (resolvedSecondary.documentId !== selectedSecondaryDocumentId) {
+      selectedSecondaryDocumentId = resolvedSecondary.documentId;
+    }
+    if (resolvedSecondary.index !== lastSecondaryIndex) {
+      lastSecondaryIndex = resolvedSecondary.index;
+    }
+  });
+
+  function selectSecondary(index: number) {
+    if (isNavigationBlocked) return;
+    const next = selectSecondaryByIndex(secondaryMembers, index);
+    lastSecondaryIndex = next.index;
+    selectedSecondaryDocumentId = next.documentId;
+  }
+
+  const groupStatus = $derived(data.group.status);
+  const returnParams = $derived(page.url.searchParams.get('returnParams') ?? '');
+  const documentReturnUrl = $derived(
+    safeDocumentReturnTarget(page.url.searchParams.get('returnTo')),
+  );
+  const returnUrl = $derived(
     documentReturnUrl ?? (returnParams ? `/duplicates?${returnParams}` : '/duplicates'),
   );
   const groupNavigationQuery = $derived(
@@ -99,13 +159,23 @@
     }
   }
 
+  async function navigateToGroup(targetGroupId: string) {
+    isNavigating = true;
+    try {
+      await goto(`/duplicates/${targetGroupId}?${groupNavigationQuery}`);
+    } finally {
+      isNavigating = false;
+    }
+  }
+
   async function goToPreviousGroup() {
-    if (data.previousGroupId)
-      await goto(`/duplicates/${data.previousGroupId}?${groupNavigationQuery}`);
+    if (isNavigationBlocked || !data.previousGroupId) return;
+    await navigateToGroup(data.previousGroupId);
   }
 
   async function goToNextGroup() {
-    if (data.nextGroupId) await goto(`/duplicates/${data.nextGroupId}?${groupNavigationQuery}`);
+    if (isNavigationBlocked || !data.nextGroupId) return;
+    await navigateToGroup(data.nextGroupId);
   }
 
   async function handleGroupAction() {
@@ -114,27 +184,51 @@
     if (data.group.id !== groupId) return;
     if (
       autoAdvance &&
-      (data.group.status === 'false_positive' || data.group.status === 'ignored')
+      (data.group.status === 'false_positive' || data.group.status === 'ignored') &&
+      data.nextGroupId
     ) {
-      await goToNextGroup();
+      await navigateToGroup(data.nextGroupId);
     }
   }
 
-  untrack(() =>
-    trackGroupViewed({
-      groupId: data.group.id,
-      memberCount: data.group.members.length,
-      confidenceScore: data.group.confidenceScore,
-      status: data.group.status,
-    }),
-  );
+  let trackedGroupId: string | null = null;
+  $effect(() => {
+    const groupId = data.group.id;
+    if (groupId === trackedGroupId) return;
+    trackedGroupId = groupId;
+    untrack(() =>
+      trackGroupViewed({
+        groupId,
+        memberCount: data.group.members.length,
+        confidenceScore: data.group.confidenceScore,
+        status: data.group.status,
+      }),
+    );
+  });
 
-  let isMemberAction = $state(false);
-  let memberActionError = $state<string | null>(null);
-  let showDeleteFromPaperless = $state(false);
-  let showRemoveFromGroup = $state(false);
+  function formatMemberTarget(target: MemberActionTarget | null): string {
+    if (!target) return 'Untitled document';
+    const title = target.title.trim() || 'Untitled document';
+    return `“${title}” (Paperless #${target.paperlessId})`;
+  }
+
+  function openMemberAction(kind: 'remove' | 'delete') {
+    if (isNavigationBlocked || !selectedSecondary) return;
+    if (kind === 'delete' && readOnly) return;
+    pendingMemberAction = {
+      kind,
+      target: {
+        groupId: data.group.id,
+        memberId: selectedSecondary.memberId,
+        documentId: selectedSecondary.documentId,
+        paperlessId: selectedSecondary.paperlessId,
+        title: selectedSecondary.title,
+      },
+    };
+  }
 
   async function setPrimary(documentId: string) {
+    if (isNavigationBlocked) return;
     const groupId = data.group.id;
     isSettingPrimary = true;
     primaryErrorGroupId = null;
@@ -146,80 +240,85 @@
         body: JSON.stringify({ documentId }),
       });
       if (!response.ok) throw new Error('Primary update failed');
-      await invalidateAll();
+      if (data.group.id === groupId) {
+        await invalidateAll();
+      }
     } catch {
-      primaryErrorGroupId = groupId;
+      if (data.group.id === groupId) {
+        primaryErrorGroupId = groupId;
+      }
     } finally {
-      isSettingPrimary = false;
+      if (data.group.id === groupId) {
+        isSettingPrimary = false;
+      }
     }
   }
 
-  async function removeMember(memberId: string) {
-    const res = await fetch(`/api/v1/duplicates/${data.group.id}/members/${memberId}`, {
+  async function removeMember(groupId: string, memberId: string) {
+    const res = await fetch(`/api/v1/duplicates/${groupId}/members/${memberId}`, {
       method: 'DELETE',
     });
     if (!res.ok) {
-      const json = await res.json();
-      throw new Error(json.error?.message ?? 'Failed to remove member');
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.error?.message ?? 'Failed to remove member');
     }
   }
 
   async function handleRemoveFromGroup() {
-    if (!selectedSecondary) return;
-    showRemoveFromGroup = false;
+    const action = pendingMemberAction;
+    if (!action || action.kind !== 'remove' || isNavigationBlocked) return;
+    const { target } = action;
+    pendingMemberAction = null;
     isMemberAction = true;
     memberActionError = null;
-    trackMemberAction('remove', { groupId: data.group.id, memberId: selectedSecondary.memberId });
+    trackMemberAction('remove', { groupId: target.groupId, memberId: target.memberId });
     try {
-      await removeMember(selectedSecondary.memberId);
-      if (selectedSecondaryIndex >= secondaryMembers.length - 1 && selectedSecondaryIndex > 0) {
-        selectedSecondaryIndex--;
+      await removeMember(target.groupId, target.memberId);
+      if (data.group.id === target.groupId) {
+        await invalidateAll();
       }
-      await invalidateAll();
     } catch (e) {
-      memberActionError = e instanceof Error ? e.message : 'Unknown error';
+      if (data.group.id === target.groupId) {
+        memberActionError = e instanceof Error ? e.message : 'Unknown error';
+      }
     } finally {
-      isMemberAction = false;
+      if (data.group.id === target.groupId) {
+        isMemberAction = false;
+      }
     }
   }
 
   async function handleDeleteFromPaperless() {
-    if (readOnly) return;
-    if (!selectedSecondary) return;
-    showDeleteFromPaperless = false;
+    const action = pendingMemberAction;
+    if (readOnly || !action || action.kind !== 'delete' || isNavigationBlocked) return;
+    const { target } = action;
+    pendingMemberAction = null;
     isMemberAction = true;
     memberActionError = null;
     trackMemberAction('delete_from_paperless', {
-      groupId: data.group.id,
-      memberId: selectedSecondary.memberId,
+      groupId: target.groupId,
+      memberId: target.memberId,
     });
     try {
-      // Delete from Paperless first
-      const res = await fetch(`/api/v1/paperless/documents/${selectedSecondary.paperlessId}`, {
+      // The DELETE route removes the document from Paperless, all duplicate groups, and locally.
+      const res = await fetch(`/api/v1/paperless/documents/${target.paperlessId}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
-        const json = await res.json();
-        throw new Error(json.error?.message ?? 'Failed to delete from Paperless');
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error?.message ?? 'Failed to delete from Paperless');
       }
-      // Clean up all groups that reference this document (not just the current one)
-      const cleanupRes = await fetch('/api/v1/duplicates/cleanup-document', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ documentId: selectedSecondary.documentId }),
-      });
-      if (!cleanupRes.ok) {
-        // Fall back to single-group removal if cleanup endpoint fails
-        await removeMember(selectedSecondary.memberId);
+      if (data.group.id === target.groupId) {
+        await invalidateAll();
       }
-      if (selectedSecondaryIndex >= secondaryMembers.length - 1 && selectedSecondaryIndex > 0) {
-        selectedSecondaryIndex--;
-      }
-      await invalidateAll();
     } catch (e) {
-      memberActionError = e instanceof Error ? e.message : 'Unknown error';
+      if (data.group.id === target.groupId) {
+        memberActionError = e instanceof Error ? e.message : 'Unknown error';
+      }
     } finally {
-      isMemberAction = false;
+      if (data.group.id === target.groupId) {
+        isMemberAction = false;
+      }
     }
   }
 </script>
@@ -244,14 +343,18 @@
 
   <!-- Action bar -->
   <div bind:this={actionBar}>
-    <GroupActionBar
-      groupId={data.group.id}
-      status={data.group.status}
-      memberCount={data.group.members.length}
-      onaction={() => void handleGroupAction()}
-      {returnParams}
-      {returnUrl}
-    />
+    {#key data.group.id}
+      <GroupActionBar
+        groupId={data.group.id}
+        status={data.group.status}
+        memberCount={data.group.members.length}
+        disabled={isSettingPrimary || isMemberAction || isNavigating}
+        onaction={() => handleGroupAction()}
+        onbusychange={(busy) => (isGroupActionUpdating = busy)}
+        {returnParams}
+        {returnUrl}
+      />
+    {/key}
   </div>
 </div>
 
@@ -269,7 +372,7 @@
       variant="secondary"
       size="sm"
       class="max-md:h-8"
-      disabled={!data.previousGroupId}
+      disabled={!data.previousGroupId || isNavigationBlocked}
       onclick={() => void goToPreviousGroup()}
     >
       Previous
@@ -278,6 +381,7 @@
         variant="secondary"
         size="sm"
         class="max-md:h-8"
+        disabled={isNavigationBlocked}
         onclick={() => void goToNextGroup()}
       >
         Skip
@@ -332,16 +436,17 @@
 
   <DuplicateKeyboardHandler
     shortcutState={{
-      pending: data.group.status === 'pending',
-      canDelete: !readOnly,
-      hasNext: Boolean(data.nextGroupId),
+      pending: data.group.status === 'pending' && !isNavigationBlocked,
+      canDelete: !readOnly && !isNavigationBlocked,
+      hasNext: Boolean(data.nextGroupId) && !isNavigationBlocked,
       secondaryCount: secondaryMembers.length,
-      canSetPrimary: !isDeleted && !isSettingPrimary && Boolean(selectedSecondary),
+      canSetPrimary: !isDeleted && !isNavigationBlocked && Boolean(selectedSecondary),
+      selectionLocked: isNavigationBlocked,
     }}
     onaction={activateGroupAction}
-    onselect={(index) => (selectedSecondaryIndex = index)}
+    onselect={selectSecondary}
     onprimary={() => {
-      if (selectedSecondary && !isSettingPrimary && !isDeleted)
+      if (selectedSecondary && !isNavigationBlocked && !isDeleted)
         void setPrimary(selectedSecondary.documentId);
     }}
     onskip={() => void goToNextGroup()}
@@ -398,6 +503,7 @@
                         size="sm"
                         class="max-md:h-8"
                         loading={isSettingPrimary}
+                        disabled={isNavigationBlocked}
                         onclick={() => setPrimary(member.documentId)}
                       >
                         {isSettingPrimary ? 'Setting...' : 'Set as Primary'}
@@ -467,12 +573,12 @@
             <div class="border-border flex w-fit max-w-full flex-wrap border">
               {#each secondaryMembers as sec, i (sec.documentId)}
                 <button
-                  onclick={() => {
-                    selectedSecondaryIndex = i;
-                  }}
+                  type="button"
+                  disabled={isNavigationBlocked}
+                  onclick={() => selectSecondary(i)}
                   aria-pressed={selectedSecondaryIndex === i}
                   title={sec.title}
-                  class="border-border h-[26px] max-w-full truncate border-r px-3 text-sm last:border-r-0 max-md:h-8 {selectedSecondaryIndex ===
+                  class="border-border h-[26px] max-w-full truncate border-r px-3 text-sm last:border-r-0 disabled:cursor-not-allowed disabled:opacity-60 max-md:h-8 {selectedSecondaryIndex ===
                   i
                     ? 'bg-selected text-ink font-medium'
                     : 'text-muted hover:bg-canvas-deep'}"
@@ -484,11 +590,10 @@
           {:else}
             <select
               aria-label="Comparison document"
+              disabled={isNavigationBlocked}
               value={selectedSecondaryIndex}
-              onchange={(e) => {
-                selectedSecondaryIndex = Number((e.target as HTMLSelectElement).value);
-              }}
-              class="border-border bg-surface-raised text-ink h-7 max-w-full rounded-sm border px-2 text-sm max-md:h-8"
+              onchange={(e) => selectSecondary(Number((e.target as HTMLSelectElement).value))}
+              class="border-border bg-surface-raised text-ink h-7 max-w-full rounded-sm border px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 max-md:h-8"
             >
               {#each secondaryMembers as sec, i (sec.documentId)}
                 <option value={i}>{sec.title}</option>
@@ -524,15 +629,16 @@
                 {selectedSecondary.title.length > 40
                   ? selectedSecondary.title.slice(0, 40) + '...'
                   : selectedSecondary.title}
-              </strong>:
+              </strong>
+              <span class="font-mono tabular-nums">(#{selectedSecondary.paperlessId})</span>:
             </span>
             <Button
               variant="secondary"
               size="sm"
               class="max-md:h-8"
               icon={UserMinusIcon}
-              disabled={isMemberAction}
-              onclick={() => (showRemoveFromGroup = true)}
+              disabled={isNavigationBlocked}
+              onclick={() => openMemberAction('remove')}
             >
               Remove from Group
             </Button>
@@ -541,9 +647,9 @@
               size="sm"
               class="max-md:h-8"
               icon={TrashIcon}
-              disabled={readOnly || isMemberAction}
+              disabled={readOnly || isNavigationBlocked}
               title={readOnly ? 'Paperless is read-only' : undefined}
-              onclick={() => (showDeleteFromPaperless = true)}
+              onclick={() => openMemberAction('delete')}
             >
               Delete from Paperless
             </Button>
@@ -551,12 +657,12 @@
               <Spinner size="sm" class="text-accent" />
             {/if}
             {#if memberActionError}
-              <span class="text-ember text-xs">{memberActionError}</span>
+              <span role="alert" class="text-ember text-xs">{memberActionError}</span>
             {/if}
           </div>
         {/if}
 
-        {#key `${primaryMember.documentId}-${selectedSecondary.documentId}`}
+        {#key `${data.group.id}-${primaryMember.documentId}-${selectedSecondary.documentId}`}
           <TextDiff
             groupId={data.group.id}
             docAId={primaryMember.documentId}
@@ -567,7 +673,7 @@
         {/key}
 
         <h3 class="text-ink text-lg font-semibold">Visual Comparison</h3>
-        {#key `${primaryMember.documentId}-${selectedSecondary.documentId}`}
+        {#key `${data.group.id}-${primaryMember.documentId}-${selectedSecondary.documentId}`}
           <DocumentVisualCompare
             primary={primaryMember}
             secondary={selectedSecondary}
@@ -575,9 +681,8 @@
             secondaryMedia={data.mediaByDocumentId[selectedSecondary.documentId]}
             secondaryIndex={selectedSecondaryIndex}
             secondaryCount={secondaryMembers.length}
-            onnavigate={(i) => {
-              selectedSecondaryIndex = i;
-            }}
+            navigationDisabled={isNavigationBlocked}
+            onnavigate={selectSecondary}
           />
         {/key}
       </div>
@@ -587,24 +692,24 @@
 {/snippet}
 
 <ConfirmDialog
-  open={showRemoveFromGroup}
+  open={pendingMemberAction?.kind === 'remove'}
   title="Remove from Group"
-  message={`This will remove “${selectedSecondary?.title || 'Untitled document'}” from this duplicate group. The document will remain in Paperless-NGX.`}
+  message={`This will remove ${formatMemberTarget(pendingMemberAction?.target ?? null)} from this duplicate group. The document will remain in Paperless-NGX.`}
   confirmLabel="Remove"
   variant="accent"
   onconfirm={handleRemoveFromGroup}
-  oncancel={() => (showRemoveFromGroup = false)}
+  oncancel={() => (pendingMemberAction = null)}
 />
 
 <ConfirmDialog
-  open={showDeleteFromPaperless}
+  open={pendingMemberAction?.kind === 'delete'}
   title="Delete from Paperless"
-  message={`This will move “${selectedSecondary?.title || 'Untitled document'}” to the Paperless-NGX recycle bin and remove it from this group. This can be undone from the Paperless-NGX recycle bin.`}
+  message={`This will move ${formatMemberTarget(pendingMemberAction?.target ?? null)} to the Paperless-NGX recycle bin and remove it from duplicate groups. This can be undone from the Paperless-NGX recycle bin.`}
   confirmLabel="Delete Document"
   variant="ember"
   confirmDisabled={readOnly}
   onconfirm={handleDeleteFromPaperless}
-  oncancel={() => (showDeleteFromPaperless = false)}
+  oncancel={() => (pendingMemberAction = null)}
 />
 
 <style>

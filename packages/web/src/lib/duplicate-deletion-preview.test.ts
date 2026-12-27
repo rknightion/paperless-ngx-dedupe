@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPlanConflictMessage,
   formatPreviewDate,
+  formatRetryableJobConflictMessage,
   getDeletionPreviewRemainingMs,
   isDeletionPreviewExpired,
+  isRetryableJobConflict,
 } from './duplicate-deletion-preview';
 
 describe('duplicate-deletion-preview helpers', () => {
@@ -29,5 +31,35 @@ describe('duplicate-deletion-preview helpers', () => {
     expect(formatPlanConflictMessage(409, undefined)).toContain('expired or conflicts');
     expect(formatPlanConflictMessage(409, 'Reviewed plan expired')).toBe('Reviewed plan expired');
     expect(formatPlanConflictMessage(500, null)).toContain('Review the selection again');
+  });
+
+  it('distinguishes retryable active-job 409 conflicts from stale preview conflicts', () => {
+    expect(
+      isRetryableJobConflict(409, {
+        code: 'JOB_ALREADY_RUNNING',
+        message: 'The operation is already running',
+        retryable: true,
+      }),
+    ).toBe(true);
+    expect(isRetryableJobConflict(409, { code: 'JOB_ALREADY_RUNNING' })).toBe(true);
+    expect(isRetryableJobConflict(409, { code: 'CONFLICT', retryable: true })).toBe(true);
+    expect(
+      isRetryableJobConflict(409, {
+        code: 'CONFLICT',
+        message: 'Conflict',
+        retryable: false,
+      }),
+    ).toBe(false);
+    expect(isRetryableJobConflict(500, { code: 'JOB_ALREADY_RUNNING', retryable: true })).toBe(
+      false,
+    );
+
+    expect(formatRetryableJobConflictMessage('The operation is already running')).toContain(
+      'already running',
+    );
+    expect(formatRetryableJobConflictMessage('The operation is already running')).toContain(
+      'preview is still valid',
+    );
+    expect(formatRetryableJobConflictMessage('Restore job active')).toBe('Restore job active');
   });
 });

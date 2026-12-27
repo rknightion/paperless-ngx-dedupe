@@ -139,6 +139,39 @@
   });
 
   function cancel() {
+    if (executing) return;
+    oncancel();
+  }
+
+  $effect(() => {
+    if (open && executing && dialog && !dialog.contains(document.activeElement)) {
+      dialog.focus();
+    }
+  });
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      return;
+    }
+    trapFocus(event);
+  }
+
+  function handleNativeClose() {
+    if (!wasOpen) return;
+    if (executing && open && dialog && !dialog.open) {
+      dialog.showModal();
+      return;
+    }
+    wasOpen = false;
+    requestController?.abort();
+    requestGeneration++;
+    showConfirm = false;
+    expired = false;
+    restoreFocus?.focus();
+    restoreFocus = null;
     oncancel();
   }
 
@@ -201,11 +234,18 @@
 
 <dialog
   bind:this={dialog}
+  tabindex="-1"
   aria-labelledby="bulk-preview-title"
-  onkeydown={trapFocus}
+  onkeydown={handleKeydown}
   oncancel={(event) => {
     event.preventDefault();
     cancel();
+  }}
+  onclose={handleNativeClose}
+  onclick={(event) => {
+    if (event.target === dialog) {
+      event.stopPropagation();
+    }
   }}
   class="border-border-hover bg-surface-raised rounded-overlay backdrop:bg-inverse/55 m-auto max-h-[90vh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto border p-0 shadow-lg"
 >
@@ -264,6 +304,10 @@
           />
         {/if}
       </div>
+    {/if}
+
+    {#if executing}
+      <p role="status" class="text-muted mt-3 text-sm">Starting deletion…</p>
     {/if}
 
     <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

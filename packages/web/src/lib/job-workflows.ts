@@ -6,12 +6,57 @@ export interface UndoDeletionRun {
   groupCount: number;
 }
 
+export interface DeletionCounts {
+  deletedDocuments: number;
+  alreadyMissingDocuments: number;
+  deletedGroups: number;
+  conflicts: number;
+  errors: number;
+}
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return count === 1 ? singular : pluralForm;
+}
+
+function extractConflictCount(conflicts: JobCompletion['conflicts']): number {
+  if (Array.isArray(conflicts)) return conflicts.length;
+  if (typeof conflicts === 'number' && Number.isFinite(conflicts)) {
+    return Math.max(0, conflicts);
+  }
+  return 0;
+}
+
+function extractDeletionCounts(event: JobCompletion): DeletionCounts {
+  const reconciledDocuments = Math.max(0, event.deletedDocuments ?? 0);
+  const alreadyMissingDocuments = Math.max(0, event.alreadyMissingDocuments ?? 0);
+  const deletedDocuments = Math.max(0, reconciledDocuments - alreadyMissingDocuments);
+  const deletedGroups = Math.max(0, event.deletedGroups ?? 0);
+  const conflicts = extractConflictCount(event.conflicts);
+  const errors = Array.isArray(event.errors)
+    ? event.errors.length
+    : typeof event.failed === 'number' && Number.isFinite(event.failed)
+      ? Math.max(0, event.failed)
+      : 0;
+  return {
+    deletedDocuments,
+    alreadyMissingDocuments,
+    deletedGroups,
+    conflicts,
+    errors,
+  };
+}
+
 export function deletionRunFromCompletion(event: JobCompletion): UndoDeletionRun | null {
-  if (event.status !== 'completed' || !event.planId) return null;
+  if (event.status !== 'completed' && event.status !== 'failed' && event.status !== 'cancelled') {
+    return null;
+  }
+  if (!event.planId) return null;
+  const counts = extractDeletionCounts(event);
+  if (counts.deletedDocuments <= 0) return null;
   return {
     planId: event.planId,
-    documentsDeleted: (event.deletedDocuments ?? 0) - (event.alreadyMissingDocuments ?? 0),
-    groupCount: event.deletedGroups ?? 0,
+    documentsDeleted: counts.deletedDocuments,
+    groupCount: counts.deletedGroups > 0 ? counts.deletedGroups : 1,
   };
 }
 
@@ -20,48 +65,245 @@ export type FeedbackTone = 'success' | 'warning' | 'error';
 
 export interface DeletionOutcome {
   outcome: WorkflowOutcome;
+  ok: boolean;
   openRecycleBinPrompt: boolean;
   deletionRun: UndoDeletionRun | null;
   tone: FeedbackTone;
   message: string;
+  counts: DeletionCounts;
+}
+
+export interface WizardDeletionSummary {
+  outcome: WorkflowOutcome;
+  success: boolean;
+  tone: FeedbackTone;
+  heading: string;
+  processed: number;
+  summary: string;
+  errors: string[];
+}
+
+function formatPartialDetails(counts: DeletionCounts): string[] {
+  const details: string[] = [];
+  if (counts.deletedGroups > 0) {
+    details.push(`${counts.deletedGroups} ${plural(counts.deletedGroups, 'group')} completed`);
+  }
+  if (counts.alreadyMissingDocuments > 0) {
+    details.push(
+      `${counts.alreadyMissingDocuments} ${plural(counts.alreadyMissingDocuments, 'document')} already missing`,
+    );
+  }
+  if (counts.conflicts > 0) {
+    details.push(`${counts.conflicts} ${plural(counts.conflicts, 'conflict')}`);
+  }
+  if (counts.errors > 0) {
+    details.push(`${counts.errors} failed`);
+  }
+  return details;
 }
 
 export function resolveDeletionOutcome(event: JobCompletion): DeletionOutcome {
+  const counts = extractDeletionCounts(event);
+
   if (event.status === 'completed') {
+    if (counts.deletedDocuments === 0) {
+      if (counts.deletedGroups === 0 && counts.conflicts > 0) {
+        return {
+          outcome: 'completed',
+          ok: false,
+          openRecycleBinPrompt: false,
+          deletionRun: null,
+          tone: 'warning',
+          message: `No documents were deleted. ${counts.conflicts} ${plural(counts.conflicts, 'group was', 'groups were')} skipped due to ${plural(counts.conflicts, 'conflict')}. Refresh and review before retrying.`,
+          counts,
+        };
+      }
+      if (counts.alreadyMissingDocuments > 0) {
+        const conflictSuffix =
+          counts.conflicts > 0
+            ? `, ${counts.conflicts} skipped due to ${plural(counts.conflicts, 'conflict')}`
+            : '';
+        return {
+          outcome: 'completed',
+          ok: false,
+          openRecycleBinPrompt: false,
+          deletionRun: null,
+          tone: 'warning',
+          message: `${counts.deletedGroups} ${plural(counts.deletedGroups, 'group')} resolved (${counts.alreadyMissingDocuments} ${plural(counts.alreadyMissingDocuments, 'document')} already missing in Paperless-NGX${conflictSuffix}). Nothing was moved to the recycle bin.`,
+          counts,
+        };
+      }
+      return {
+        outcome: 'completed',
+        ok: false,
+        openRecycleBinPrompt: false,
+        deletionRun: null,
+        tone: 'warning',
+        message: 'No documents were deleted.',
+        counts,
+      };
+    }
+
+    const deletionRun = deletionRunFromCompletion(event);
+    const missingSuffix =
+      counts.alreadyMissingDocuments > 0
+        ? ` (${counts.alreadyMissingDocuments} already missing)`
+        : '';
+
+    if (counts.conflicts > 0) {
+      return {
+        outcome: 'completed',
+        ok: false,
+        openRecycleBinPrompt: true,
+        deletionRun,
+        tone: 'warning',
+        message: `Deleted ${counts.deletedDocuments} ${plural(counts.deletedDocuments, 'document')} across ${counts.deletedGroups} ${plural(counts.deletedGroups, 'group')}${missingSuffix}; ${counts.conflicts} ${plural(counts.conflicts, 'group')} skipped due to ${plural(counts.conflicts, 'conflict')}.`,
+        counts,
+      };
+    }
+
     return {
       outcome: 'completed',
+      ok: true,
       openRecycleBinPrompt: true,
-      deletionRun: deletionRunFromCompletion(event),
+      deletionRun,
       tone: 'success',
-      message: '',
+      message: `Deleted ${counts.deletedDocuments} ${plural(counts.deletedDocuments, 'document')} across ${counts.deletedGroups} ${plural(counts.deletedGroups, 'group')}${missingSuffix}.`,
+      counts,
     };
   }
+
   if (event.status === 'cancelled') {
+    const deletionRun = deletionRunFromCompletion(event);
+    const details = formatPartialDetails(counts);
+    const detailSuffix = details.length > 0 ? ` (${details.join(', ')})` : '';
+    const message =
+      counts.deletedDocuments > 0
+        ? `Deletion was cancelled after deleting ${counts.deletedDocuments} ${plural(counts.deletedDocuments, 'document')}${detailSuffix}. You can undo the deleted documents or check Jobs for status.`
+        : details.length > 0
+          ? `Deletion was cancelled before deleting any documents (${details.join(', ')}). Check Jobs for status.`
+          : 'Deletion was cancelled before completion. Check Jobs for status.';
     return {
       outcome: 'cancelled',
+      ok: false,
       openRecycleBinPrompt: false,
-      deletionRun: null,
+      deletionRun,
       tone: 'warning',
-      message: 'Deletion was cancelled before completion. Check Jobs for status.',
+      message,
+      counts,
     };
   }
+
+  const isFailed = event.status === 'failed';
+  const deletionRun = isFailed ? deletionRunFromCompletion(event) : null;
+  const details = isFailed ? formatPartialDetails(counts) : [];
+  const detailSuffix = details.length > 0 ? ` (${details.join(', ')})` : '';
+  const message =
+    isFailed && counts.deletedDocuments > 0
+      ? `Deletion failed after deleting ${counts.deletedDocuments} ${plural(counts.deletedDocuments, 'document')}${detailSuffix}. You can undo the deleted documents or check Jobs for details.`
+      : isFailed && details.length > 0
+        ? `Deletion failed before deleting any documents (${details.join(', ')}). Check Jobs for details.`
+        : 'Deletion failed. Check Jobs for details.';
   return {
     outcome: 'failed',
+    ok: false,
     openRecycleBinPrompt: false,
-    deletionRun: null,
+    deletionRun,
     tone: 'error',
-    message: 'Deletion failed. Check Jobs for details.',
+    message,
+    counts: isFailed
+      ? counts
+      : {
+          deletedDocuments: 0,
+          alreadyMissingDocuments: 0,
+          deletedGroups: 0,
+          conflicts: 0,
+          errors: 0,
+        },
+  };
+}
+
+export function resolveWizardDeletionSummary(outcome: DeletionOutcome): WizardDeletionSummary {
+  if (outcome.outcome === 'completed') {
+    if (outcome.tone === 'success') {
+      return {
+        outcome: 'completed',
+        success: true,
+        tone: 'success',
+        heading: 'Operation Complete',
+        processed: outcome.counts.deletedGroups,
+        summary: outcome.message,
+        errors: [],
+      };
+    }
+    const heading =
+      outcome.counts.deletedDocuments === 0 && outcome.counts.deletedGroups === 0
+        ? 'No Documents Deleted'
+        : outcome.counts.conflicts > 0
+          ? 'Completed with Conflicts'
+          : 'No Documents Moved to Recycle Bin';
+    return {
+      outcome: 'completed',
+      success: false,
+      tone: 'warning',
+      heading,
+      processed: outcome.counts.deletedGroups,
+      summary: outcome.message,
+      errors: [],
+    };
+  }
+
+  if (outcome.outcome === 'disconnected') {
+    return {
+      outcome: 'disconnected',
+      success: false,
+      tone: 'warning',
+      heading: 'Connection Lost',
+      processed: 0,
+      summary: outcome.message,
+      errors: [outcome.message],
+    };
+  }
+
+  if (outcome.outcome === 'cancelled') {
+    return {
+      outcome: 'cancelled',
+      success: false,
+      tone: 'warning',
+      heading: 'Operation Cancelled',
+      processed: outcome.counts.deletedGroups,
+      summary: outcome.message,
+      errors: [outcome.message],
+    };
+  }
+
+  return {
+    outcome: 'failed',
+    success: false,
+    tone: 'error',
+    heading: 'Operation Failed',
+    processed: outcome.counts.deletedGroups,
+    summary: outcome.message,
+    errors: [outcome.message],
   };
 }
 
 export function deletionDisconnectedOutcome(): DeletionOutcome {
   return {
     outcome: 'disconnected',
+    ok: false,
     openRecycleBinPrompt: false,
     deletionRun: null,
     tone: 'warning',
     message:
       'Lost connection to progress updates. The deletion job may still be running on the server. Check Jobs for status.',
+    counts: {
+      deletedDocuments: 0,
+      alreadyMissingDocuments: 0,
+      deletedGroups: 0,
+      conflicts: 0,
+      errors: 0,
+    },
   };
 }
 
@@ -75,15 +317,28 @@ export interface RestoreOutcome {
 export function resolveRestoreOutcome(event: JobCompletion): RestoreOutcome {
   if (event.status === 'completed') {
     const restored = event.restored ?? 0;
+    const alreadyRestored = event.alreadyRestored ?? 0;
     const missing = event.notRestorable ?? 0;
+    let message: string;
+    if (restored === 0) {
+      if (alreadyRestored > 0 && missing === 0) {
+        message = `${alreadyRestored} ${plural(alreadyRestored, 'document')} already restored.`;
+      } else if (alreadyRestored > 0) {
+        message = `${alreadyRestored} ${plural(alreadyRestored, 'document')} already restored. ${missing} not restorable.`;
+      } else {
+        message = `Nothing to restore. ${missing} ${missing === 1 ? 'document is' : 'documents are'} no longer in the recycle bin.`;
+      }
+    } else {
+      const extras: string[] = [];
+      if (alreadyRestored > 0) extras.push(`${alreadyRestored} already restored`);
+      if (missing > 0 || alreadyRestored === 0) extras.push(`${missing} not restorable`);
+      message = `Restored ${restored} ${plural(restored, 'document')}. ${extras.join(', ')}.`;
+    }
     return {
       outcome: 'completed',
       ok: true,
       tone: 'success',
-      message:
-        restored === 0
-          ? `Nothing to restore. ${missing} ${missing === 1 ? 'document is' : 'documents are'} no longer in the recycle bin.`
-          : `Restored ${restored} document${restored === 1 ? '' : 's'}. ${missing} not restorable.`,
+      message,
     };
   }
   if (event.status === 'cancelled') {
@@ -195,7 +450,7 @@ export function resolveAiMutationOutcome(
   if (event.status === 'completed') {
     const count = event.applied ?? 0;
     const failedCount = event.failed ?? 0;
-    const conflictCount = event.conflicts ?? 0;
+    const conflictCount = extractConflictCount(event.conflicts);
 
     if (operation === 'revert') {
       if (failedCount > 0 || conflictCount > 0) {

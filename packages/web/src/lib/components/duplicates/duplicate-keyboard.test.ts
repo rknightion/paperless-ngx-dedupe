@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDuplicateShortcut, type DuplicateShortcutState } from './duplicate-keyboard';
+import {
+  resolveDuplicateShortcut,
+  resolveInboxPagingAction,
+  type DuplicateShortcutState,
+  type InboxPagingShortcutState,
+} from './duplicate-keyboard';
 
 const baseState: DuplicateShortcutState = {
   enabled: true,
@@ -53,6 +58,68 @@ describe('resolveDuplicateShortcut', () => {
       resolveDuplicateShortcut(
         { key: 'd', target: { tagName: 'DIV', isContentEditable: true } },
         baseState,
+      ),
+    ).toBeNull();
+  });
+
+  it('blocks comparison tab selection, primary promotion, and review actions while selection is locked', () => {
+    const locked = { ...baseState, selectionLocked: true };
+    for (const key of ['1', '2', '3', 'p', 'n', 'k', 'd', 's']) {
+      expect(resolveDuplicateShortcut({ key }, locked)).toBeNull();
+    }
+    expect(resolveDuplicateShortcut({ key: '?' }, locked)).toBe('help');
+  });
+});
+
+const pagingBaseState: InboxPagingShortcutState = {
+  dialogOpen: false,
+  selectedCount: 0,
+  busy: false,
+  hasNext: true,
+  hasPrevious: true,
+};
+
+describe('resolveInboxPagingAction', () => {
+  it('pages on ArrowLeft and ArrowRight when idle with no selection', () => {
+    expect(resolveInboxPagingAction({ key: 'ArrowRight' }, pagingBaseState)).toBe('next');
+    expect(resolveInboxPagingAction({ key: 'ArrowLeft' }, pagingBaseState)).toBe('previous');
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight' }, { ...pagingBaseState, hasNext: false }),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowLeft' }, { ...pagingBaseState, hasPrevious: false }),
+    ).toBeNull();
+  });
+
+  it('disables arrow-key paging while rows are selected or a bulk action is in flight', () => {
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight' }, { ...pagingBaseState, selectedCount: 1 }),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowLeft' }, { ...pagingBaseState, selectedCount: 2 }),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight' }, { ...pagingBaseState, busy: true }),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowLeft' }, { ...pagingBaseState, busy: true }),
+    ).toBeNull();
+  });
+
+  it('ignores open dialogs, modifiers, repeats, and editable controls', () => {
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight' }, { ...pagingBaseState, dialogOpen: true }),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight', altKey: true }, pagingBaseState),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction({ key: 'ArrowRight', repeat: true }, pagingBaseState),
+    ).toBeNull();
+    expect(
+      resolveInboxPagingAction(
+        { key: 'ArrowRight', target: { tagName: 'INPUT' } },
+        pagingBaseState,
       ),
     ).toBeNull();
   });

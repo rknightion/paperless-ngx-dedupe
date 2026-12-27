@@ -12,25 +12,27 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts dates in numeric formats', () => {
     const tokens = extractDiscriminativeTokens('statement date 01/15/2024 due date 02/15/2024');
     expect(tokens.dates.size).toBe(2);
-    expect(tokens.dates.has('01152024')).toBe(true);
-    expect(tokens.dates.has('02152024')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
+    expect(tokens.dates.has('2024-02-15')).toBe(true);
   });
 
   it('extracts dates with dash separators', () => {
     const tokens = extractDiscriminativeTokens('date: 15-01-2024');
     expect(tokens.dates.size).toBe(1);
-    expect(tokens.dates.has('15012024')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
   });
 
   it('extracts ISO format dates', () => {
     const tokens = extractDiscriminativeTokens('created 2024-01-15');
     expect(tokens.dates.size).toBe(1);
-    expect(tokens.dates.has('20240115')).toBe(true);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
   });
 
   it('extracts month-name dates', () => {
     const tokens = extractDiscriminativeTokens('january 15, 2024 and december 3, 2023');
     expect(tokens.dates.size).toBe(2);
+    expect(tokens.dates.has('2024-01-15')).toBe(true);
+    expect(tokens.dates.has('2023-12-03')).toBe(true);
   });
 
   // ── Times ───────────────────────────────────────────────────────────
@@ -38,28 +40,28 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts 12-hour times with am/pm', () => {
     const tokens = extractDiscriminativeTokens('departure 2:30 pm arrival 11:45am');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('230')).toBe(true);
-    expect(tokens.times.has('1145')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
+    expect(tokens.times.has('11:45')).toBe(true);
   });
 
   it('extracts 24-hour times', () => {
     const tokens = extractDiscriminativeTokens('scheduled 14:30 and 08:15');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('1430')).toBe(true);
-    expect(tokens.times.has('0815')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
+    expect(tokens.times.has('08:15')).toBe(true);
   });
 
   it('extracts 24-hour times with seconds', () => {
     const tokens = extractDiscriminativeTokens('timestamp 23:59:59');
     expect(tokens.times.size).toBe(1);
-    expect(tokens.times.has('235959')).toBe(true);
+    expect(tokens.times.has('23:59:59')).toBe(true);
   });
 
   it('extracts military/aviation times', () => {
     const tokens = extractDiscriminativeTokens('etd 0830h eta 1430 hrs');
     expect(tokens.times.size).toBe(2);
-    expect(tokens.times.has('0830')).toBe(true);
-    expect(tokens.times.has('1430')).toBe(true);
+    expect(tokens.times.has('08:30')).toBe(true);
+    expect(tokens.times.has('14:30')).toBe(true);
   });
 
   // ── Amounts ─────────────────────────────────────────────────────────
@@ -67,14 +69,14 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts monetary amounts with currency symbols', () => {
     const tokens = extractDiscriminativeTokens('total: $1,234.56 balance: $500.00');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('500.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 $')).toBe(true);
+    expect(tokens.amounts.has('500.00 $')).toBe(true);
   });
 
   it('extracts monetary amounts with currency codes', () => {
     const tokens = extractDiscriminativeTokens('amount 1234.56 usd');
     expect(tokens.amounts.size).toBe(1);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
+    expect(tokens.amounts.has('1234.56 USD')).toBe(true);
   });
 
   it('extracts standalone comma-formatted decimals', () => {
@@ -90,8 +92,8 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts amounts with expanded currency codes', () => {
     const tokens = extractDiscriminativeTokens('total 1234.56 nzd subtotal 789.00 brl');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('789.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 NZD')).toBe(true);
+    expect(tokens.amounts.has('789.00 BRL')).toBe(true);
   });
 
   it('extracts amounts with asian currency codes', () => {
@@ -566,7 +568,9 @@ it('reads amounts without quadratic scanning of a long digit-and-comma run', () 
   const { amounts } = extractDiscriminativeTokens(
     'paid 1,234.56 usd then 2345.67 eur then 12,345,678.90',
   );
-  expect([...amounts]).toEqual(expect.arrayContaining(['1234.56', '2345.67', '12345678.90']));
+  expect([...amounts]).toEqual(
+    expect.arrayContaining(['1234.56 USD', '2345.67 EUR', '12345678.90']),
+  );
 }, 120_000);
 
 describe('computeDiscriminativeScoreFromTokens', () => {
@@ -600,5 +604,214 @@ describe('computeDiscriminativeScoreFromTokens', () => {
     const empty = emptyDiscriminativeTokens();
     expect(empty.total).toBe(0);
     expect(computeDiscriminativeScoreFromTokens(empty, empty)).toBe(1.0);
+  });
+});
+
+describe('canonical date and time normalization', () => {
+  it('distinguishes distinct month names on the same day of month', () => {
+    expect(computeDiscriminativeScore('january 15, 2025', 'february 15, 2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('statement march 2025', 'statement april 2025')).toBe(0.0);
+  });
+
+  it('distinguishes am and pm meridiem markers', () => {
+    expect(computeDiscriminativeScore('departure 9:30 am', 'departure 9:30 pm')).toBe(0.0);
+    expect(computeDiscriminativeScore('midnight 12:30 am', 'noon 12:30 pm')).toBe(0.0);
+
+    const evening = extractDiscriminativeTokens('departure 08:15 pm');
+    expect([...evening.times]).toEqual(['20:15']);
+  });
+
+  it('matches equivalent dates across ISO, month-name, and unambiguous numeric formats', () => {
+    expect(computeDiscriminativeScore('date 2025-03-15', 'date march 15, 2025')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15/01/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 01/15/2024', 'date 2024-01-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 05/05/2024', 'date 2024-05-05')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 15 aug 2019', 'date 2019-08-15')).toBe(1.0);
+  });
+
+  it('matches equivalent times across 12-hour, 24-hour, and military formats', () => {
+    expect(computeDiscriminativeScore('departure 2:30 pm', 'departure 14:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('etd 0830h', 'etd 8:30 am')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 am', 'time 00:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('time 12:30 pm', 'time 12:30')).toBe(1.0);
+    expect(computeDiscriminativeScore('timestamp 08:15:00 am', 'timestamp 08:15:00')).toBe(1.0);
+  });
+
+  it('does not backtrack 24-hour times into truncated prefixes of 12-hour or longer times', () => {
+    expect([...extractDiscriminativeTokens('08:15:00 am').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00 pm').times]).toEqual(['20:15:00']);
+    expect([...extractDiscriminativeTokens('08:15:00am 08:15:00pm').times]).toEqual([
+      '08:15:00',
+      '20:15:00',
+    ]);
+    expect([...extractDiscriminativeTokens('08:15 am').times]).toEqual(['08:15']);
+    expect([...extractDiscriminativeTokens('08:15:00').times]).toEqual(['08:15:00']);
+    expect([...extractDiscriminativeTokens('14:30:45').times]).toEqual(['14:30:45']);
+    expect([...extractDiscriminativeTokens('08:15:00:99 08:15:123 08:150').times]).toEqual([]);
+  });
+
+  it('keeps locale-ambiguous numeric dates deterministic without false merges', () => {
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 04/03/2025')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 2025-03-04')).toBe(0.0);
+    expect(computeDiscriminativeScore('date 03/04/2025', 'date 3/4/2025')).toBe(1.0);
+  });
+
+  it('expands two-digit years and falls back cleanly on invalid parsed times', () => {
+    expect(computeDiscriminativeScore('date 15 aug 24', 'date 2024-08-15')).toBe(1.0);
+    expect(computeDiscriminativeScore('date 01/15/24', 'date 2024-01-15')).toBe(1.0);
+    expect(extractDiscriminativeTokens('15 aug 2019').dates).toEqual(new Set(['2019-08-15']));
+    expect(extractDiscriminativeTokens('window 25:00 pm 2500h').times).toEqual(
+      new Set(['25:00 pm', '2500h']),
+    );
+  });
+});
+
+describe('currency symbols and European comma decimals (#1428)', () => {
+  it('parses European comma-decimal amounts alongside US/UK dot-decimal amounts', () => {
+    expect(extractDiscriminativeTokens('1.234,56').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('49,95').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('€ 12,50').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('12,50 EUR').amounts.size).toBe(1);
+
+    expect(computeDiscriminativeScore('total 1.234,56', 'total 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('total 49,95', 'total 49.95')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '12,50 EUR')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '€ 12,99')).toBe(0.0);
+  });
+
+  it('rejects differing currencies as non-equal', () => {
+    expect(computeDiscriminativeScore('100.00 USD', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('€100', '£100')).toBe(0.0);
+    expect(computeDiscriminativeScore('USD 100', 'CAD 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('total $100.00', 'total €100.00')).toBe(0.0);
+    expect(computeDiscriminativeScore('total €100,00', 'total £100,00')).toBe(0.0);
+  });
+
+  it('matches the same currency written as symbol vs ISO code', () => {
+    expect(computeDiscriminativeScore('€100,00', 'EUR 100.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('£50', 'GBP 50.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('12,50 EUR', '€ 12.50')).toBe(1.0);
+    expect(computeDiscriminativeScore('1.234,56 €', 'EUR 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('100 €', '€100,00')).toBe(1.0);
+  });
+
+  it('avoids leaking amounts into references or misreading prefix codes after years', () => {
+    const usdTokens = extractDiscriminativeTokens('total 100.00 USD');
+    expect(usdTokens.amounts).toEqual(new Set(['100.00 USD']));
+    expect(usdTokens.references.size).toBe(0);
+
+    const yearPrefixTokens = extractDiscriminativeTokens('invoice 2024 usd 100');
+    expect(yearPrefixTokens.amounts).toEqual(new Set(['100.00 USD']));
+
+    expect(computeDiscriminativeScore('¥1000', 'JPY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('¥1000', 'CNY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('JPY 1000', 'CNY 1000')).toBe(0.0);
+  });
+
+  it('keeps $ ambiguous without falsely conflicting with USD, CAD, or AUD', () => {
+    expect(computeDiscriminativeScore('$100', 'USD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'CAD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'AUD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100.00', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', 'EUR 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', '£100')).toBe(0.0);
+
+    const dollarTokens = extractDiscriminativeTokens('$100');
+    const cadTokens = extractDiscriminativeTokens('CAD 100');
+    const eurTokens = extractDiscriminativeTokens('EUR 100');
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, cadTokens)).toBe(1.0);
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, eurTokens)).toBe(0.0);
+  });
+
+  it('scans adversarial currency and decimal inputs in linear time', () => {
+    const cases = [
+      '111,'.repeat(40_000),
+      '111.'.repeat(40_000),
+      'total ' + '111,'.repeat(40_000),
+      'eur '.repeat(40_000),
+      '€' + '111,'.repeat(40_000) + '1',
+    ];
+    for (const input of cases) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  });
+
+  it('rejects partial prefix matches on 4-decimal unit prices and handles suffix-adjacent currency', () => {
+    expect([...extractDiscriminativeTokens('£1.2345').amounts]).toEqual(['1.2345 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2346').amounts]).toEqual(['1.2346 GBP']);
+    expect(computeDiscriminativeScore('£1.2345', '£1.2346')).toBe(0.0);
+
+    expect([...extractDiscriminativeTokens('quantity 1.00 € 200.00').amounts]).toEqual([
+      '200.00 EUR',
+    ]);
+    expect(computeDiscriminativeScore('quantity 1.00 € 200.00', 'quantity 1.00 € 300.00')).toBe(
+      0.0,
+    );
+  });
+
+  it('scans a 50,000-char dotted digit run ending in a 1-digit segment in linear time', () => {
+    const input = '111.'.repeat(12_000) + '1';
+    const started = performance.now();
+    const tokens = extractDiscriminativeTokens(input);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(tokens.references.size).toBe(0);
+  });
+
+  it('preserves 3-decimal prices without multiplying by 1000 and handles dotted dates after suffix currencies', () => {
+    expect([...extractDiscriminativeTokens('£1.234').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2340').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('KWD 1.234').amounts]).toEqual(['1.234 KWD']);
+    expect([...extractDiscriminativeTokens('€ 1.000.000').amounts]).toEqual(['1000000.00 EUR']);
+    expect(computeDiscriminativeScore('£1.234', '£1.2340')).toBe(1.0);
+    expect(computeDiscriminativeScore('£1.234', '£1234')).toBe(0.0);
+
+    const eurWithDate = extractDiscriminativeTokens('100.00 EUR 01.01.2024');
+    expect([...eurWithDate.amounts]).toEqual(['100.00 EUR']);
+    expect(
+      computeDiscriminativeScore('100.00 EUR 01.01.2024', '200.00 EUR 01.01.2024'),
+    ).toBeLessThan(1.0);
+  });
+
+  it('preserves Indian digit grouping in currency-tagged, standalone, and contextual amounts', () => {
+    expect([...extractDiscriminativeTokens('₹1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,556.78').amounts]).toEqual(['123556.78 INR']);
+    expect([...extractDiscriminativeTokens('₹12,34,567').amounts]).toEqual(['1234567.00 INR']);
+    expect([...extractDiscriminativeTokens('1,23,456.78 INR').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('INR 1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,45,678.90').amounts]).toEqual([
+      '12345678.90 INR',
+    ]);
+    expect([...extractDiscriminativeTokens('balance 1,23,456.78 remaining').amounts]).toEqual([
+      '123456.78',
+    ]);
+    expect([...extractDiscriminativeTokens('total 1,23,456.78').amounts]).toEqual(['123456.78']);
+
+    expect(computeDiscriminativeScore('₹1,23,456.78', '₹1,23,556.78')).toBe(0.0);
+    expect(computeDiscriminativeScore('₹1,23,456.78', '1,23,456.78 INR')).toBe(1.0);
+    expect(computeDiscriminativeScore('₹12,34,567', 'INR 1234567.00')).toBe(1.0);
+
+    // 4-decimal preservation and complete-match enforcement on Indian-grouped numbers
+    expect([...extractDiscriminativeTokens('₹1,23,456.7891').amounts]).toEqual(['123456.7891 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,456.78912').amounts]).toEqual([]);
+    expect([...extractDiscriminativeTokens('₹1,23,456,78').amounts]).toEqual([]);
+
+    // Suffix currency interaction and dotted date following Indian amount
+    expect([...extractDiscriminativeTokens('quantity 1.00 ₹ 1,23,456.78').amounts]).toEqual([
+      '123456.78 INR',
+    ]);
+    const inrWithDate = extractDiscriminativeTokens('1,23,456.78 INR 01.01.2024');
+    expect([...inrWithDate.amounts]).toEqual(['123456.78 INR']);
+    expect(
+      computeDiscriminativeScore('1,23,456.78 INR 01.01.2024', '2,23,456.78 INR 01.01.2024'),
+    ).toBeLessThan(1.0);
+
+    // Adversarial 2-digit comma runs remain linear-time
+    for (const input of ['₹' + '11,'.repeat(40_000) + '1', 'total ' + '11,'.repeat(40_000)]) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
   });
 });

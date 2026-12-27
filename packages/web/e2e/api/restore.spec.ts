@@ -52,7 +52,11 @@ for (const purged of [false, true])
       db.prepare("DELETE FROM operation_lease WHERE owner_id='blocking-delete'").run();
       if (purged)
         expect(
-          (await request.post('/api/v1/paperless/trash', { data: { action: 'empty' } })).status(),
+          (
+            await request.post('/api/v1/paperless/trash', {
+              data: { action: 'empty', expectedCount: 1 },
+            })
+          ).status(),
         ).toBe(200);
       const response = await request.post(`/api/v1/batch/deletions/${run.planId}/restore`);
       expect(response.status()).toBe(202);
@@ -66,6 +70,7 @@ for (const purged of [false, true])
       expect(job.type).toBe('duplicate_restore');
       expect(JSON.parse(job.resultJson)).toEqual({
         restored: purged ? 0 : 1,
+        alreadyRestored: 0,
         notRestorable: purged ? 1 : 0,
       });
       if (purged)

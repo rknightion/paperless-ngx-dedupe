@@ -21,11 +21,22 @@
     excluded: boolean;
     paperlessUrl: string;
     members: (DuplicateGroupMember & { thumbnailUrl?: string })[] | null;
+    memberError?: string | null;
+    onretry?: () => void;
     ontoggle: () => void;
     onpreview: () => void;
   }
 
-  let { group, excluded, paperlessUrl, members, ontoggle, onpreview }: Props = $props();
+  let {
+    group,
+    excluded,
+    paperlessUrl,
+    members,
+    memberError = null,
+    onretry,
+    ontoggle,
+    onpreview,
+  }: Props = $props();
 
   let primaryMember = $derived(members?.find((m) => m.isPrimary) ?? null);
   let secondaryMembers = $derived(
@@ -131,11 +142,29 @@
 
   <!-- Thumbnail comparison area -->
   {#if !members}
-    <!-- Loading state -->
-    <div class="flex h-[350px] items-center justify-center">
-      <Spinner label={null} class="text-accent" />
-      <span class="text-muted ml-2 text-sm">Loading comparison...</span>
-    </div>
+    {#if memberError}
+      <div
+        role="alert"
+        class="border-ember bg-ember-light text-ember flex items-center justify-between gap-3 border px-3 py-2 text-sm"
+      >
+        <span>{memberError}</span>
+        {#if onretry}
+          <button
+            type="button"
+            onclick={onretry}
+            class="border-ember text-ember hover:bg-surface shrink-0 rounded-sm border px-2 py-1 text-xs font-medium"
+          >
+            Retry
+          </button>
+        {/if}
+      </div>
+    {:else}
+      <!-- Loading state -->
+      <div class="flex h-[350px] items-center justify-center">
+        <Spinner label={null} class="text-accent" />
+        <span class="text-muted ml-2 text-sm">Loading comparison...</span>
+      </div>
+    {/if}
   {:else if primaryMember && firstSecondary}
     <div class="grid grid-cols-2 gap-4">
       <!-- Primary -->

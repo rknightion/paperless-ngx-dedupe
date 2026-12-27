@@ -1,4 +1,5 @@
 import { eq, sql, desc, asc, and, inArray, isNull, isNotNull, like } from 'drizzle-orm';
+import { type SelectResultFields } from 'drizzle-orm/query-builders/select.types';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import { document } from '../schema/sqlite/documents.js';
@@ -12,6 +13,7 @@ import {
   aiChangedOnlyCondition,
   aiConfidenceScoreSql,
   buildAiResultFilterConditions,
+  isReviewableAiResult,
   parseAiConfidence,
   type AiConfidenceScores,
   type AiResultFilters,
@@ -145,6 +147,8 @@ export type AiInboxResultDetail = Omit<AiResultDetail, 'rawResponseJson'> & {
   truncation: AiInboxTruncation;
 };
 
+export type AiHistoryResultDetail = ReturnType<typeof projectAiHistoryResult<AiResultDetail>>;
+
 export interface AiStats {
   totalProcessed: number;
   unprocessed: number;
@@ -250,6 +254,37 @@ function safeFailure(failureType: string | null): AiSafeFailure {
   return { category, label: FAILURE_LABELS[category] };
 }
 
+function historyFailureMessage(failureType: string | null): string {
+  switch (failureType) {
+    case 'review_conflict':
+      return 'The document changed after review';
+    case 'document_not_found':
+      return 'Document not found in Paperless';
+    case 'no_suggestions':
+      return 'No suggestions to apply';
+    default: {
+      const failure = safeFailure(failureType);
+      return failure.category === 'extraction'
+        ? 'AI processing could not be completed'
+        : failure.label;
+    }
+  }
+}
+
+/** Give history safe failure copy without changing its suggestions or audit fields. */
+export function projectAiHistoryResult<
+  T extends AiResultSummary & { rawResponseJson?: string | null },
+>(result: T) {
+  const { rawResponseJson: _rawResponseJson, ...history } = result;
+  const failed = result.appliedStatus === 'failed';
+  return {
+    ...history,
+    errorMessage: failed ? historyFailureMessage(result.failureType) : null,
+    failureType: null,
+    canRetryApply: failed && isReviewableAiResult(result),
+  };
+}
+
 interface AiInboxCursor {
   v: 1;
   queue: AiInboxQueue;
@@ -346,6 +381,64 @@ function decodeAiInboxCursor(
   }
 }
 
+const aiResultSummaryColumns = {
+  id: aiProcessingResult.id,
+  documentId: aiProcessingResult.documentId,
+  paperlessId: aiProcessingResult.paperlessId,
+  documentTitle: document.title,
+  provider: aiProcessingResult.provider,
+  model: aiProcessingResult.model,
+  suggestedTitle: aiProcessingResult.suggestedTitle,
+  suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
+  suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
+  suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
+  suggestedCreated: aiProcessingResult.suggestedCreated,
+  suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
+  confidenceJson: aiProcessingResult.confidenceJson,
+  currentTitle: aiProcessingResult.currentTitle,
+  currentCorrespondent: aiProcessingResult.currentCorrespondent,
+  currentDocumentType: aiProcessingResult.currentDocumentType,
+  currentTagsJson: aiProcessingResult.currentTagsJson,
+  currentCreated: aiProcessingResult.currentCreated,
+  currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
+  appliedStatus: aiProcessingResult.appliedStatus,
+  appliedAt: aiProcessingResult.appliedAt,
+  failureType: aiProcessingResult.failureType,
+  createdAt: aiProcessingResult.createdAt,
+};
+
+function mapAiResultSummary(
+  row: SelectResultFields<typeof aiResultSummaryColumns>,
+  errorMessage: string | null,
+): AiResultSummary {
+  return {
+    id: row.id,
+    documentId: row.documentId,
+    paperlessId: row.paperlessId,
+    documentTitle: row.documentTitle,
+    provider: row.provider,
+    model: row.model,
+    suggestedTitle: row.suggestedTitle ?? null,
+    suggestedCorrespondent: row.suggestedCorrespondent,
+    suggestedDocumentType: row.suggestedDocumentType,
+    suggestedTags: parseJsonArray(row.suggestedTagsJson),
+    suggestedCreated: row.suggestedCreated ?? null,
+    suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
+    confidence: parseConfidence(row.confidenceJson),
+    currentTitle: row.currentTitle ?? null,
+    currentCorrespondent: row.currentCorrespondent,
+    currentDocumentType: row.currentDocumentType,
+    currentTags: parseJsonArray(row.currentTagsJson),
+    currentCreated: row.currentCreated ?? null,
+    currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
+    appliedStatus: row.appliedStatus ?? 'pending_review',
+    appliedAt: row.appliedAt,
+    errorMessage,
+    failureType: row.failureType ?? null,
+    createdAt: row.createdAt,
+  };
+}
+
 const confidenceRank = aiConfidenceScoreSql;
 
 const failureRank = sql<string>`case
@@ -425,29 +518,7 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
   const descendingForQuery = isDescending !== isPrevious;
   const rows = db
     .select({
-      id: aiProcessingResult.id,
-      documentId: aiProcessingResult.documentId,
-      paperlessId: aiProcessingResult.paperlessId,
-      documentTitle: document.title,
-      provider: aiProcessingResult.provider,
-      model: aiProcessingResult.model,
-      suggestedTitle: aiProcessingResult.suggestedTitle,
-      suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
-      suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
-      suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
-      suggestedCreated: aiProcessingResult.suggestedCreated,
-      suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
-      confidenceJson: aiProcessingResult.confidenceJson,
-      currentTitle: aiProcessingResult.currentTitle,
-      currentCorrespondent: aiProcessingResult.currentCorrespondent,
-      currentDocumentType: aiProcessingResult.currentDocumentType,
-      currentTagsJson: aiProcessingResult.currentTagsJson,
-      currentCreated: aiProcessingResult.currentCreated,
-      currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
-      appliedStatus: aiProcessingResult.appliedStatus,
-      appliedAt: aiProcessingResult.appliedAt,
-      failureType: aiProcessingResult.failureType,
-      createdAt: aiProcessingResult.createdAt,
+      ...aiResultSummaryColumns,
       rank: rankExpression,
     })
     .from(aiProcessingResult)
@@ -466,30 +537,7 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
   if (isPrevious) pageRows = pageRows.reverse();
 
   const items: AiResultSummary[] = pageRows.map((row) => ({
-    id: row.id,
-    documentId: row.documentId,
-    paperlessId: row.paperlessId,
-    documentTitle: row.documentTitle,
-    provider: row.provider,
-    model: row.model,
-    suggestedTitle: row.suggestedTitle ?? null,
-    suggestedCorrespondent: row.suggestedCorrespondent,
-    suggestedDocumentType: row.suggestedDocumentType,
-    suggestedTags: parseJsonArray(row.suggestedTagsJson),
-    suggestedCreated: row.suggestedCreated ?? null,
-    suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
-    confidence: parseConfidence(row.confidenceJson),
-    currentTitle: row.currentTitle ?? null,
-    currentCorrespondent: row.currentCorrespondent,
-    currentDocumentType: row.currentDocumentType,
-    currentTags: parseJsonArray(row.currentTagsJson),
-    currentCreated: row.currentCreated ?? null,
-    currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
-    appliedStatus: row.appliedStatus ?? 'pending_review',
-    appliedAt: row.appliedAt,
-    errorMessage: null,
-    failureType: row.failureType ?? null,
-    createdAt: row.createdAt,
+    ...mapAiResultSummary(row, null),
     safeFailure: query.queue === 'failures' ? safeFailure(row.failureType) : null,
   }));
 
@@ -591,32 +639,7 @@ export function getAiResults(
   const total = totalResult?.count ?? 0;
 
   const rows = db
-    .select({
-      id: aiProcessingResult.id,
-      documentId: aiProcessingResult.documentId,
-      paperlessId: aiProcessingResult.paperlessId,
-      documentTitle: document.title,
-      provider: aiProcessingResult.provider,
-      model: aiProcessingResult.model,
-      suggestedTitle: aiProcessingResult.suggestedTitle,
-      suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
-      suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
-      suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
-      suggestedCreated: aiProcessingResult.suggestedCreated,
-      suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
-      confidenceJson: aiProcessingResult.confidenceJson,
-      currentTitle: aiProcessingResult.currentTitle,
-      currentCorrespondent: aiProcessingResult.currentCorrespondent,
-      currentDocumentType: aiProcessingResult.currentDocumentType,
-      currentTagsJson: aiProcessingResult.currentTagsJson,
-      currentCreated: aiProcessingResult.currentCreated,
-      currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
-      appliedStatus: aiProcessingResult.appliedStatus,
-      appliedAt: aiProcessingResult.appliedAt,
-      errorMessage: aiProcessingResult.errorMessage,
-      failureType: aiProcessingResult.failureType,
-      createdAt: aiProcessingResult.createdAt,
-    })
+    .select({ ...aiResultSummaryColumns, errorMessage: aiProcessingResult.errorMessage })
     .from(aiProcessingResult)
     .innerJoin(document, eq(aiProcessingResult.documentId, document.id))
     .where(where)
@@ -625,32 +648,7 @@ export function getAiResults(
     .offset(offset)
     .all();
 
-  const items: AiResultSummary[] = rows.map((r) => ({
-    id: r.id,
-    documentId: r.documentId,
-    paperlessId: r.paperlessId,
-    documentTitle: r.documentTitle,
-    provider: r.provider,
-    model: r.model,
-    suggestedTitle: r.suggestedTitle ?? null,
-    suggestedCorrespondent: r.suggestedCorrespondent,
-    suggestedDocumentType: r.suggestedDocumentType,
-    suggestedTags: parseJsonArray(r.suggestedTagsJson),
-    suggestedCreated: r.suggestedCreated ?? null,
-    suggestedCustomFields: parseCustomFieldRecommendations(r.suggestedCustomFieldsJson),
-    confidence: parseConfidence(r.confidenceJson),
-    currentTitle: r.currentTitle ?? null,
-    currentCorrespondent: r.currentCorrespondent,
-    currentDocumentType: r.currentDocumentType,
-    currentTags: parseJsonArray(r.currentTagsJson),
-    currentCreated: r.currentCreated ?? null,
-    currentCustomFields: parseCustomFieldInstances(r.currentCustomFieldsJson),
-    appliedStatus: r.appliedStatus ?? 'pending_review',
-    appliedAt: r.appliedAt,
-    errorMessage: r.errorMessage,
-    failureType: r.failureType ?? null,
-    createdAt: r.createdAt,
-  }));
+  const items = rows.map((row) => mapAiResultSummary(row, row.errorMessage));
 
   return { items, total };
 }
@@ -658,36 +656,14 @@ export function getAiResults(
 export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null {
   const row = db
     .select({
-      id: aiProcessingResult.id,
-      documentId: aiProcessingResult.documentId,
-      paperlessId: aiProcessingResult.paperlessId,
-      documentTitle: document.title,
-      provider: aiProcessingResult.provider,
-      model: aiProcessingResult.model,
-      suggestedTitle: aiProcessingResult.suggestedTitle,
-      suggestedCorrespondent: aiProcessingResult.suggestedCorrespondent,
-      suggestedDocumentType: aiProcessingResult.suggestedDocumentType,
-      suggestedTagsJson: aiProcessingResult.suggestedTagsJson,
-      suggestedCreated: aiProcessingResult.suggestedCreated,
-      suggestedCustomFieldsJson: aiProcessingResult.suggestedCustomFieldsJson,
-      confidenceJson: aiProcessingResult.confidenceJson,
-      currentTitle: aiProcessingResult.currentTitle,
-      currentCorrespondent: aiProcessingResult.currentCorrespondent,
-      currentDocumentType: aiProcessingResult.currentDocumentType,
-      currentTagsJson: aiProcessingResult.currentTagsJson,
-      currentCreated: aiProcessingResult.currentCreated,
-      currentCustomFieldsJson: aiProcessingResult.currentCustomFieldsJson,
-      appliedStatus: aiProcessingResult.appliedStatus,
-      appliedAt: aiProcessingResult.appliedAt,
+      ...aiResultSummaryColumns,
       appliedFieldsJson: aiProcessingResult.appliedFieldsJson,
       errorMessage: aiProcessingResult.errorMessage,
       evidence: aiProcessingResult.evidence,
-      failureType: aiProcessingResult.failureType,
       rawResponseJson: aiProcessingResult.rawResponseJson,
       promptTokens: aiProcessingResult.promptTokens,
       completionTokens: aiProcessingResult.completionTokens,
       processingTimeMs: aiProcessingResult.processingTimeMs,
-      createdAt: aiProcessingResult.createdAt,
       preApplyTitle: aiProcessingResult.preApplyTitle,
       preApplyCorrespondentId: aiProcessingResult.preApplyCorrespondentId,
       preApplyCorrespondentName: aiProcessingResult.preApplyCorrespondentName,
@@ -712,32 +688,11 @@ export function getAiResult(db: AppDatabase, id: string): AiResultDetail | null 
 
   if (!row) return null;
 
+  const { failureType, ...summary } = mapAiResultSummary(row, row.errorMessage);
   return {
-    id: row.id,
-    documentId: row.documentId,
-    paperlessId: row.paperlessId,
-    documentTitle: row.documentTitle,
-    provider: row.provider,
-    model: row.model,
-    suggestedTitle: row.suggestedTitle ?? null,
-    suggestedCorrespondent: row.suggestedCorrespondent,
-    suggestedDocumentType: row.suggestedDocumentType,
-    suggestedTags: parseJsonArray(row.suggestedTagsJson),
-    suggestedCreated: row.suggestedCreated ?? null,
-    suggestedCustomFields: parseCustomFieldRecommendations(row.suggestedCustomFieldsJson),
-    confidence: parseConfidence(row.confidenceJson),
-    currentTitle: row.currentTitle ?? null,
-    currentCorrespondent: row.currentCorrespondent,
-    currentDocumentType: row.currentDocumentType,
-    currentTags: parseJsonArray(row.currentTagsJson),
-    currentCreated: row.currentCreated ?? null,
-    currentCustomFields: parseCustomFieldInstances(row.currentCustomFieldsJson),
-    appliedStatus: row.appliedStatus ?? 'pending_review',
-    appliedAt: row.appliedAt,
-    errorMessage: row.errorMessage,
-    createdAt: row.createdAt,
+    ...summary,
     evidence: row.evidence ?? null,
-    failureType: row.failureType ?? null,
+    failureType,
     promptTokens: row.promptTokens ?? null,
     completionTokens: row.completionTokens ?? null,
     processingTimeMs: row.processingTimeMs ?? null,
