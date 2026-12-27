@@ -5,6 +5,10 @@ import {
   computeDiscriminativeScoreFromTokens,
   emptyDiscriminativeTokens,
 } from '../discriminative.js';
+import { MinHash } from '../minhash.js';
+import { computeSimilarityScore } from '../scoring.js';
+import { textToShingles } from '../shingles.js';
+import { DEFAULT_DEDUP_CONFIG } from '../types.js';
 
 describe('extractDiscriminativeTokens', () => {
   // ── Dates ───────────────────────────────────────────────────────────
@@ -813,5 +817,272 @@ describe('currency symbols and European comma decimals (#1428)', () => {
       extractDiscriminativeTokens(input);
       expect(performance.now() - started).toBeLessThan(5_000);
     }
+  });
+});
+
+function scorePairUnderDefaultConfig(text1: string, text2: string) {
+  const shingles1 = textToShingles(
+    text1,
+    DEFAULT_DEDUP_CONFIG.ngramSize,
+    DEFAULT_DEDUP_CONFIG.minWords,
+  );
+  const shingles2 = textToShingles(
+    text2,
+    DEFAULT_DEDUP_CONFIG.ngramSize,
+    DEFAULT_DEDUP_CONFIG.minWords,
+  );
+  expect(shingles1).not.toBeNull();
+  expect(shingles2).not.toBeNull();
+
+  const mh1 = new MinHash(DEFAULT_DEDUP_CONFIG.numPermutations);
+  const mh2 = new MinHash(DEFAULT_DEDUP_CONFIG.numPermutations);
+  mh1.update(shingles1!);
+  mh2.update(shingles2!);
+
+  return computeSimilarityScore(
+    { id: 'doc-1', title: 'Doc 1', normalizedText: text1.toLowerCase() },
+    { id: 'doc-2', title: 'Doc 2', normalizedText: text2.toLowerCase() },
+    mh1.jaccard(mh2),
+    {
+      jaccard: DEFAULT_DEDUP_CONFIG.confidenceWeightJaccard,
+      fuzzy: DEFAULT_DEDUP_CONFIG.confidenceWeightFuzzy,
+      discriminativePenaltyStrength: DEFAULT_DEDUP_CONFIG.discriminativePenaltyStrength,
+    },
+    { fuzzySampleSize: DEFAULT_DEDUP_CONFIG.fuzzySampleSize },
+  );
+}
+
+describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
+  it.each([
+    {
+      name: 'policy versions (DRAFT Version 1.0 vs FINAL Version 2.0)',
+      left:
+        'information security acceptable use policy status draft version 1.0 applies to all ' +
+        'employees contractors and third party vendors accessing corporate networks data storage ' +
+        'systems and remote endpoints compliance with encryption standards access controls and ' +
+        'incident reporting procedures is mandatory across every business unit',
+      right:
+        'information security acceptable use policy status final version 2.0 applies to all ' +
+        'employees contractors and third party vendors accessing corporate networks data storage ' +
+        'systems and remote endpoints compliance with encryption standards access controls and ' +
+        'incident reporting procedures is mandatory across every business unit',
+    },
+    {
+      name: 'quarterly fund reports (Q1 2025 4.2% vs Q2 2025 6.8%)',
+      left:
+        'meridian balanced growth fund quarterly performance summary reporting period q1 2025 ' +
+        'net annualized return 4.2% benchmark allocation across global equities sovereign bonds ' +
+        'and short duration cash reserves remained within target risk tolerances throughout the ' +
+        'reporting cycle for institutional investors',
+      right:
+        'meridian balanced growth fund quarterly performance summary reporting period q2 2025 ' +
+        'net annualized return 6.8% benchmark allocation across global equities sovereign bonds ' +
+        'and short duration cash reserves remained within target risk tolerances throughout the ' +
+        'reporting cycle for institutional investors',
+    },
+    {
+      name: 'tax notices (Tax Year 2024 15% vs Tax Year 2025 22%)',
+      left:
+        'annual income tax withholding assessment notice for tax year 2024 effective statutory ' +
+        'rate 15% calculated against declared taxable wages employer deductions and eligible ' +
+        'pension contributions please retain this official assessment statement for your personal ' +
+        'financial records and statutory filing',
+      right:
+        'annual income tax withholding assessment notice for tax year 2025 effective statutory ' +
+        'rate 22% calculated against declared taxable wages employer deductions and eligible ' +
+        'pension contributions please retain this official assessment statement for your personal ' +
+        'financial records and statutory filing',
+    },
+    {
+      name: 'contract schedules (5 seats / 30 days / 12 months vs 15 seats / 60 days / 24 months)',
+      left:
+        'enterprise software subscription schedule granting 5 seats with a 30 days evaluation ' +
+        'window and an initial commitment term of 12 months including standard support ' +
+        'onboarding assistance workspace backups automated audit logging single sign on ' +
+        'integration dedicated account management quarterly service reviews disaster recovery ' +
+        'replicas priority incident response and uptime service credits under the master ' +
+        'services agreement executed between customer and provider',
+      right:
+        'enterprise software subscription schedule granting 15 seats with a 60 days evaluation ' +
+        'window and an initial commitment term of 24 months including standard support ' +
+        'onboarding assistance workspace backups automated audit logging single sign on ' +
+        'integration dedicated account management quarterly service reviews disaster recovery ' +
+        'replicas priority incident response and uptime service credits under the master ' +
+        'services agreement executed between customer and provider',
+    },
+    {
+      name: 'revised multi-line invoice with changed Travel Expenses and Total',
+      left:
+        'northwind consulting services invoice number inv-2025-410 invoice date 15/01/2025 due ' +
+        'date 14/02/2025 account number 98765432 billing reference 4411-2233-5566 architecture ' +
+        'workshop $1,000.00 platform engineering $850.00 security review $500.00 documentation ' +
+        '$300.00 travel expenses $120.00 subtotal $2,650.00 total $2,770.00',
+      right:
+        'northwind consulting services invoice number inv-2025-410 invoice date 15/01/2025 due ' +
+        'date 14/02/2025 account number 98765432 billing reference 4411-2233-5566 architecture ' +
+        'workshop $1,000.00 platform engineering $850.00 security review $500.00 documentation ' +
+        '$300.00 travel expenses $320.00 subtotal $2,650.00 total $2,970.00',
+    },
+  ])('separates deliberate revision below 0.75: $name', ({ left, right }) => {
+    const result = scorePairUnderDefaultConfig(left, right);
+    expect(result.overall).toBeLessThan(DEFAULT_DEDUP_CONFIG.similarityThreshold);
+  });
+
+  it('keeps OCR-noisy true duplicates at or above 0.75 under DEFAULT_DEDUP_CONFIG', () => {
+    const original =
+      'meridian balanced growth fund quarterly report status final version 2.1 reporting period ' +
+      'q1 2025 return rate 4.2% allocation 5 seats term 12 months invoice number inv-2025-100 ' +
+      'date 15/01/2025 total $1,234.56 standard governance compliance controls risk management ' +
+      'framework quarterly portfolio rebalancing custody oversight regulatory disclosures ' +
+      'internal audit verification independent valuation procedures fiduciary reporting ' +
+      'standards and archival retention policy apply across all participating institutional ' +
+      'and retail investment accounts without exception during the fiscal period';
+    const ocrNoisyCopy =
+      'meridian balanced growth fund quarterly report status final version 2.1 reporting period ' +
+      'q1 2025 return rate 4.2 % allocation 5 seats term 12 months invoice number inv-2025-100 ' +
+      'date 15/01/2025 total $1,234.56 standrd governance compliance controls risk management ' +
+      'framework quarterly portfolio rebalancing custody oversight regulatory disclosures ' +
+      'internal audit verification independent valuation procedures fiduciary reporting ' +
+      'standards and archival retenton policy apply across all particpating institutional ' +
+      'and retail investment accounts without exception during the fiscal period';
+
+    expect(scorePairUnderDefaultConfig(original, ocrNoisyCopy).overall).toBeGreaterThanOrEqual(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+
+    const ocrReferenceGlitch =
+      'northwind consulting services invoice number inv-2025-410 invoice date 15/01/2025 due ' +
+      'date 14/02/2025 account number 98765432 billing reference 4411-2233-5566 architecture ' +
+      'workshop $1,000.00 platform engineering $850.00 security review $500.00 documentation ' +
+      '$300.00 travel expenses $120.00 subtotal $2,650.00 total $2,770.00';
+    const ocrReferenceGlitchCopy =
+      'northwind consulting services invoice number inv-2025-410 invoice date 15/01/2025 due ' +
+      'date 14/02/2025 account number 98765432 billing reference 4411-2233-5568 architecture ' +
+      'workshop $1,000.00 platform engineering $850.00 security review $500.00 documentation ' +
+      '$300.00 travel expenses $120.00 subtotal $2,650.00 total $2,770.00';
+
+    expect(
+      scorePairUnderDefaultConfig(ocrReferenceGlitch, ocrReferenceGlitchCopy).overall,
+    ).toBeGreaterThanOrEqual(DEFAULT_DEDUP_CONFIG.similarityThreshold);
+  });
+
+  it('scans adversarial revision, period, rate, quantity, and total strings in linear time', () => {
+    const cases = [
+      'version ' + '1.'.repeat(10_000),
+      'q1 fy tax year '.repeat(3_000),
+      '123,456,789 '.repeat(3_500) + 'seats',
+      '4.' + '2'.repeat(10_000) + '%',
+      'total subtotal grand total amount due '.repeat(1_200),
+    ];
+
+    for (const input of cases) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  });
+
+  it('extracts and normalizes revisions, periods, rates, quantities, and totals without cross-category leakage', () => {
+    const revA = extractDiscriminativeTokens('Policy DRAFT Version 1.0 Rev 3');
+    const revB = extractDiscriminativeTokens('Policy draft v1.0 Revision 3');
+    expect(revA.revisions).toEqual(new Set(['status:draft', 'v1.0', 'rev:3']));
+    expect(revB.revisions).toEqual(revA.revisions);
+
+    const periodA = extractDiscriminativeTokens('Q1 2025 H2 2024 FY 2025 Tax Year 2024');
+    const periodB = extractDiscriminativeTokens(
+      '2025 Q1 2024-H2 Fiscal Year 2025 Assessment Year 2024',
+    );
+    expect(periodA.periods).toEqual(new Set(['2025-q1', '2024-h2', 'fy:2025', 'tax-year:2024']));
+    expect(periodB.periods).toEqual(periodA.periods);
+
+    const rateTokens = extractDiscriminativeTokens('Fee 4,20% APR 22 percent 150 bps');
+    expect(rateTokens.rates).toEqual(new Set(['4.2%', '22%', '150bps']));
+    expect(rateTokens.amounts.size).toBe(0);
+
+    const qtyA = extractDiscriminativeTokens('Plan: 5-seat 30-day 12 months eta 1430 hrs');
+    const qtyB = extractDiscriminativeTokens('Plan: 5 seats 30 days 12-month eta 14:30');
+    expect(qtyA.quantities).toEqual(new Set(['5 seats', '30 days', '12 months']));
+    expect(qtyB.quantities).toEqual(qtyA.quantities);
+    expect(qtyA.times).toEqual(new Set(['14:30']));
+
+    const invoiceTokens = extractDiscriminativeTokens(
+      'Subtotal $2,650.00 Travel $120.00 Grand Total $2,770.00 Closing Balance £500.00',
+    );
+    expect(invoiceTokens.totals).toEqual(new Set(['2770.00 $', '500.00 GBP']));
+    expect(invoiceTokens.amounts).toEqual(
+      new Set(['2650.00 $', '120.00 $', '2770.00 $', '500.00 GBP']),
+    );
+  });
+
+  it('does not apply conflict attenuation when a high-signal label is only lost on one side in OCR', () => {
+    const cleanInvoice =
+      'northwind services invoice number inv-2025-500 invoice date 15/01/2025 reporting ' +
+      'period q1 2025 account number 98765432 standard consulting engagement terms payment ' +
+      'methods wire transfer instructions compliance certifications confidentiality covenants ' +
+      'service level warranties acceptance criteria project deliverables and billing schedule ' +
+      'apply without modification for all delivered engineering milestones under this statement ' +
+      'of work grand total $100.00';
+    const ocrGlitchedLabel =
+      'northwind services invoice number inv-2025-500 invoice date 15/01/2025 reporting ' +
+      'period q1 2025 account number 98765432 standard consulting engagement terms payment ' +
+      'methods wire transfer instructions compliance certifications confidentiality covenants ' +
+      'service level warranties acceptance criteria project deliverables and billing schedule ' +
+      'apply without modification for all delivered engineering milestones under this statement ' +
+      'of work grand tota1 $100.00';
+
+    const discScore = computeDiscriminativeScore(cleanInvoice, ocrGlitchedLabel);
+    expect(discScore).toBeGreaterThanOrEqual(0.75);
+    expect(
+      scorePairUnderDefaultConfig(cleanInvoice, ocrGlitchedLabel).overall,
+    ).toBeGreaterThanOrEqual(DEFAULT_DEDUP_CONFIG.similarityThreshold);
+  });
+
+  it('preserves ASCII and Unicode minus signs in rate extraction and separates conflicting returns', () => {
+    expect(extractDiscriminativeTokens('return -4.2% benchmark -6.8%').rates).toEqual(
+      new Set(['-4.2%', '-6.8%']),
+    );
+    expect(extractDiscriminativeTokens('return \u22124.2% vs +4.2% and -150 bps').rates).toEqual(
+      new Set(['-4.2%', '4.2%', '-150bps']),
+    );
+    expect(computeDiscriminativeScore('return \u22124.2%', 'return 4.2%')).toBe(0.0);
+
+    const negReturnA =
+      'meridian balanced growth fund quarterly performance summary reporting period q1 2025 ' +
+      'net annualized return -4.2% benchmark allocation across global equities sovereign bonds ' +
+      'and short duration cash reserves remained within target risk tolerances throughout the ' +
+      'reporting cycle for institutional investors';
+    const negReturnB =
+      'meridian balanced growth fund quarterly performance summary reporting period q1 2025 ' +
+      'net annualized return -6.8% benchmark allocation across global equities sovereign bonds ' +
+      'and short duration cash reserves remained within target risk tolerances throughout the ' +
+      'reporting cycle for institutional investors';
+    expect(scorePairUnderDefaultConfig(negReturnA, negReturnB).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+
+    const negVsPosA = negReturnA.replace('-4.2%', '\u22124.2%');
+    const negVsPosB = negReturnA.replace('-4.2%', '4.2%');
+    expect(scorePairUnderDefaultConfig(negVsPosA, negVsPosB).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+  });
+
+  it('extracts revision numbers followed by terminal sentence punctuation', () => {
+    expect(
+      extractDiscriminativeTokens('Approved under version 1.0. Refer to v2. and rev 3.').revisions,
+    ).toEqual(new Set(['v1.0', 'v2', 'rev:3']));
+    expect(extractDiscriminativeTokens('See v2.0. and ver. 4.1.2,').revisions).toEqual(
+      new Set(['v2.0', 'v4.1.2']),
+    );
+
+    const sentenceVer1 =
+      'information security acceptable use policy applies to all employees contractors and ' +
+      'third party vendors accessing corporate networks data storage systems and remote ' +
+      'endpoints compliance with encryption standards access controls and incident reporting ' +
+      'procedures is mandatory across every business unit under version 1.0.';
+    const sentenceVer2 = sentenceVer1.replace('version 1.0.', 'version 2.0.');
+    expect(scorePairUnderDefaultConfig(sentenceVer1, sentenceVer2).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
   });
 });

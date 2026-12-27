@@ -9,6 +9,36 @@ describe('buildMatchExplanation', () => {
 
   it.each([
     {
+      category: 'revision',
+      primaryText: 'Policy Draft Version 1.0',
+      comparisonText: 'Policy Draft v1.0',
+      shared: 'status:draft',
+    },
+    {
+      category: 'period',
+      primaryText: 'Fund report Q1 2025',
+      comparisonText: 'Fund report 2025 Q1',
+      shared: '2025-q1',
+    },
+    {
+      category: 'total',
+      primaryText: 'Grand Total $100',
+      comparisonText: 'Grand Total CAD 100',
+      shared: '100.00 CAD',
+    },
+    {
+      category: 'rate',
+      primaryText: 'Annual return 4.2%',
+      comparisonText: 'Annual return 4,20 %',
+      shared: '4.2%',
+    },
+    {
+      category: 'quantity',
+      primaryText: 'License 5-seat 12-month term',
+      comparisonText: 'License 5 seats 12 months term',
+      shared: '5 seats',
+    },
+    {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',
       comparisonText: 'Invoice date 15/01/2024',
@@ -64,6 +94,41 @@ describe('buildMatchExplanation', () => {
   });
 
   it.each([
+    {
+      category: 'revision',
+      primaryText: 'Policy Draft Version 1.0',
+      comparisonText: 'Policy Final Version 2.0',
+      primary: 'v1.0',
+      comparison: 'v2.0',
+    },
+    {
+      category: 'period',
+      primaryText: 'Fund report Q1 2025',
+      comparisonText: 'Fund report Q2 2025',
+      primary: '2025-q1',
+      comparison: '2025-q2',
+    },
+    {
+      category: 'total',
+      primaryText: 'Grand Total $2,770.00',
+      comparisonText: 'Grand Total $2,970.00',
+      primary: '2770.00 $',
+      comparison: '2970.00 $',
+    },
+    {
+      category: 'rate',
+      primaryText: 'Statutory rate 15%',
+      comparisonText: 'Statutory rate 22%',
+      primary: '15%',
+      comparison: '22%',
+    },
+    {
+      category: 'quantity',
+      primaryText: 'Subscription 5 seats for 30 days',
+      comparisonText: 'Subscription 15 seats for 60 days',
+      primary: '5 seats',
+      comparison: '15 seats',
+    },
     {
       category: 'date',
       primaryText: 'Invoice date 15/01/2024',

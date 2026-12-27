@@ -107,15 +107,20 @@ base = (jaccard × J_weight + fuzzy × F_weight) / (J_weight + F_weight)
 
 ### Discriminative penalty
 
-3. **Discriminative Score** -- Extracts structured data from both documents and compares the token sets. This targets template-based documents that share most of their text but differ in key details. The classifier detects:
+3. **Discriminative Score** -- Extracts structured data from both documents and compares the token sets using conflict-sensitive weighted aggregation. This targets template-based documents and deliberate document revisions that share most of their text but differ in key details. The classifier detects:
 
-      - **Dates** (all common formats including DD-Mon-YYYY, ISO, month names)
+      - **Revisions and status markers** (`draft`, `final`, `amended`, `version 1.0`, `v2.1`, `rev 3`)
+      - **Reporting periods** (`Q1 2025`, `H2 2024`, `FY 2025`, `Tax Year 2024`)
+      - **Dates and times** (all common date formats including DD-Mon-YYYY, ISO, month names, plus 12h/24h/military times)
+      - **Summary totals** (amounts tied to total keywords such as `total`, `grand total`, `amount due`, and `closing balance`)
       - **Monetary amounts** (with currency symbols, codes, or near financial keywords)
+      - **Rates and percentages** (`4.2%`, `22%`, `150 bps`)
+      - **Contract quantities and terms** (`5 seats`, `30 days`, `12 months`, `24 months`)
       - **Identifiers** (invoice/order/ticket/tracking numbers, booking refs, account IDs)
       - **Reference numbers** (6+ digit sequences, dash-separated digit groups)
       - **Routes** (directional travel codes like `Out: BSK - LON` vs `Ret: LON - BSK`)
 
-      This is particularly effective for monthly invoices, bank statements, utility bills, and train/flight tickets where the template is identical but dates, amounts, reference numbers, or routes differ between documents.
+      When high-signal categories (revisions, periods, totals, rates, quantities, dates, or identifiers) conflict strongly, conflict-sensitive aggregation prevents shared header metadata or matching line items from diluting the penalty. This separates monthly invoices, bank statements, revised policies, quarterly reports, tax notices, amended contracts, and train/flight tickets.
 
 The discriminative score acts as a **multiplicative penalty** on the base score:
 

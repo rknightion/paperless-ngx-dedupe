@@ -271,7 +271,7 @@ test.describe('Duplicate Detail Page', () => {
 
     const explanation = page.getByRole('region', { name: 'Match explanation' });
     await expect(explanation.getByRole('heading', { name: 'Why these matched' })).toBeVisible();
-    await expect(explanation.getByText('1234.56')).toBeVisible();
+    await expect(explanation.getByText('1234.56').first()).toBeVisible();
     await expect(explanation.getByRole('heading', { name: 'Key differences' })).toBeVisible();
     await expect(explanation.getByText('lhr → jfk')).toBeVisible();
     await expect(explanation.getByText('jfk → lhr')).toBeVisible();
