@@ -1,21 +1,49 @@
 # Applying the `release: ready` label to the release-please PR arms GitHub
 # auto-merge, so it merges itself the moment ci-success goes green instead of
 # waiting for someone to notice it went red and then came back.
+#
+# A merge made with GITHUB_TOKEN starts no push workflow, so release-please
+# would never see the release commit. Passing dispatch-release-please: true
+# dispatches release-please.yml once the release PR merges while still labelled
+# `autorelease: pending` (on immediate merge in `arm`, or after CI passes in `tag`).
 name: arm-automerge
 
 on:
   pull_request:
     types: [labeled]
+  workflow_run: # zizmor: ignore[dangerous-triggers] no checkout and no input reaches a command line; only same-repo release branches pass the job gate
+    workflows: [CI]
+    types: [completed]
+    branches: ["release-please--**"]
 
 permissions:
   contents: read
 
 jobs:
   arm:
-    # Quoted: the label text contains ": ", which YAML would otherwise parse as
-    # a nested mapping rather than part of the expression.
-    if: "github.event.label.name == 'release: ready'"
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.label.name == 'release: ready' &&
+      startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: write      # enabling auto-merge writes the merge ref
       pull-requests: write # gh pr merge --auto operates on the PR
-    uses: rknightion/.github/.github/workflows/arm-automerge.yml@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
+      actions: write       # dispatch release-please.yml on immediate merge
+    uses: rknightion/.github/.github/workflows/arm-automerge.yml@cff40208a9ed509eeb4c02535f7557d5cfbc03c2 # v1.69.5
+    with:
+      dispatch-release-please: true
+
+  tag:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'release-please--') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      pull-requests: read # read the release PR's state, auto-merge and labels
+      actions: write      # dispatch release-please.yml after auto-merge lands
+    uses: rknightion/.github/.github/workflows/arm-automerge.yml@cff40208a9ed509eeb4c02535f7557d5cfbc03c2 # v1.69.5
+    with:
+      dispatch-release-please: true
