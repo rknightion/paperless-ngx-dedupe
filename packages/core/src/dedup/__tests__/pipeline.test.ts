@@ -944,6 +944,127 @@ describe('runAnalysis pipeline', () => {
       .sort();
     expect(members).toEqual([docBId, docCId].sort());
   });
+
+  it('retains version-rebuild reconciliation scope when cancelled after Stage 3 signature commits', async () => {
+    const duplicateText = generateText('synthetic upgrade duplicate statement invoice', 12);
+    const duplicateVariant = duplicateText.replace(/statement/g, 'statement,');
+    const punctuationPaddedText =
+      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron . , ; : ! ? -';
+
+    const dupAId = seedDocument(db, 1, 'Completed Dup A', duplicateText, {
+      processingStatus: 'completed',
+    });
+    const dupBId = seedDocument(db, 2, 'Completed Dup B', duplicateVariant, {
+      processingStatus: 'completed',
+    });
+    const ineligibleAId = seedDocument(db, 3, 'Completed Ineligible A', punctuationPaddedText, {
+      processingStatus: 'completed',
+    });
+    const ineligibleBId = seedDocument(db, 4, 'Completed Ineligible B', punctuationPaddedText, {
+      processingStatus: 'completed',
+    });
+
+    const sigBytes = DEFAULT_DEDUP_CONFIG.numPermutations * 4;
+    const now = '2025-01-01T00:00:00.000Z';
+    db.insert(documentSignature)
+      .values([
+        {
+          documentId: dupAId,
+          minhashSignature: Buffer.alloc(sigBytes, 1),
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: dupBId,
+          minhashSignature: Buffer.alloc(sigBytes, 2),
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: ineligibleAId,
+          minhashSignature: Buffer.alloc(sigBytes, 3),
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+        {
+          documentId: ineligibleBId,
+          minhashSignature: Buffer.alloc(sigBytes, 4),
+          algorithmVersion: '1.5.0',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    db.insert(duplicateGroup)
+      .values({
+        id: 'stale-upgrade-group',
+        confidenceScore: 0.92,
+        algorithmVersion: '1.5.0',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(duplicateMember)
+      .values([
+        { groupId: 'stale-upgrade-group', documentId: ineligibleAId, isPrimary: true },
+        { groupId: 'stale-upgrade-group', documentId: ineligibleBId, isPrimary: false },
+      ])
+      .run();
+
+    class Stage3CancelledError extends Error {}
+
+    await expect(
+      runAnalysis(db, {
+        onProgress: async (_progress, message) => {
+          if (message?.startsWith('Signatures:')) {
+            throw new Stage3CancelledError('Cancelled after Stage 3 signature commits');
+          }
+        },
+      }),
+    ).rejects.toThrow(Stage3CancelledError);
+
+    // Stage 3 committed signature updates/deletes before cancellation, and Stage 8 has not run yet.
+    const sigsAfterCancel = db.select().from(documentSignature).all();
+    expect(sigsAfterCancel.map((s) => s.documentId).sort()).toEqual([dupAId, dupBId].sort());
+    for (const sig of sigsAfterCancel) {
+      expect(sig.algorithmVersion).toBe(ALGORITHM_VERSION);
+    }
+    expect(
+      db.select().from(duplicateGroup).where(eq(duplicateGroup.id, 'stale-upgrade-group')).get(),
+    ).toBeDefined();
+
+    // Subsequent normal incremental run must still discover {dupA, dupB} and remove stale-upgrade-group.
+    const recovery = await runAnalysis(db);
+    expect(recovery.groupsCreated).toBe(1);
+    expect(recovery.groupsRemoved).toBe(1);
+
+    const groups = db.select().from(duplicateGroup).all();
+    expect(groups).toHaveLength(1);
+    expect(groups[0].id).not.toBe('stale-upgrade-group');
+
+    const members = db
+      .select({ documentId: duplicateMember.documentId })
+      .from(duplicateMember)
+      .where(eq(duplicateMember.groupId, groups[0].id))
+      .all()
+      .map((row) => row.documentId)
+      .sort();
+    expect(members).toEqual([dupAId, dupBId].sort());
+
+    const finalDocs = db
+      .select({ id: document.id, processingStatus: document.processingStatus })
+      .from(document)
+      .all();
+    expect(finalDocs).toHaveLength(4);
+    for (const doc of finalDocs) {
+      expect(doc.processingStatus).toBe('completed');
+    }
+  });
 });
 
 describe('remembered pair decisions', () => {
