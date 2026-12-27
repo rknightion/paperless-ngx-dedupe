@@ -18,4 +18,10 @@ jobs:
     permissions:
       contents: write      # enabling auto-merge writes the merge ref
       pull-requests: write # gh pr merge --auto operates on the PR
+      id-token: write      # exchanged for a tailnet identity and a scoped release token
     uses: rknightion/.github/.github/workflows/arm-automerge.yml@4c357ce7cfb8d9b7f6282fd66125ec065daa7458 # v1.69.1
+    with:
+      broker-permission-set: release-please-paperless-ngx-dedupe
+    secrets:
+      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
+      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}
