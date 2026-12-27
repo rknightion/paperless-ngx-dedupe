@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.7.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.6.0...v1.7.0) (2026-12-27)
+
+
+### Features
+
+* **core:** add revision, period, rate, quantity, and total discriminative scoring ([#1468](https://github.com/rknightion/paperless-ngx-dedupe/issues/1468)) ([4ca0910](https://github.com/rknightion/paperless-ngx-dedupe/commit/4ca0910fc0552f415656ffa5a77b56744116f845))
+
+
+### Bug Fixes
+
+* **dedup:** expand incremental excluded-doc pending groups and add NFKC/de-hyphenation normalization with backfill ([#1464](https://github.com/rknightion/paperless-ngx-dedupe/issues/1464)) ([6d04c28](https://github.com/rknightion/paperless-ngx-dedupe/commit/6d04c284b8caf3b8f5300f85b5750db9b1b562c2))
+* **trash:** serialise recycle bin empty with mutation lease, expectedCount, and Undo state ([#1462](https://github.com/rknightion/paperless-ngx-dedupe/issues/1462)) ([ecb6e01](https://github.com/rknightion/paperless-ngx-dedupe/commit/ecb6e01e3862915bd4bf0e070fb237eff3c94ba7))
+
+
+### Miscellaneous
+
+* **vended:** sync from rknightion/.github main ([#1466](https://github.com/rknightion/paperless-ngx-dedupe/issues/1466)) ([0134599](https://github.com/rknightion/paperless-ngx-dedupe/commit/013459958dc9874f35abb0f1a6b9ae96f8ea389d))
+
+
+### Documentation
+
+* refresh documentation for changes since 2bb08be09f95 ([#1412](https://github.com/rknightion/paperless-ngx-dedupe/issues/1412)) ([29adb39](https://github.com/rknightion/paperless-ngx-dedupe/commit/29adb3981e6a66926d57898c5bf171269826d40b))
+
 ## [1.6.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.5.1...v1.6.0) (2026-12-27)
 
 
