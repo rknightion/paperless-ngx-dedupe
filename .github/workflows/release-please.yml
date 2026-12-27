@@ -11,6 +11,7 @@ on:
       - ".renovaterc"
       - ".renovaterc.json"
       - ".renovaterc.json5"
+  workflow_dispatch: {}
 
 permissions: {} # no workflow-level write; each job grants only what it needs
 
