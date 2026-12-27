@@ -397,3 +397,23 @@ it('excludes conflict-only completed runs and cancelled runs still holding a lea
     },
   ]);
 });
+
+it('distinguishes already-restored documents from purged documents on a retried restore', async () => {
+  const client = fixture([3, 5]);
+  // Neither document is in the recycle bin anymore: 3 was already restored, 5 was purged.
+  vi.mocked(client.getTrashDocumentIds).mockImplementation(async function* () {
+    yield [];
+  });
+  const doc3 = await client.getDocument(3);
+  vi.mocked(client.getDocument).mockImplementation(async (id) => {
+    if (id === 5) throw new PaperlessApiError('Purged', 404);
+    return { ...doc3, id };
+  });
+
+  expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
+    restored: 0,
+    alreadyRestored: 1,
+    notRestorable: 1,
+  });
+  expect(client.restoreFromTrash).not.toHaveBeenCalled();
+});
