@@ -56,7 +56,10 @@ docker compose up -d
 
 **5. Sync and analyse.** From the dashboard, click **Sync** to pull your documents, then **Analyze** to detect near-duplicates. Both run in background worker threads with live progress.
 
-**6. Review duplicates** at `/duplicates` - compare documents side by side, pick the primary copy, and resolve groups individually or in bulk.
+**6. Review duplicates** at `/duplicates`. Compare documents side by side, choose the copy to keep
+and resolve groups individually or in bulk. Dismissing a match leaves the documents in Paperless-NGX.
+See [Review duplicates](https://m7kni.io/paperless-ngx-dedupe/getting-started/#5-review-duplicates)
+for the difference between removing a document from a group and moving it to the Paperless-NGX recycle bin.
 
 See the [Getting Started Guide](https://m7kni.io/paperless-ngx-dedupe/getting-started/) for a full walkthrough.
 
@@ -78,6 +81,7 @@ See the [Getting Started Guide](https://m7kni.io/paperless-ngx-dedupe/getting-st
 
 - **Single container deployment** - Docker with embedded SQLite and worker threads streaming progress over Server-Sent Events; no Redis or external database required
 - **Paperless-NGX 2 and 3 support** - negotiates API version via `X-Api-Version` automatically
+- **Optional scheduling** - schedule sync and analysis under **Settings > Automation** to keep the review queue current
 - **Data export and backup** - CSV duplicate reports and JSON configuration backup and restore
 - **Built-in observability** - optional OpenTelemetry traces, metrics, and structured logs, plus a Prometheus scrape endpoint and Paperless-NGX system metrics collector
 
