@@ -15,7 +15,8 @@
   } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
 
-  let { run }: { run: UndoDeletionRun } = $props();
+  let { run, onrestored }: { run: UndoDeletionRun; onrestored?: () => void | Promise<void> } =
+    $props();
   const readOnly = $derived(page.data.readOnly === true);
   let confirming = $state(false);
   let busy = $state(false);
@@ -54,6 +55,7 @@
           feedback = { tone: outcome.tone, message: outcome.message };
           if (outcome.ok) {
             await invalidateAll();
+            await onrestored?.();
           }
         },
         onDisconnect: () => {
