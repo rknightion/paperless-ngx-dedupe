@@ -481,6 +481,7 @@ test.describe('Duplicates List Page', () => {
 
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL((url) => Boolean(url.searchParams.get('cursor')));
+    await expect(page.getByRole('link', { name: 'Previous' })).toBeVisible();
     expect(await page.locator('tbody tr td:nth-child(2)').allTextContents()).not.toEqual(
       firstPageTitles,
     );
@@ -1293,6 +1294,24 @@ test.describe('Duplicates List Page', () => {
     page,
   }) => {
     seedCursorInbox();
+    const db = new Database(DB_PATH);
+    try {
+      const deletedAt = '2024-04-02T00:00:00Z';
+      db.prepare(
+        `INSERT INTO document (id, paperless_id, title, correspondent, processing_status, synced_at)
+         VALUES ('cursor-doc-deleted', 10101, 'Cursor Deleted', 'Alice Corp', 'completed', ?)`,
+      ).run(deletedAt);
+      db.prepare(
+        `INSERT INTO duplicate_group (id, confidence_score, algorithm_version, status, created_at, updated_at)
+         VALUES ('cursor-group-deleted', 0.95, 'v1', 'deleted', ?, ?)`,
+      ).run(deletedAt, deletedAt);
+      db.prepare(
+        `INSERT INTO duplicate_member (id, group_id, document_id, is_primary)
+         VALUES ('cursor-member-deleted', 'cursor-group-deleted', 'cursor-doc-deleted', 1)`,
+      ).run();
+    } finally {
+      db.close();
+    }
     await page.goto('/duplicates?queue=high-confidence&correspondent=Alice%20Corp&limit=2');
 
     const first = page.getByRole('checkbox', { name: 'Select Cursor Pending 0' });
@@ -1305,8 +1324,11 @@ test.describe('Duplicates List Page', () => {
     await page.locator('main h1').focus();
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL((url) => Boolean(url.searchParams.get('cursor')));
+    await expect(page.getByRole('link', { name: 'Previous' })).toBeVisible();
+    await page.locator('main h1').focus();
     await page.keyboard.press('ArrowLeft');
     await expect(page).toHaveURL((url) => !url.searchParams.has('cursor'));
+    await expect(page.getByRole('checkbox', { name: 'Select Cursor Pending 0' })).toBeVisible();
 
     let resolvePurge!: () => void;
     const purgeGate = new Promise<void>((resolve) => {
@@ -1326,7 +1348,12 @@ test.describe('Duplicates List Page', () => {
       });
     });
 
-    await page.getByRole('button', { name: /Purge \d+ Deleted/ }).click();
+    await expect(async () => {
+      await page.getByRole('button', { name: /Purge \d+ Deleted/ }).click();
+      await expect(page.getByRole('dialog', { name: 'Purge Deleted Groups' })).toBeVisible({
+        timeout: 500,
+      });
+    }).toPass({ timeout: 10_000 });
     await page
       .getByRole('dialog', { name: 'Purge Deleted Groups' })
       .getByRole('button', { name: 'Purge' })
@@ -1339,6 +1366,7 @@ test.describe('Duplicates List Page', () => {
 
     resolvePurge();
     await expect(page.getByRole('status')).toContainText('Purged 1 deleted group');
+    await expect(page.getByRole('checkbox', { name: 'Select Cursor Pending 0' })).toBeEnabled();
     await page.locator('main h1').focus();
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL((url) => Boolean(url.searchParams.get('cursor')));

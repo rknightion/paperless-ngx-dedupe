@@ -158,6 +158,11 @@
   );
 
   function handleShortcut(event: KeyboardEvent) {
+    const resolvedPreviousHref =
+      effectivePreviousHref ||
+      (browser && paginationMode === 'inbox' && !cursorHistoryReady
+        ? (readCursorHistory()[currentRelativeUrl()] ?? '')
+        : '');
     const direction = resolveInboxPagingAction(
       {
         key: event.key,
@@ -175,16 +180,16 @@
         selectedCount: selectedIds.size,
         busy,
         hasNext: Boolean(nextHref),
-        hasPrevious: Boolean(effectivePreviousHref),
+        hasPrevious: Boolean(resolvedPreviousHref),
       },
     );
     if (direction === 'next' && nextHref) {
       event.preventDefault();
       rememberCursorPredecessor(nextHref);
       window.location.assign(nextHref);
-    } else if (direction === 'previous' && effectivePreviousHref) {
+    } else if (direction === 'previous' && resolvedPreviousHref) {
       event.preventDefault();
-      window.location.assign(effectivePreviousHref);
+      window.location.assign(resolvedPreviousHref);
     }
   }
 
