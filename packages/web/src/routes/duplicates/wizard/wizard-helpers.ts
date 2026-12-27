@@ -1,4 +1,4 @@
-import { type DuplicateGroupMember } from '@paperless-dedupe/core';
+import type { DuplicateGroupMember } from '@paperless-dedupe/core';
 
 export interface ExcludedGroupEntry {
   memberCount: number;
