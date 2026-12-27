@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   listDuplicateInbox: vi.fn(),
   getDuplicateGroups: vi.fn(),
   getDuplicateStats: vi.fn(),
+  listCompletedDeletionRuns: vi.fn(),
 }));
 
 vi.mock('@paperless-dedupe/core', async (importOriginal) => {
@@ -14,6 +15,7 @@ vi.mock('@paperless-dedupe/core', async (importOriginal) => {
     listDuplicateInbox: mocks.listDuplicateInbox,
     getDuplicateGroups: mocks.getDuplicateGroups,
     getDuplicateStats: mocks.getDuplicateStats,
+    listCompletedDeletionRuns: mocks.listCompletedDeletionRuns,
   };
 });
 
@@ -32,6 +34,7 @@ describe('duplicate inbox page load', () => {
         ignored: 4,
         deleted: 5,
       },
+      totalDeleted: 9,
       query: {
         queue: 'ambiguous',
         correspondent: 'Alice',
@@ -46,6 +49,7 @@ describe('duplicate inbox page load', () => {
       offset: 2,
     });
     mocks.getDuplicateStats.mockReturnValue({ deletedGroups: 1 });
+    mocks.listCompletedDeletionRuns.mockReturnValue([]);
   });
 
   it('returns normalized URL state and cursor metadata', async () => {
@@ -87,7 +91,7 @@ describe('duplicate inbox page load', () => {
         limit: 25,
       },
       paperlessUrl: 'http://paperless.internal',
-      deletedGroupCount: 5,
+      deletedGroupCount: 9,
     });
   });
 

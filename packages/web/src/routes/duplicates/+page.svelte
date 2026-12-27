@@ -19,6 +19,7 @@
   } from '$lib/components/duplicates/duplicate-inbox-state';
   import DuplicateInboxFilters from '$lib/components/duplicates/DuplicateInboxFilters.svelte';
   import DuplicateInboxList from '$lib/components/duplicates/DuplicateInboxList.svelte';
+  import UndoDeletion from '$lib/components/duplicates/UndoDeletion.svelte';
   import { trackCsvExported, trackDuplicatesBulkAction, trackPurgeDeleted } from '$lib/faro-events';
   import DownloadSimpleIcon from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import GraphIcon from 'phosphor-svelte/lib/GraphIcon';
@@ -128,15 +129,14 @@
         isSubmitting = false;
         const outcome = resolveDeletionOutcome(event);
         deletionRun = outcome.deletionRun;
+        showRecycleBinPrompt = outcome.openRecycleBinPrompt;
         if (outcome.outcome === 'completed') {
           selectedIds = new Set();
-          await invalidateAll();
-          showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-        } else {
-          showRecycleBinPrompt = false;
-          actionFeedback = { type: outcome.tone, message: outcome.message };
-          await invalidateAll();
         }
+        if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
+          actionFeedback = { type: outcome.tone, message: outcome.message };
+        }
+        await invalidateAll();
       },
       onDisconnect: () => {
         deleteStream = null;
@@ -212,7 +212,7 @@
           class="text-ember"
           onclick={() => (showPurgeConfirm = true)}
         >
-          Purge {data.deletedGroupCount} Deleted
+          Purge All {data.deletedGroupCount} Deleted
         </Button>
       {/if}
       <!-- One primary action per view region: the wizard is the committing one. -->
@@ -230,13 +230,17 @@
   {#if actionFeedback}
     <div
       role={actionFeedback.type === 'error' ? 'alert' : 'status'}
-      class="border px-3 py-2 text-sm {actionFeedback.type === 'success'
+      class="flex flex-wrap items-center justify-between gap-3 border px-3 py-2 text-sm {actionFeedback.type ===
+      'success'
         ? 'border-success bg-success-light text-success'
         : actionFeedback.type === 'warning'
           ? 'border-warn bg-warn-light text-warn'
           : 'border-ember bg-ember-light text-ember'}"
     >
-      {actionFeedback.message}
+      <span>{actionFeedback.message}</span>
+      {#if !showRecycleBinPrompt && deletionRun}
+        <UndoDeletion run={deletionRun} />
+      {/if}
     </div>
   {/if}
 
@@ -342,9 +346,15 @@
 
 <ConfirmDialog
   open={showPurgeConfirm}
-  title="Purge Deleted Groups"
-  message="This permanently removes {data.deletedGroupCount} deleted group records from this app. Paperless-NGX documents are not affected."
-  confirmLabel="Purge"
+  title="Purge All {data.deletedGroupCount} Deleted {data.deletedGroupCount === 1
+    ? 'Group'
+    : 'Groups'}"
+  message="This permanently removes all {data.deletedGroupCount} deleted group {data.deletedGroupCount ===
+  1
+    ? 'record'
+    : 'records'} across all filters from this app."
+  detail="Paperless-NGX documents are not affected."
+  confirmLabel="Purge All"
   variant="ember"
   onconfirm={purgeDeleted}
   oncancel={() => (showPurgeConfirm = false)}

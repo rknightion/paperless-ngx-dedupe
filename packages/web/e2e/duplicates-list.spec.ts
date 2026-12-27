@@ -1349,14 +1349,16 @@ test.describe('Duplicates List Page', () => {
     });
 
     await expect(async () => {
-      await page.getByRole('button', { name: /Purge \d+ Deleted/ }).click();
-      await expect(page.getByRole('dialog', { name: 'Purge Deleted Groups' })).toBeVisible({
-        timeout: 500,
-      });
+      await page.getByRole('button', { name: /Purge All \d+ Deleted/ }).click();
+      await expect(page.getByRole('dialog', { name: /Purge All \d+ Deleted Groups?/ })).toBeVisible(
+        {
+          timeout: 500,
+        },
+      );
     }).toPass({ timeout: 10_000 });
     await page
-      .getByRole('dialog', { name: 'Purge Deleted Groups' })
-      .getByRole('button', { name: 'Purge' })
+      .getByRole('dialog', { name: /Purge All \d+ Deleted Groups?/ })
+      .getByRole('button', { name: 'Purge All', exact: true })
       .click();
     await purgeStarted;
 

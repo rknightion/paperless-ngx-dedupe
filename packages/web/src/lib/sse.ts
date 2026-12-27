@@ -27,7 +27,8 @@ export interface JobCompletion {
   notRestorable?: number;
   applied?: number;
   failed?: number;
-  conflicts?: number;
+  conflicts?: number | ReadonlyArray<{ groupId: string; reason: 'missing' | 'changed' }>;
+  errors?: ReadonlyArray<{ groupId: string; code: string; retryable: boolean }>;
 }
 
 export interface SSEDisconnectDetail {

@@ -10,6 +10,7 @@
     secondaryMedia: { thumbnailUrl: string; previewUrl: string };
     secondaryIndex?: number;
     secondaryCount?: number;
+    navigationDisabled?: boolean;
     onnavigate?: (index: number) => void;
   }
 
@@ -20,6 +21,7 @@
     secondaryMedia,
     secondaryIndex = 0,
     secondaryCount = 1,
+    navigationDisabled = false,
     onnavigate,
   }: Props = $props();
 
@@ -90,8 +92,10 @@
         {#if secondaryCount > 1 && onnavigate}
           <button
             type="button"
-            onclick={() => onnavigate(secondaryIndex - 1)}
-            disabled={!hasPrev}
+            onclick={() => {
+              if (!navigationDisabled) onnavigate(secondaryIndex - 1);
+            }}
+            disabled={navigationDisabled || !hasPrev}
             class="border-border-hover text-ink-light hover:bg-canvas-deep disabled:text-disabled disabled:border-border inline-flex h-[26px] w-[26px] items-center justify-center rounded-sm border disabled:cursor-not-allowed max-md:size-8"
             aria-label="Previous document"
             title="Previous document"
@@ -100,8 +104,10 @@
           </button>
           <button
             type="button"
-            onclick={() => onnavigate(secondaryIndex + 1)}
-            disabled={!hasNext}
+            onclick={() => {
+              if (!navigationDisabled) onnavigate(secondaryIndex + 1);
+            }}
+            disabled={navigationDisabled || !hasNext}
             class="border-border-hover text-ink-light hover:bg-canvas-deep disabled:text-disabled disabled:border-border inline-flex h-[26px] w-[26px] items-center justify-center rounded-sm border disabled:cursor-not-allowed max-md:size-8"
             aria-label="Next document"
             title="Next document"

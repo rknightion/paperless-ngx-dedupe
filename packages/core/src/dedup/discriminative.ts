@@ -84,6 +84,51 @@ const TIME_MIL_RE = /^(\d{2})(\d{2})\s*(?:h|hrs?)$/;
 // Currency symbols: major global currencies
 const CURRENCY_SYMBOLS = '[$£€¥₹₩₽₺₴₱₫₦₵₡₿₸₼₾₮฿₪ƒ]';
 
+const SYMBOL_TO_CURRENCY: Record<string, string> = {
+  '€': 'EUR',
+  '£': 'GBP',
+  '₹': 'INR',
+  '₩': 'KRW',
+  '₽': 'RUB',
+  '₺': 'TRY',
+  '₴': 'UAH',
+  '₱': 'PHP',
+  '₫': 'VND',
+  '₦': 'NGN',
+  '₵': 'GHS',
+  '₡': 'CRC',
+  '₿': 'BTC',
+  '₸': 'KZT',
+  '₼': 'AZN',
+  '₾': 'GEL',
+  '₮': 'MNT',
+  '฿': 'THB',
+  '₪': 'ILS',
+  $: '$',
+  '¥': '¥',
+  ƒ: 'ƒ',
+};
+
+const AMBIGUOUS_SYMBOL_CURRENCIES: Record<string, ReadonlySet<string>> = {
+  $: new Set([
+    'USD',
+    'CAD',
+    'AUD',
+    'NZD',
+    'HKD',
+    'SGD',
+    'TWD',
+    'MXN',
+    'ARS',
+    'CLP',
+    'COP',
+    'JMD',
+    'TTD',
+    'BRL',
+  ]),
+  '¥': new Set(['JPY', 'CNY']),
+};
+
 // ISO 4217 currency codes (lowercased, grouped by region)
 const CURRENCY_CODES = [
   // Major / reserve
@@ -157,24 +202,49 @@ const CURRENCY_CODES = [
   'crc',
 ].join('|');
 
-const MONEY_PATTERNS = [
-  // Currency symbol followed by amount: $1,234.56  ₹50,000  €12.99
-  new RegExp(`${CURRENCY_SYMBOLS}\\s*[\\d,]+\\.?\\d*`, 'g'),
-  // Amount followed by currency code: 1234.56 usd
-  // The lookbehind stops a retry from every position inside one long digit-and-comma run.
-  new RegExp(
-    `(?<![\\d,])(?:\\d{1,3}(?:,\\d{3})*|\\d{1,20})\\.\\d{2}\\s*(?:${CURRENCY_CODES})`,
-    'g',
-  ),
-  // Standalone comma-formatted decimal: 1,234.56 (no symbol)
-  /(?<![\d,])\b\d{1,3}(?:,\d{3})+\.\d{2}\b/g,
-];
+// Linear-time numeric building blocks (no nested quantifiers; lookbehinds stop mid-run retries)
+const GROUPED_US_NUM = '[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d{1,4})?';
+const GROUPED_IN_NUM = '[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,4})?';
+const GROUPED_EU_NUM = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d{1,4})?';
+const UNGROUPED_DEC_NUM = '\\d{1,20}[.,]\\d{1,4}';
+const PLAIN_INT_NUM = '\\d{1,20}';
+// Reject trailing digits (e.g. £1.2345 must not match as £1.234) and continuing decimals/dates
+const NUM_END = '(?![\\d]|[.,]\\d|[/-]\\d)';
+// Reject suffix currency binding when whitespace + another non-date number immediately follows
+const NOT_DOTTED_DATE = '(?!\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b)';
+const SUFFIX_NOT_PREFIXING = `(?!\\s*(?::\\s*)?${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
+const SUFFIX_SYM_NOT_PREFIXING = `(?!\\s*${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
+
+const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_IN_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
+const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
+
+// Single left-to-right money pattern ordered from currency-tagged forms to standalone decimals
+const EXPLICIT_MONEY_PATTERN = new RegExp(
+  [
+    // 1. Prefix currency symbol: € 12,50  $1,234.56  ₹1,23,456.78  £50  (optional trailing ISO code when not starting another amount)
+    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b${SUFFIX_SYM_NOT_PREFIXING})?`,
+    // 2. Prefix ISO code: EUR 100.00  GBP 50.00  INR 1,23,456.78  USD 100  gbp: 6.58
+    `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
+    // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1,23,456.78 INR  1.234,56 €
+    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
+    // 4. Plain integer + suffix ISO code or suffix symbol (only when currency token is not prefixing a following number)
+    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
+    // 5. Standalone US/UK comma-grouped decimal: 1,234.56
+    `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
+    // 6. Standalone Indian comma-grouped decimal: 1,23,456.78
+    `(?<![\\d.,-/])(?<inDec>[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}\\.\\d{2})\\b${NUM_END}`,
+    // 7. Standalone European dot-grouped decimal: 1.234,56
+    `(?<![\\d.,-/])(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b${NUM_END}`,
+    // 8. Standalone European comma decimal: 49,95
+    `(?<![\\d.,-/])(?<euDec>\\d{1,20},\\d{2})\\b${NUM_END}`,
+  ].join('|'),
+  'gi',
+);
 
 // Amounts near financial keywords without currency symbols (capture group).
-// Gap uses [^0-9] to avoid eating into the number; \d+ allows 4+ digit amounts like 5000.00.
-const CONTEXTUAL_MONEY_PATTERNS = [
-  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(\d+(?:,\d{3})*\.\d{2})\b/g,
-];
+// Gap uses [^0-9] to avoid eating into the number; supports US dot, Indian, and European comma decimals.
+const CONTEXTUAL_MONEY_PATTERN =
+  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
 
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
@@ -199,10 +269,14 @@ const IDENTIFIER_PATTERNS = [
 const REFERENCE_PATTERNS = [
   // 6+ digit sequences (account numbers, statement numbers, reference IDs)
   /\b\d{6,}\b/g,
-  // Dash/dot-separated digit groups: "7846-3149-2683", "6148-3520-5426-7949"
+  // Dash/slash-separated digit groups: "7846-3149-2683", "6148-3520-5426-7949"
   // First segment 3+ digits to avoid matching dates like 01-15-2024
-  /\b\d{3,}(?:[-./]\d{2,})+\b/g,
+  /\b\d{3,}(?:[-/]\d{2,})+\b/g,
 ];
+
+// Maximal 3+ dot-separated digit runs ("123.456.789"); matched linearly without lookahead
+// backtracking and validated in JS so decimal amounts or 1-digit tails don't trigger O(N^2) retries.
+const DOTTED_REFERENCE_PATTERN = /(?<![\d.])\b\d{3,}(?:\.\d+){2,}\b/g;
 
 // ── Route/direction patterns ────────────────────────────────────────────
 
@@ -381,9 +455,219 @@ function normalizeTime(token: string): string {
   return lower;
 }
 
-/** Normalize a monetary amount to digits + decimal point only. */
-function normalizeAmount(token: string): string {
-  return token.replace(/[^0-9.]/g, '');
+interface Span {
+  start: number;
+  end: number;
+}
+
+function normalizeCurrencyCode(rawCode: string): string {
+  const upper = rawCode.toUpperCase();
+  return upper === 'RMB' ? 'CNY' : upper;
+}
+
+function normalizeSymbolCurrency(rawSymbol: string): string {
+  return SYMBOL_TO_CURRENCY[rawSymbol] ?? rawSymbol;
+}
+
+function currenciesAreCompatible(a: string | null, b: string | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  const setA = AMBIGUOUS_SYMBOL_CURRENCIES[a];
+  if (setA?.has(b)) return true;
+  const setB = AMBIGUOUS_SYMBOL_CURRENCIES[b];
+  if (setB?.has(a)) return true;
+  return false;
+}
+
+/**
+ * Parse a US/UK dot-decimal or European comma-decimal numeric string into a
+ * canonical fixed-decimal form (at least 2 fractional digits).
+ */
+function parseNormalizedNumeric(rawNum: string): string | null {
+  if (rawNum.length === 0) return null;
+
+  const lastComma = rawNum.lastIndexOf(',');
+  const lastDot = rawNum.lastIndexOf('.');
+  let intPart: string;
+  let fracPart = '';
+
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) {
+      intPart = rawNum.slice(0, lastComma).replace(/\./g, '');
+      fracPart = rawNum.slice(lastComma + 1);
+    } else {
+      intPart = rawNum.slice(0, lastDot).replace(/,/g, '');
+      fracPart = rawNum.slice(lastDot + 1);
+    }
+  } else if (lastComma !== -1) {
+    if (
+      /^[1-9]\d{0,2}(?:,\d{3})+$/.test(rawNum) ||
+      /^[1-9]\d{0,2}(?:,\d{2})+,\d{3}$/.test(rawNum)
+    ) {
+      intPart = rawNum.replace(/,/g, '');
+    } else {
+      intPart = rawNum.slice(0, lastComma);
+      fracPart = rawNum.slice(lastComma + 1);
+    }
+  } else if (lastDot !== -1) {
+    // Only treat dots as thousands separators when 2+ 3-digit groups are present (e.g. 1.000.000);
+    // a single dot with 3 digits (e.g. £1.234, KWD 1.234) is preserved as a 3-decimal value.
+    if (/^[1-9]\d{0,2}(?:\.\d{3}){2,}$/.test(rawNum)) {
+      intPart = rawNum.replace(/\./g, '');
+    } else {
+      intPart = rawNum.slice(0, lastDot);
+      fracPart = rawNum.slice(lastDot + 1);
+    }
+  } else {
+    intPart = rawNum;
+  }
+
+  const cleanInt = intPart.replace(/^0+/, '') || '0';
+  let cleanFrac = fracPart;
+  while (cleanFrac.length > 2 && cleanFrac.endsWith('0')) {
+    cleanFrac = cleanFrac.slice(0, -1);
+  }
+  cleanFrac = cleanFrac.padEnd(2, '0');
+  return `${cleanInt}.${cleanFrac}`;
+}
+
+function formatAmountToken(rawNum: string, currency: string | null): string | null {
+  const numeric = parseNormalizedNumeric(rawNum);
+  if (numeric === null) return null;
+  return currency ? `${numeric} ${currency}` : numeric;
+}
+
+function spansOverlap(sortedSpans: readonly Span[], start: number, end: number): boolean {
+  let lo = 0;
+  let hi = sortedSpans.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const span = sortedSpans[mid];
+    if (end <= span.start) {
+      hi = mid - 1;
+    } else if (start >= span.end) {
+      lo = mid + 1;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractAmounts(text: string): { amounts: Set<string>; spans: Span[] } {
+  const amounts = new Set<string>();
+  const spans: Span[] = [];
+
+  EXPLICIT_MONEY_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = EXPLICIT_MONEY_PATTERN.exec(text)) !== null) {
+    const groups = match.groups;
+    if (!groups) continue;
+
+    let rawNum: string | undefined;
+    let currency: string | null = null;
+
+    if (groups.pSymNum !== undefined) {
+      rawNum = groups.pSymNum;
+      const symCurrency = normalizeSymbolCurrency(groups.pSym);
+      if (groups.pSymCode !== undefined) {
+        const codeCurrency = normalizeCurrencyCode(groups.pSymCode);
+        currency = currenciesAreCompatible(symCurrency, codeCurrency) ? codeCurrency : symCurrency;
+      } else {
+        currency = symCurrency;
+      }
+    } else if (groups.pCodeNum !== undefined) {
+      rawNum = groups.pCodeNum;
+      currency = normalizeCurrencyCode(groups.pCode);
+    } else if (groups.sNum !== undefined) {
+      rawNum = groups.sNum;
+      currency =
+        groups.sCode !== undefined
+          ? normalizeCurrencyCode(groups.sCode)
+          : normalizeSymbolCurrency(groups.sSym);
+    } else if (groups.sIntNum !== undefined) {
+      rawNum = groups.sIntNum;
+      currency =
+        groups.sIntCode !== undefined
+          ? normalizeCurrencyCode(groups.sIntCode)
+          : normalizeSymbolCurrency(groups.sIntSym);
+    } else {
+      rawNum = groups.usDec ?? groups.inDec ?? groups.euGrpDec ?? groups.euDec;
+    }
+
+    if (rawNum !== undefined) {
+      const formatted = formatAmountToken(rawNum, currency);
+      if (formatted !== null) {
+        amounts.add(formatted);
+        spans.push({ start: match.index, end: match.index + match[0].length });
+      }
+    }
+  }
+
+  CONTEXTUAL_MONEY_PATTERN.lastIndex = 0;
+  while ((match = CONTEXTUAL_MONEY_PATTERN.exec(text)) !== null) {
+    const captured = match[1];
+    if (!captured) continue;
+    const numStart = match.index + match[0].lastIndexOf(captured);
+    const numEnd = numStart + captured.length;
+    if (spansOverlap(spans, numStart, numEnd)) continue;
+
+    const formatted = formatAmountToken(captured, null);
+    if (formatted !== null) {
+      amounts.add(formatted);
+    }
+  }
+
+  return { amounts, spans };
+}
+
+function extractReferences(text: string, amountSpans: readonly Span[]): Set<string> {
+  const references = new Set<string>();
+  for (const pattern of REFERENCE_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      const token = match[0];
+      // Exclude ISO dates (YYYY-MM-DD) so cross-format dates aren't double-counted.
+      if (parseIsoDate(token.trim().toLowerCase()) !== null) continue;
+      if (spansOverlap(amountSpans, match.index, match.index + token.length)) continue;
+      const normalized = normalizeReference(token);
+      if (normalized.length > 0) {
+        references.add(normalized);
+      }
+    }
+  }
+
+  DOTTED_REFERENCE_PATTERN.lastIndex = 0;
+  let dottedMatch: RegExpExecArray | null;
+  while ((dottedMatch = DOTTED_REFERENCE_PATTERN.exec(text)) !== null) {
+    const token = dottedMatch[0];
+    const end = dottedMatch.index + token.length;
+    const nextChar = text[end];
+    const afterNext = text[end + 1];
+    if (
+      (nextChar === '.' || nextChar === ',') &&
+      afterNext !== undefined &&
+      afterNext >= '0' &&
+      afterNext <= '9'
+    ) {
+      continue;
+    }
+    if (
+      token
+        .split('.')
+        .slice(1)
+        .some((segment) => segment.length < 2)
+    )
+      continue;
+    if (spansOverlap(amountSpans, dottedMatch.index, end)) continue;
+    const normalized = normalizeReference(token);
+    if (normalized.length > 0) {
+      references.add(normalized);
+    }
+  }
+
+  return references;
 }
 
 /** Normalize an identifier to lowercase alphanumeric only. */
@@ -424,22 +708,14 @@ export interface DiscriminativeTokens {
 export function extractDiscriminativeTokens(text: string): DiscriminativeTokens {
   const rawDates = extractByPatterns(text, DATE_PATTERNS);
   const rawTimes = extractByPatterns(text, TIME_PATTERNS);
-  const rawAmounts = [
-    ...extractByPatterns(text, MONEY_PATTERNS),
-    ...extractByCaptureGroups(text, CONTEXTUAL_MONEY_PATTERNS),
-  ];
+  const { amounts, spans: amountSpans } = extractAmounts(text);
   const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS);
-  // Exclude ISO dates (YYYY-MM-DD) from segmented reference patterns so cross-format dates aren't double-counted.
-  const rawReferences = extractByPatterns(text, REFERENCE_PATTERNS).filter(
-    (token) => parseIsoDate(token.trim().toLowerCase()) === null,
-  );
+  const references = extractReferences(text, amountSpans);
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
 
   const dates = new Set(rawDates.map(normalizeDate).filter((t) => t.length > 0));
   const times = new Set(rawTimes.map(normalizeTime).filter((t) => t.length > 0));
-  const amounts = new Set(rawAmounts.map(normalizeAmount).filter((t) => t.length > 0));
   const identifiers = new Set(rawIdentifiers.map(normalizeIdentifier).filter((t) => t.length > 0));
-  const references = new Set(rawReferences.map(normalizeReference).filter((t) => t.length > 0));
   const routes = new Set(rawRoutes);
 
   return {
@@ -466,7 +742,106 @@ export function emptyDiscriminativeTokens(): DiscriminativeTokens {
   };
 }
 
-// ── Jaccard on sets ─────────────────────────────────────────────────────
+// ── Currency-aware amount matching & Jaccard on sets ────────────────────
+
+interface ParsedAmountToken {
+  token: string;
+  value: string;
+  currency: string | null;
+}
+
+function parseAmountToken(token: string): ParsedAmountToken {
+  const spaceIdx = token.indexOf(' ');
+  if (spaceIdx === -1) {
+    return { token, value: token, currency: null };
+  }
+  return {
+    token,
+    value: token.slice(0, spaceIdx),
+    currency: token.slice(spaceIdx + 1),
+  };
+}
+
+export interface AmountMatchPartition {
+  shared: string[];
+  onlyLeft: string[];
+  onlyRight: string[];
+  matchedCount: number;
+}
+
+/**
+ * Partition two normalized amount token sets into shared and differing entries,
+ * matching identical tokens first and then pairing ambiguous currency symbols
+ * (e.g. `$`, `¥`) with compatible explicit ISO currencies of the same value.
+ */
+export function partitionAmountMatches(
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): AmountMatchPartition {
+  const remainingLeft = new Set(left);
+  const remainingRight = new Set(right);
+  const shared: string[] = [];
+  let matchedCount = 0;
+
+  for (const token of left) {
+    if (remainingRight.has(token)) {
+      shared.push(token);
+      matchedCount++;
+      remainingLeft.delete(token);
+      remainingRight.delete(token);
+    }
+  }
+
+  if (remainingLeft.size > 0 && remainingRight.size > 0) {
+    const leftByValue = new Map<string, ParsedAmountToken[]>();
+    for (const token of [...remainingLeft].sort((a, b) => a.localeCompare(b))) {
+      const parsed = parseAmountToken(token);
+      const bucket = leftByValue.get(parsed.value);
+      if (bucket) bucket.push(parsed);
+      else leftByValue.set(parsed.value, [parsed]);
+    }
+
+    const rightByValue = new Map<string, ParsedAmountToken[]>();
+    for (const token of [...remainingRight].sort((a, b) => a.localeCompare(b))) {
+      const parsed = parseAmountToken(token);
+      const bucket = rightByValue.get(parsed.value);
+      if (bucket) bucket.push(parsed);
+      else rightByValue.set(parsed.value, [parsed]);
+    }
+
+    for (const [value, leftBucket] of leftByValue) {
+      const rightBucket = rightByValue.get(value);
+      if (!rightBucket) continue;
+
+      for (const leftItem of leftBucket) {
+        if (!remainingLeft.has(leftItem.token)) continue;
+        const matchItem = rightBucket.find(
+          (rightItem) =>
+            remainingRight.has(rightItem.token) &&
+            currenciesAreCompatible(leftItem.currency, rightItem.currency),
+        );
+        if (matchItem) {
+          matchedCount++;
+          remainingLeft.delete(leftItem.token);
+          remainingRight.delete(matchItem.token);
+          // Prefer the explicit ISO-coded token when an ambiguous symbol matches an ISO currency.
+          const display =
+            leftItem.currency !== null && leftItem.currency in AMBIGUOUS_SYMBOL_CURRENCIES
+              ? matchItem.token
+              : leftItem.token;
+          shared.push(display);
+        }
+      }
+    }
+  }
+
+  return {
+    shared,
+    onlyLeft: [...remainingLeft],
+    onlyRight: [...remainingRight],
+    matchedCount,
+  };
+}
 
 function setJaccard(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 && b.size === 0) return 1.0;
@@ -479,6 +854,15 @@ function setJaccard(a: Set<string>, b: Set<string>): number {
 
   const union = a.size + b.size - intersection;
   return union > 0 ? intersection / union : 1.0;
+}
+
+function amountSetJaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 1.0;
+  if (a.size === 0 || b.size === 0) return 0.0;
+
+  const { matchedCount } = partitionAmountMatches(a, b);
+  const union = a.size + b.size - matchedCount;
+  return union > 0 ? matchedCount / union : 1.0;
 }
 
 // ── Public scoring function ─────────────────────────────────────────────
@@ -516,7 +900,7 @@ export function computeDiscriminativeScoreFromTokens(
     totalWeight += 2;
   }
   if (tokens1.amounts.size > 0 || tokens2.amounts.size > 0) {
-    weightedSum += setJaccard(tokens1.amounts, tokens2.amounts) * 2;
+    weightedSum += amountSetJaccard(tokens1.amounts, tokens2.amounts) * 2;
     totalWeight += 2;
   }
   if (tokens1.identifiers.size > 0 || tokens2.identifiers.size > 0) {

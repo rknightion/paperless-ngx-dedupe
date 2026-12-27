@@ -1,6 +1,11 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { Button, ConfirmDialog } from '$lib/components';
+  import {
+    extractTrashErrorMessage,
+    resolveRecycleBinViewState,
+    type EmptyTrashResult,
+  } from './recycle-bin-state';
   import UndoDeletion, { type UndoDeletionRun } from './UndoDeletion.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
@@ -16,11 +21,19 @@
   let isLoading = $state(true);
   let isEmptying = $state(false);
   let showEmptyConfirm = $state(false);
-  let emptyResult = $state<{ success: boolean; error?: string } | null>(null);
+  let emptyResult = $state<EmptyTrashResult | null>(null);
   let closeButtonRef = $state<HTMLButtonElement | null>(null);
+  const viewState = $derived(
+    resolveRecycleBinViewState({
+      isLoading,
+      trashCount,
+      emptyResult,
+    }),
+  );
 
   async function fetchTrashCount() {
     isLoading = true;
+    emptyResult = null;
     try {
       const res = await fetch('/api/v1/paperless/trash');
       if (res.ok) {
@@ -50,7 +63,11 @@
         emptyResult = { success: true };
         trashCount = 0;
       } else {
-        emptyResult = { success: false, error: 'Failed to empty recycle bin' };
+        const body = await res.json().catch(() => null);
+        emptyResult = {
+          success: false,
+          error: extractTrashErrorMessage(body, 'Failed to empty recycle bin'),
+        };
       }
     } catch {
       emptyResult = { success: false, error: 'Request failed' };
@@ -79,11 +96,22 @@
     until the bin is emptied.
   </p>
 
-  {#if deletionRun}<div class="mt-3"><UndoDeletion run={deletionRun} /></div>{/if}
+  {#if deletionRun && !emptyResult?.success}
+    <div class="mt-3">
+      <UndoDeletion run={deletionRun} onrestored={() => void fetchTrashCount()} />
+    </div>
+  {/if}
 
-  {#if isLoading}
+  {#if viewState === 'loading'}
     <p role="status" class="text-muted mt-3 text-sm">Loading recycle bin status...</p>
-  {:else if trashCount !== null && trashCount > 0}
+  {:else if viewState === 'emptied'}
+    <div
+      role="status"
+      class="border-success bg-success-light text-success mt-3 border px-3 py-2 text-sm"
+    >
+      Recycle bin emptied successfully.
+    </div>
+  {:else if viewState === 'populated'}
     <p class="text-ink mt-3 text-sm">
       <span class="font-mono font-semibold tabular-nums">{trashCount}</span>
       document{trashCount === 1 ? '' : 's'} currently in the recycle bin.
@@ -93,24 +121,15 @@
       here.
     </p>
 
-    {#if emptyResult?.success}
-      <div
-        role="status"
-        class="border-success bg-success-light text-success mt-3 border px-3 py-2 text-sm"
-      >
-        Recycle bin emptied successfully.
-      </div>
-    {:else}
-      <Button
-        variant="destructive"
-        class="mt-3"
-        onclick={() => (showEmptyConfirm = true)}
-        disabled={readOnly || isEmptying}
-        title={readOnly ? 'Paperless is read-only' : undefined}
-      >
-        {isEmptying ? 'Emptying...' : 'Empty Recycle Bin'}
-      </Button>
-    {/if}
+    <Button
+      variant="destructive"
+      class="mt-3"
+      onclick={() => (showEmptyConfirm = true)}
+      disabled={readOnly || isEmptying}
+      title={readOnly ? 'Paperless is read-only' : undefined}
+    >
+      {isEmptying ? 'Emptying...' : 'Empty Recycle Bin'}
+    </Button>
 
     {#if emptyResult && !emptyResult.success}
       <div
@@ -120,7 +139,7 @@
         {emptyResult.error}
       </div>
     {/if}
-  {:else if trashCount === 0}
+  {:else if viewState === 'empty'}
     <p role="status" class="text-muted mt-3 text-sm">The recycle bin is empty.</p>
   {:else}
     <p role="alert" class="text-muted mt-3 text-sm">Unable to check recycle bin status.</p>

@@ -151,6 +151,26 @@ export type DuplicateDeletionCheckpointState = {
   documents: DuplicateDocumentCheckpoint[];
 };
 
+export type DuplicateDeletionConflict = {
+  groupId: string;
+  reason: 'missing' | 'changed';
+};
+
+export type DuplicateDeletionError = {
+  groupId: string;
+  code: 'paperless_delete_failed';
+  retryable: boolean;
+};
+
+export type DuplicateDeletionCheckpointSummary = {
+  planId: string;
+  deletedDocuments: number;
+  alreadyMissingDocuments: number;
+  deletedGroups: number;
+  conflicts: DuplicateDeletionConflict[];
+  errors: DuplicateDeletionError[];
+};
+
 function chunks<T>(values: readonly T[], size: number): T[][] {
   const result: T[][] = [];
   for (let index = 0; index < values.length; index += size) {
@@ -568,6 +588,44 @@ export function getDuplicateDeletionCheckpointState(
       };
     });
   return { groups, documents };
+}
+
+export function summarizeDuplicateDeletionCheckpoints(
+  sqlite: Database.Database,
+  planId: string,
+): DuplicateDeletionCheckpointSummary {
+  const state = getDuplicateDeletionCheckpointState(sqlite, planId);
+  const failedGroups = new Map<string, boolean>();
+  for (const checkpoint of state.documents) {
+    if (checkpoint.status === 'delete_failed') {
+      failedGroups.set(
+        checkpoint.groupId,
+        (failedGroups.get(checkpoint.groupId) ?? false) || checkpoint.retryable === true,
+      );
+    }
+  }
+  return {
+    planId,
+    deletedDocuments: state.documents.filter(({ status }) => status === 'reconciled').length,
+    alreadyMissingDocuments: state.documents.filter(
+      ({ status, outcome }) => status === 'reconciled' && outcome === 'already_missing',
+    ).length,
+    deletedGroups: state.groups.filter(({ status }) => status === 'completed').length,
+    conflicts: state.groups
+      .filter(
+        (
+          checkpoint,
+        ): checkpoint is typeof checkpoint & {
+          conflictReason: 'missing' | 'changed';
+        } => checkpoint.status === 'conflict' && checkpoint.conflictReason !== null,
+      )
+      .map(({ groupId, conflictReason }) => ({ groupId, reason: conflictReason })),
+    errors: [...failedGroups].map(([groupId, retryable]) => ({
+      groupId,
+      code: 'paperless_delete_failed',
+      retryable,
+    })),
+  };
 }
 
 export function markDuplicateGroupStarted(

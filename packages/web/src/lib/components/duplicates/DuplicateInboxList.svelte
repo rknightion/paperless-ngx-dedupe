@@ -54,14 +54,16 @@
     onpreview,
   }: Props = $props();
 
-  const runByGroup = $derived(
-    new SvelteMap(
-      deletionRuns.flatMap((run) => run.groups.map((groupId) => [groupId, run] as const)),
-    ),
-  );
-  const hasUndo = $derived(
-    groups.some((group) => group.status === 'deleted' && runByGroup.has(group.id)),
-  );
+  const runByGroup = $derived.by(() => {
+    const map = new SvelteMap<string, CompletedDeletionRun>();
+    for (const run of deletionRuns) {
+      for (const groupId of run.groups) {
+        if (!map.has(groupId)) map.set(groupId, run);
+      }
+    }
+    return map;
+  });
+  const hasUndo = $derived(groups.some((group) => runByGroup.has(group.id)));
 
   const selectableGroups = $derived(groups.filter(isDuplicateGroupSelectable));
   const allSelected = $derived(
@@ -313,7 +315,7 @@
               {new Date(group.updatedAt).toLocaleDateString()}
             </td>
             {#if hasUndo}<td class="px-3 py-1.5">
-                {#if group.status === 'deleted' && run}
+                {#if run}
                   <UndoDeletion
                     run={{
                       planId: run.planId,

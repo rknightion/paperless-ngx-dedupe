@@ -1,6 +1,7 @@
 import {
   extractDiscriminativeTokens,
   MAX_DISCRIMINATIVE_TEXT_CHARS,
+  partitionAmountMatches,
   type DiscriminativeTokens,
 } from './discriminative.js';
 
@@ -133,9 +134,13 @@ export function buildMatchExplanation(
       for (const definition of CATEGORIES) {
         const primaryCategory = primaryTokens[definition.tokens];
         const comparisonCategory = comparisonTokens[definition.tokens];
+        const amountMatch =
+          definition.category === 'amount'
+            ? partitionAmountMatches(primaryCategory, comparisonCategory)
+            : null;
         const commonValues = boundedValues(
           definition.category,
-          intersection(primaryCategory, comparisonCategory),
+          amountMatch ? amountMatch.shared : intersection(primaryCategory, comparisonCategory),
         );
         if (commonValues.length > 0) {
           shared.push({
@@ -147,11 +152,11 @@ export function buildMatchExplanation(
 
         const primaryValues = boundedValues(
           definition.category,
-          difference(primaryCategory, comparisonCategory),
+          amountMatch ? amountMatch.onlyLeft : difference(primaryCategory, comparisonCategory),
         );
         const comparisonValues = boundedValues(
           definition.category,
-          difference(comparisonCategory, primaryCategory),
+          amountMatch ? amountMatch.onlyRight : difference(comparisonCategory, primaryCategory),
         );
         if (primaryValues.length > 0 || comparisonValues.length > 0) {
           differences.push({

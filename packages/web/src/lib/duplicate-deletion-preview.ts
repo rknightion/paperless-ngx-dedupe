@@ -40,6 +40,27 @@ export function isDeletionPreviewExpired(expiresAt: string, nowMs: number = Date
   return remaining !== null && remaining <= 0;
 }
 
+export interface PlanConflictDetails {
+  code?: string | null;
+  message?: string | null;
+  retryable?: boolean | null;
+}
+
+export function isRetryableJobConflict(
+  status: number,
+  error?: PlanConflictDetails | null,
+): boolean {
+  return status === 409 && (error?.code === 'JOB_ALREADY_RUNNING' || error?.retryable === true);
+}
+
+export function formatRetryableJobConflictMessage(errorMessage?: string | null): string {
+  const trimmed = errorMessage?.trim();
+  if (trimmed && trimmed !== 'Conflict' && trimmed !== 'The operation is already running') {
+    return trimmed;
+  }
+  return 'Another batch or restore job is already running. Your reviewed preview is still valid — wait for it to finish, then retry.';
+}
+
 export function formatPlanConflictMessage(status: number, errorMessage?: string | null): string {
   const trimmed = errorMessage?.trim();
   if (trimmed && trimmed !== 'Conflict') return trimmed;

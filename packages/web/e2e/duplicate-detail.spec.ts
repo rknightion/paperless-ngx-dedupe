@@ -626,4 +626,452 @@ test.describe('Duplicate review shortcuts', () => {
       .filter({ hasText: secondary[1].title });
     await expect(promoted.getByText('Primary', { exact: true })).toBeVisible();
   });
+
+  test('group-scoped review state resets selection and errors across group navigation', async ({
+    page,
+    request,
+  }) => {
+    const group1 = (await (await request.get(`/api/v1/duplicates/${seed.groupIds[1]}`)).json())
+      .data as {
+      members: Array<{ documentId: string; title: string; isPrimary: boolean }>;
+    };
+    const secondary = group1.members.filter((member) => !member.isPrimary);
+
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    // Select the second comparison document in group 2 (3 members => 2 secondaries)
+    const secondTab = page.getByRole('button', { name: secondary[1].title, exact: true });
+    await secondTab.click();
+    await expect(secondTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('2/2', { exact: true })).toBeVisible();
+
+    // Trigger a member action error and a group action error on group 2
+    const alerts = page.getByRole('main').getByRole('alert');
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/members/*`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    );
+    await page.getByRole('button', { name: 'Remove from Group', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove from Group', exact: true })
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click();
+    await expect(alerts).toContainText('Failed to remove member');
+
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/status`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    );
+    await page.getByRole('button', { name: 'Not a Duplicate', exact: true }).click();
+    await expect(alerts.filter({ hasText: 'Failed to update status' })).toBeVisible();
+    await expect(alerts.filter({ hasText: 'Failed to remove member' })).toBeVisible();
+    await expect(alerts).toHaveCount(2);
+
+    // Skip to group 3 (2 members): errors and prior secondary index must not leak
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=`);
+    await expect(alerts).toHaveCount(0);
+    await expect(
+      page.getByRole('article', { name: 'Compared Document', exact: true }),
+    ).toContainText('Test Document 7');
+
+    // Navigating back to group 2 starts fresh at the first comparison document
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=`);
+    await expect(
+      page.getByRole('button', { name: secondary[0].title, exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('1/2', { exact: true })).toBeVisible();
+  });
+
+  test('comparison selection tracks document ID across primary promotion and clamps on removal', async ({
+    page,
+    request,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      // Add a 4th member (Test Document 8) to group 2 so promoting a different member shifts indices
+      db.prepare(
+        'INSERT INTO duplicate_member (id, group_id, document_id, is_primary) VALUES (?, ?, ?, 0)',
+      ).run('extra-member-doc-8', seed.groupIds[1], seed.documentIds[7]);
+    } finally {
+      db.close();
+    }
+
+    const group = (await (await request.get(`/api/v1/duplicates/${seed.groupIds[1]}`)).json())
+      .data as {
+      members: Array<{ documentId: string; title: string; isPrimary: boolean }>;
+    };
+    const primary = group.members.find((member) => member.isPrimary)!;
+    const secondaries = group.members.filter((member) => !member.isPrimary);
+    const tracked = secondaries[1];
+    const promoteCandidate =
+      primary.documentId < tracked.documentId ? secondaries[2] : secondaries[0];
+    const expectedAfterPromoteCount = primary.documentId < tracked.documentId ? '3/3' : '1/3';
+    const expectedAfterRemoveCount = primary.documentId < tracked.documentId ? '2/2' : '1/2';
+    const expectedAfterRemoveTitle =
+      primary.documentId < tracked.documentId ? secondaries[0].title : secondaries[2].title;
+
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    // Select the middle secondary (2/3)
+    const trackedTab = page.getByRole('button', { name: tracked.title, exact: true });
+    await trackedTab.click();
+    await expect(trackedTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('2/3', { exact: true })).toBeVisible();
+
+    // Promote another member so the tracked document's index shifts
+    const promoteRow = page
+      .locator('table')
+      .first()
+      .locator('tbody tr')
+      .filter({ hasText: promoteCandidate.title });
+    await promoteRow.getByRole('button', { name: 'Set as Primary', exact: true }).click();
+    await expect(trackedTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(expectedAfterPromoteCount, { exact: true })).toBeVisible();
+
+    // Remove the selected secondary -> selection clamps to an adjacent remaining secondary
+    await page.getByRole('button', { name: 'Remove from Group', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove from Group', exact: true })
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click();
+    await expect(
+      page.getByRole('button', { name: expectedAfterRemoveTitle, exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(expectedAfterRemoveCount, { exact: true })).toBeVisible();
+  });
+
+  test('skip and previous navigation are guarded while a mutation is in flight', async ({
+    page,
+  }) => {
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    const skipButton = page.getByRole('button', { name: 'Skip', exact: true });
+    const previousButton = page.getByRole('button', { name: 'Previous', exact: true });
+    await expect(skipButton).toBeEnabled();
+    await expect(previousButton).toBeEnabled();
+
+    const primaryPending = Promise.withResolvers<void>();
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/primary`, async (route) => {
+      await primaryPending.promise;
+      await route.continue();
+    });
+
+    try {
+      const requestSent = page.waitForRequest(
+        (req) =>
+          req.url().endsWith(`/api/v1/duplicates/${seed.groupIds[1]}/primary`) &&
+          req.method() === 'PUT',
+      );
+      await page
+        .locator('table')
+        .first()
+        .locator('tbody tr')
+        .nth(1)
+        .getByRole('button', { name: 'Set as Primary', exact: true })
+        .click();
+      await requestSent;
+
+      await expect(skipButton).toBeDisabled();
+      await expect(previousButton).toBeDisabled();
+      await page.keyboard.press('s');
+      await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}`);
+    } finally {
+      primaryPending.resolve();
+    }
+
+    await expect(skipButton).toBeEnabled();
+    await expect(previousButton).toBeEnabled();
+
+    const statusPending = Promise.withResolvers<void>();
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/status`, async (route) => {
+      await statusPending.promise;
+      await route.continue();
+    });
+
+    try {
+      const statusSent = page.waitForRequest(
+        (req) =>
+          req.url().endsWith(`/api/v1/duplicates/${seed.groupIds[1]}/status`) &&
+          req.method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Not a Duplicate', exact: true }).click();
+      await statusSent;
+
+      await expect(skipButton).toBeDisabled();
+      await expect(previousButton).toBeDisabled();
+      await page.keyboard.press('s');
+      await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}`);
+    } finally {
+      statusPending.resolve();
+    }
+
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=`);
+  });
+});
+
+test.describe('Duplicate detail action safety (#1423)', () => {
+  let seed: SeedResult;
+
+  test.beforeEach(async ({ seedDB, request }) => {
+    await request.post('http://localhost:18923/__control__/reset');
+    seed = seedDB();
+    const db = new Database(DB_PATH);
+    db.prepare("UPDATE duplicate_group SET status='pending' WHERE id IN (?, ?)").run(
+      seed.groupIds[0],
+      seed.groupIds[1],
+    );
+    db.close();
+  });
+
+  test.afterEach(async ({ clearDB, request }) => {
+    clearDB();
+    await request.post('http://localhost:18923/__control__/reset');
+  });
+
+  test('tab switch and number keys are blocked during Paperless delete and no client cleanup strips another document', async ({
+    page,
+    request,
+  }) => {
+    const groupId = seed.groupIds[1];
+    const before = (await (await request.get(`/api/v1/duplicates/${groupId}`)).json()).data;
+    const primary = before.members.find((member: { isPrimary: boolean }) => member.isPrimary);
+    const [firstSecondary, secondSecondary] = before.members.filter(
+      (member: { isPrimary: boolean }) => !member.isPrimary,
+    );
+
+    const deleteGate = Promise.withResolvers<void>();
+    const deleteStarted = Promise.withResolvers<void>();
+    const deletedUrls: string[] = [];
+    const cleanupCalls: unknown[] = [];
+
+    await page.route('**/api/v1/paperless/documents/*', async (route) => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      deletedUrls.push(new URL(route.request().url()).pathname);
+      deleteStarted.resolve();
+      await deleteGate.promise;
+      await route.continue();
+    });
+
+    await page.route('**/api/v1/duplicates/cleanup-document', async (route) => {
+      cleanupCalls.push(route.request().postDataJSON());
+      await route.continue();
+    });
+
+    await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    const firstTab = page.getByRole('button', { name: firstSecondary.title, exact: true });
+    const secondTab = page.getByRole('button', { name: secondSecondary.title, exact: true });
+    await expect(firstTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(secondTab).toHaveAttribute('aria-pressed', 'false');
+
+    await page.getByRole('button', { name: 'Delete from Paperless', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete from Paperless', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(new RegExp(firstSecondary.title));
+
+    const observedDuringDelete: {
+      secondTabDisabled: boolean;
+      secondTabPressed: string | null;
+    } = { secondTabDisabled: false, secondTabPressed: null };
+    const refreshed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/duplicates/${groupId}/__data.json` &&
+        response.status() === 200,
+    );
+    try {
+      await dialog.getByRole('button', { name: 'Delete Document', exact: true }).click();
+      await deleteStarted.promise;
+
+      observedDuringDelete.secondTabDisabled = await secondTab.isDisabled();
+      await page.keyboard.press('2');
+      observedDuringDelete.secondTabPressed = await secondTab.getAttribute('aria-pressed');
+    } finally {
+      deleteGate.resolve();
+    }
+
+    await refreshed;
+
+    const after = (await (await request.get(`/api/v1/duplicates/${groupId}`)).json()).data;
+    const remainingPaperlessIds = after.members
+      .map((member: { paperlessId: number }) => member.paperlessId)
+      .sort((a: number, b: number) => a - b);
+    const expectedRemaining = [primary.paperlessId, secondSecondary.paperlessId].sort(
+      (a: number, b: number) => a - b,
+    );
+
+    expect(deletedUrls).toEqual([`/api/v1/paperless/documents/${firstSecondary.paperlessId}`]);
+    expect(remainingPaperlessIds).toEqual(expectedRemaining);
+    expect(cleanupCalls).toEqual([]);
+    expect(after.status).toBe('pending');
+    expect(observedDuringDelete.secondTabDisabled).toBe(true);
+    expect(observedDuringDelete.secondTabPressed).toBe('false');
+    await expect(
+      page.getByRole('button', { name: 'Remove from Group', exact: true }),
+    ).toBeEnabled();
+  });
+
+  test('selection changes are blocked while Set as Primary is in flight', async ({
+    page,
+    request,
+  }) => {
+    const groupId = seed.groupIds[1];
+    const before = (await (await request.get(`/api/v1/duplicates/${groupId}`)).json()).data;
+    const [firstSecondary, secondSecondary] = before.members.filter(
+      (member: { isPrimary: boolean }) => !member.isPrimary,
+    );
+    const primaryGate = Promise.withResolvers<void>();
+    const primaryStarted = Promise.withResolvers<void>();
+
+    await page.route(`**/api/v1/duplicates/${groupId}/primary`, async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      primaryStarted.resolve();
+      await primaryGate.promise;
+      await route.continue();
+    });
+
+    await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    const secondTab = page.getByRole('button', { name: secondSecondary.title, exact: true });
+    await expect(secondTab).toHaveAttribute('aria-pressed', 'false');
+
+    const firstSecondaryRow = page
+      .locator('table')
+      .first()
+      .locator('tbody tr')
+      .filter({ hasText: firstSecondary.title });
+    const observedDuringPrimary: {
+      secondTabDisabled: boolean;
+      secondTabPressed: string | null;
+      removeDisabled: boolean;
+    } = { secondTabDisabled: false, secondTabPressed: null, removeDisabled: false };
+    try {
+      await firstSecondaryRow.getByRole('button', { name: 'Set as Primary', exact: true }).click();
+      await primaryStarted.promise;
+
+      observedDuringPrimary.secondTabDisabled = await secondTab.isDisabled();
+      observedDuringPrimary.removeDisabled = await page
+        .getByRole('button', { name: 'Remove from Group', exact: true })
+        .isDisabled();
+      await page.keyboard.press('2');
+      observedDuringPrimary.secondTabPressed = await secondTab.getAttribute('aria-pressed');
+    } finally {
+      primaryGate.resolve();
+    }
+
+    await expect(firstSecondaryRow.getByText('Primary', { exact: true })).toBeVisible();
+
+    expect(observedDuringPrimary.secondTabDisabled).toBe(true);
+    expect(observedDuringPrimary.removeDisabled).toBe(true);
+    expect(observedDuringPrimary.secondTabPressed).toBe('false');
+  });
+
+  test('Remove and Delete dialogs show Paperless document IDs for identically titled documents', async ({
+    page,
+    request,
+  }) => {
+    const groupId = seed.groupIds[1];
+    const db = new Database(DB_PATH);
+    db.prepare('UPDATE document SET title = ? WHERE id IN (?, ?)').run(
+      'Monthly Statement',
+      seed.documentIds[3],
+      seed.documentIds[4],
+    );
+    db.close();
+
+    const before = (await (await request.get(`/api/v1/duplicates/${groupId}`)).json()).data;
+    const [firstSecondary, secondSecondary] = before.members.filter(
+      (member: { isPrimary: boolean }) => !member.isPrimary,
+    );
+
+    await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    for (const action of ['Remove from Group', 'Delete from Paperless'] as const) {
+      await page.getByRole('button', { name: action, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: action, exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAccessibleDescription(/Monthly Statement/);
+      await expect(dialog).toHaveAccessibleDescription(
+        new RegExp(`#${firstSecondary.paperlessId}\\b`),
+      );
+      await expect(dialog).not.toHaveAccessibleDescription(
+        new RegExp(`#${secondSecondary.paperlessId}\\b`),
+      );
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await page.keyboard.press('2');
+    for (const action of ['Remove from Group', 'Delete from Paperless'] as const) {
+      await page.getByRole('button', { name: action, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: action, exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAccessibleDescription(/Monthly Statement/);
+      await expect(dialog).toHaveAccessibleDescription(
+        new RegExp(`#${secondSecondary.paperlessId}\\b`),
+      );
+      await expect(dialog).not.toHaveAccessibleDescription(
+        new RegExp(`#${firstSecondary.paperlessId}\\b`),
+      );
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+  });
+
+  test('GroupActionBar loads a reviewed deletion preview naming kept and removed documents and submits planToken without metadata merge', async ({
+    page,
+  }) => {
+    const groupId = seed.groupIds[0];
+    const previewRequests: Array<Record<string, unknown>> = [];
+    const executeRequests: Array<Record<string, unknown>> = [];
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      previewRequests.push(route.request().postDataJSON());
+      await route.continue();
+    });
+
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      executeRequests.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: {} }),
+      });
+    });
+
+    await page.goto(`/duplicates/${groupId}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Delete Duplicates', exact: true }).click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Delete Non-Primary Documents',
+      exact: true,
+    });
+    await expect(dialog).toBeVisible();
+
+    await expect.poll(() => previewRequests.length).toBe(1);
+    expect(previewRequests[0]).toEqual({ groupIds: [groupId] });
+    await expect(dialog).toContainText('Test Document 1');
+    await expect(dialog).toContainText('#1');
+    await expect(dialog).toContainText('Test Document 2');
+    await expect(dialog).toContainText('#2');
+
+    const mergeCheckbox = dialog.getByLabel('Copy missing tags and metadata to the kept document');
+    await expect(mergeCheckbox).not.toBeChecked();
+
+    await dialog.getByRole('button', { name: 'Delete Documents', exact: true }).click();
+
+    await expect.poll(() => executeRequests.length).toBe(1);
+    expect(executeRequests[0]).toEqual({
+      planToken: expect.any(String),
+      confirm: true,
+    });
+    expect(executeRequests[0]).not.toHaveProperty('groupIds');
+  });
 });
