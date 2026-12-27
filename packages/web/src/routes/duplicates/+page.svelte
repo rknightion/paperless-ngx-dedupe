@@ -190,7 +190,7 @@
           class="text-ember"
           onclick={() => (showPurgeConfirm = true)}
         >
-          Purge {data.deletedGroupCount} Deleted
+          Purge All {data.deletedGroupCount} Deleted
         </Button>
       {/if}
       <!-- One primary action per view region: the wizard is the committing one. -->
@@ -318,9 +318,15 @@
 
 <ConfirmDialog
   open={showPurgeConfirm}
-  title="Purge Deleted Groups"
-  message="This permanently removes {data.deletedGroupCount} deleted group records from this app. Paperless-NGX documents are not affected."
-  confirmLabel="Purge"
+  title="Purge All {data.deletedGroupCount} Deleted {data.deletedGroupCount === 1
+    ? 'Group'
+    : 'Groups'}"
+  message="This permanently removes all {data.deletedGroupCount} deleted group {data.deletedGroupCount ===
+  1
+    ? 'record'
+    : 'records'} across all filters from this app."
+  detail="Paperless-NGX documents are not affected."
+  confirmLabel="Purge All"
   variant="ember"
   onconfirm={purgeDeleted}
   oncancel={() => (showPurgeConfirm = false)}

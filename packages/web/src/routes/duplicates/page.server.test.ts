@@ -32,6 +32,7 @@ describe('duplicate inbox page load', () => {
         ignored: 4,
         deleted: 5,
       },
+      totalDeleted: 9,
       query: {
         queue: 'ambiguous',
         correspondent: 'Alice',
@@ -87,7 +88,7 @@ describe('duplicate inbox page load', () => {
         limit: 25,
       },
       paperlessUrl: 'http://paperless.internal',
-      deletedGroupCount: 5,
+      deletedGroupCount: 9,
     });
   });
 
