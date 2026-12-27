@@ -802,6 +802,54 @@ describe('getDuplicateGroups', () => {
     expect(page1.items[0].id).not.toBe(page2.items[0].id);
   });
 
+  it('orders tied groups deterministically by id across offset pages without repeating or skipping', () => {
+    const now = '2024-02-01T00:00:00Z';
+    const tiedIds = ['grp-c', 'grp-a', 'grp-f', 'grp-b', 'grp-e', 'grp-d'];
+    for (let i = 0; i < tiedIds.length; i++) {
+      const groupId = tiedIds[i];
+      const docA = `tie-doc-${i}-a`;
+      const docB = `tie-doc-${i}-b`;
+      db.insert(document)
+        .values([
+          { id: docA, paperlessId: 1000 + i * 2, title: `Tie ${groupId} A`, syncedAt: now },
+          { id: docB, paperlessId: 1001 + i * 2, title: `Tie ${groupId} B`, syncedAt: now },
+        ])
+        .run();
+      db.insert(duplicateGroup)
+        .values({
+          id: groupId,
+          confidenceScore: 0.95,
+          algorithmVersion: 'v1',
+          status: 'pending',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      db.insert(duplicateMember)
+        .values([
+          { id: `tie-mem-${i}-a`, groupId, documentId: docA, isPrimary: true },
+          { id: `tie-mem-${i}-b`, groupId, documentId: docB, isPrimary: false },
+        ])
+        .run();
+    }
+
+    for (const sortBy of ['confidence', 'created_at', 'member_count'] as const) {
+      const expectedDesc = ['grp-f', 'grp-e', 'grp-d', 'grp-c', 'grp-b', 'grp-a'];
+      const descPages = [0, 2, 4].flatMap(
+        (offset) =>
+          getDuplicateGroups(db, { sortBy, sortOrder: 'desc' }, { limit: 2, offset }).items,
+      );
+      expect(descPages.map((g) => g.id)).toEqual(expectedDesc);
+
+      const expectedAsc = ['grp-a', 'grp-b', 'grp-c', 'grp-d', 'grp-e', 'grp-f'];
+      const ascPages = [0, 2, 4].flatMap(
+        (offset) =>
+          getDuplicateGroups(db, { sortBy, sortOrder: 'asc' }, { limit: 2, offset }).items,
+      );
+      expect(ascPages.map((g) => g.id)).toEqual(expectedAsc);
+    }
+  });
+
   it('treats status=all as an unfiltered non-deleted status query and preserves includeDeleted', () => {
     insertTestData(db);
     setGroupStatus(db, 'grp-1', 'false_positive');
