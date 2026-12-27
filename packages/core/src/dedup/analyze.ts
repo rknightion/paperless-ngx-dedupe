@@ -143,8 +143,6 @@ export async function runAnalysis(
           return existing !== undefined && existing.algorithmVersion !== ALGORITHM_VERSION;
         });
 
-    const docsToProcessIds = new Set(docsToProcess.map((d) => d.id));
-
     logger.info({ total: allDocs.length, toProcess: docsToProcess.length }, 'Documents loaded');
     await onProgress?.(
       0.05,
@@ -205,19 +203,27 @@ export async function runAnalysis(
           numPermutations: number;
           createdAt: string;
         }> = [];
+        const obsoleteSignatureIds: string[] = [];
         const now = new Date().toISOString();
+        const markSkipped = (docId: string) => {
+          skippedDocIds.push(docId);
+          // Delete any prior signature so ineligible stale/changed docs don't retry every run.
+          if (force || existingSignatures.has(docId)) {
+            obsoleteSignatureIds.push(docId);
+          }
+        };
 
         for (const doc of docsNeedingContent) {
           const content = contentByDocId.get(doc.id);
 
           if (!content || !content.normalizedText) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipNoContent++;
             continue;
           }
 
           if ((content.wordCount ?? 0) < config.minWords) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipTooShort++;
             continue;
           }
@@ -228,7 +234,7 @@ export async function runAnalysis(
             config.minWords,
           );
           if (!shingles) {
-            skippedDocIds.push(doc.id);
+            markSkipped(doc.id);
             skipShinglesFailed++;
             continue;
           }
@@ -245,20 +251,27 @@ export async function runAnalysis(
           batchSucceededIds.add(doc.id);
         }
 
-        if (pendingSignatures.length > 0) {
+        if (pendingSignatures.length > 0 || obsoleteSignatureIds.length > 0) {
           db.transaction((tx) => {
-            tx.insert(documentSignature)
-              .values(pendingSignatures)
-              .onConflictDoUpdate({
-                target: documentSignature.documentId,
-                set: {
-                  minhashSignature: sql`excluded.minhash_signature`,
-                  algorithmVersion: sql`excluded.algorithm_version`,
-                  numPermutations: sql`excluded.num_permutations`,
-                  createdAt: sql`excluded.created_at`,
-                },
-              })
-              .run();
+            if (obsoleteSignatureIds.length > 0) {
+              tx.delete(documentSignature)
+                .where(inArray(documentSignature.documentId, obsoleteSignatureIds))
+                .run();
+            }
+            if (pendingSignatures.length > 0) {
+              tx.insert(documentSignature)
+                .values(pendingSignatures)
+                .onConflictDoUpdate({
+                  target: documentSignature.documentId,
+                  set: {
+                    minhashSignature: sql`excluded.minhash_signature`,
+                    algorithmVersion: sql`excluded.algorithm_version`,
+                    numPermutations: sql`excluded.num_permutations`,
+                    createdAt: sql`excluded.created_at`,
+                  },
+                })
+                .run();
+            }
           });
           sigGenerated += pendingSignatures.length;
         }
@@ -390,9 +403,9 @@ export async function runAnalysis(
     // Stage 5: Find candidate pairs
     await onProgress?.(0.5, 'Finding candidate pairs...');
 
-    let searchDocIds = force
-      ? [...allDocIds]
-      : processedDocIds.filter((id) => docsToProcessIds.has(id));
+    // Include skipped docsToProcess (e.g. invalidated stale-version docs) so Stage 5 expands
+    // their pending groups for remaining members and Stage 8 reconciles stale groups.
+    let searchDocIds = force ? [...allDocIds] : docsToProcess.map((d) => d.id);
 
     let candidatePairCount = 0;
     const filteredPairs: { docId1: string; docId2: string; jaccard: number }[] = [];
