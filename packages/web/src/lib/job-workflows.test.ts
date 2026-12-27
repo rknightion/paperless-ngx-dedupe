@@ -471,6 +471,52 @@ describe('workflow terminal outcomes (AC2)', () => {
     expect(disconnected.message.toLowerCase()).not.toContain('failed');
   });
 
+  it('reports already-restored documents separately from missing ones on retried restore', () => {
+    const allAlreadyRestored = resolveRestoreOutcome({
+      status: 'completed',
+      restored: 0,
+      alreadyRestored: 1,
+      notRestorable: 0,
+    } as JobCompletion);
+    expect(allAlreadyRestored).toMatchObject({
+      outcome: 'completed',
+      ok: true,
+      tone: 'success',
+    });
+    expect(allAlreadyRestored.message).toContain('1 document already restored');
+    expect(allAlreadyRestored.message).not.toContain('no longer in the recycle bin');
+    expect(allAlreadyRestored.message).not.toContain('not restorable');
+
+    const alreadyAndMissing = resolveRestoreOutcome({
+      status: 'completed',
+      restored: 0,
+      alreadyRestored: 2,
+      notRestorable: 1,
+    } as JobCompletion);
+    expect(alreadyAndMissing).toMatchObject({
+      outcome: 'completed',
+      ok: true,
+      tone: 'success',
+    });
+    expect(alreadyAndMissing.message).toContain('2 documents already restored');
+    expect(alreadyAndMissing.message).toContain('1 not restorable');
+
+    const mixedRestore = resolveRestoreOutcome({
+      status: 'completed',
+      restored: 1,
+      alreadyRestored: 2,
+      notRestorable: 1,
+    } as JobCompletion);
+    expect(mixedRestore).toMatchObject({
+      outcome: 'completed',
+      ok: true,
+      tone: 'success',
+    });
+    expect(mixedRestore.message).toContain('Restored 1 document');
+    expect(mixedRestore.message).toContain('2 already restored');
+    expect(mixedRestore.message).toContain('1 not restorable');
+  });
+
   it('reports AI processing completion only on completed status and hides raw worker errors', () => {
     expect(resolveAiProcessingOutcome({ status: 'completed' })).toMatchObject({
       outcome: 'completed',

@@ -317,15 +317,28 @@ export interface RestoreOutcome {
 export function resolveRestoreOutcome(event: JobCompletion): RestoreOutcome {
   if (event.status === 'completed') {
     const restored = event.restored ?? 0;
+    const alreadyRestored = event.alreadyRestored ?? 0;
     const missing = event.notRestorable ?? 0;
+    let message: string;
+    if (restored === 0) {
+      if (alreadyRestored > 0 && missing === 0) {
+        message = `${alreadyRestored} ${plural(alreadyRestored, 'document')} already restored.`;
+      } else if (alreadyRestored > 0) {
+        message = `${alreadyRestored} ${plural(alreadyRestored, 'document')} already restored. ${missing} not restorable.`;
+      } else {
+        message = `Nothing to restore. ${missing} ${missing === 1 ? 'document is' : 'documents are'} no longer in the recycle bin.`;
+      }
+    } else {
+      const extras: string[] = [];
+      if (alreadyRestored > 0) extras.push(`${alreadyRestored} already restored`);
+      if (missing > 0 || alreadyRestored === 0) extras.push(`${missing} not restorable`);
+      message = `Restored ${restored} ${plural(restored, 'document')}. ${extras.join(', ')}.`;
+    }
     return {
       outcome: 'completed',
       ok: true,
       tone: 'success',
-      message:
-        restored === 0
-          ? `Nothing to restore. ${missing} ${missing === 1 ? 'document is' : 'documents are'} no longer in the recycle bin.`
-          : `Restored ${restored} document${restored === 1 ? '' : 's'}. ${missing} not restorable.`,
+      message,
     };
   }
   if (event.status === 'cancelled') {

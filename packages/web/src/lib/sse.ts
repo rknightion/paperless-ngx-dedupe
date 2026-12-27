@@ -24,6 +24,7 @@ export interface JobCompletion {
   alreadyMissingDocuments?: number;
   deletedGroups?: number;
   restored?: number;
+  alreadyRestored?: number;
   notRestorable?: number;
   applied?: number;
   failed?: number;

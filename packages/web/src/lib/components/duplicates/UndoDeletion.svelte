@@ -15,17 +15,34 @@
   } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
 
-  let { run, onrestored }: { run: UndoDeletionRun; onrestored?: () => void | Promise<void> } =
-    $props();
+  let {
+    run,
+    disabled = false,
+    onrestored,
+    onbusychange,
+  }: {
+    run: UndoDeletionRun;
+    disabled?: boolean;
+    onrestored?: () => void | Promise<void>;
+    onbusychange?: (busy: boolean) => void;
+  } = $props();
   const readOnly = $derived(page.data.readOnly === true);
   let confirming = $state(false);
   let busy = $state(false);
   let feedback = $state<{ tone: FeedbackTone; message: string } | null>(null);
   let stream: ReturnType<typeof connectJobSSE> | undefined;
-  onDestroy(() => stream?.close());
+
+  $effect(() => {
+    onbusychange?.(busy);
+  });
+
+  onDestroy(() => {
+    stream?.close();
+    onbusychange?.(false);
+  });
 
   async function restore() {
-    if (readOnly || busy) return;
+    if (readOnly || busy || disabled) return;
     confirming = false;
     busy = true;
     feedback = null;
@@ -76,9 +93,11 @@
   <Button
     variant="secondary"
     size="sm"
-    disabled={readOnly || busy}
+    disabled={readOnly || busy || disabled}
     title={readOnly ? 'Paperless is read-only' : undefined}
-    onclick={() => (confirming = true)}
+    onclick={() => {
+      if (!readOnly && !busy && !disabled) confirming = true;
+    }}
   >
     {busy ? 'Restoring...' : 'Undo'}
   </Button>
@@ -103,7 +122,7 @@
     : 'groups'})? Archived groups stay deleted. Documents no longer in the recycle bin cannot be restored."
   confirmLabel="Restore documents"
   variant="accent"
-  confirmDisabled={readOnly || busy}
+  confirmDisabled={readOnly || busy || disabled}
   onconfirm={() => void restore()}
   oncancel={() => (confirming = false)}
 />

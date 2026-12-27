@@ -70,6 +70,7 @@
   let previewController: AbortController | null = null;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
+  let recycleBinBusy = $state(false);
   let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let activeGroupId = untrack(() => groupId);
@@ -86,6 +87,7 @@
       closeDeleteConfirm();
       deleteProgress = null;
       showRecycleBinPrompt = false;
+      recycleBinBusy = false;
       deletionRun = null;
     }
   });
@@ -122,6 +124,7 @@
   });
 
   async function closeRecycleBinPrompt() {
+    if (recycleBinBusy) return;
     showRecycleBinPrompt = false;
     await tick();
     await goto(returnHref);
@@ -426,8 +429,13 @@
     open
     title="Delete Complete"
     fallbackFocus={deleteButtonRef}
+    closeDisabled={recycleBinBusy}
     onclose={() => void closeRecycleBinPrompt()}
   >
-    <RecycleBinPrompt {deletionRun} onclose={() => void closeRecycleBinPrompt()} />
+    <RecycleBinPrompt
+      {deletionRun}
+      onbusychange={(busy) => (recycleBinBusy = busy)}
+      onclose={() => void closeRecycleBinPrompt()}
+    />
   </ModalDialog>
 {/if}

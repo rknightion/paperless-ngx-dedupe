@@ -28,12 +28,21 @@ export function extractTrashErrorMessage(body: unknown, fallback: string): strin
     typeof body === 'object' &&
     'error' in body &&
     body.error &&
-    typeof body.error === 'object' &&
-    'message' in body.error &&
-    typeof body.error.message === 'string' &&
-    body.error.message.trim().length > 0
+    typeof body.error === 'object'
   ) {
-    return body.error.message;
+    const error = body.error as {
+      message?: unknown;
+      validationIssues?: Array<{ message?: unknown }>;
+    };
+    const issueMessage = Array.isArray(error.validationIssues)
+      ? error.validationIssues[0]?.message
+      : undefined;
+    if (typeof issueMessage === 'string' && issueMessage.trim().length > 0) {
+      return issueMessage;
+    }
+    if (typeof error.message === 'string' && error.message.trim().length > 0) {
+      return error.message;
+    }
   }
   return fallback;
 }

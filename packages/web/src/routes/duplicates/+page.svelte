@@ -34,6 +34,7 @@
   let showDeletePreview = $state(false);
   let showPurgeConfirm = $state(false);
   let showRecycleBinPrompt = $state(false);
+  let recycleBinBusy = $state(false);
   let pageHeading = $state<HTMLHeadingElement | null>(null);
   let bulkActionsHeight = $state(0);
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
@@ -365,9 +366,18 @@
     open
     title="Delete complete"
     fallbackFocus={pageHeading}
-    onclose={() => (showRecycleBinPrompt = false)}
+    closeDisabled={recycleBinBusy}
+    onclose={() => {
+      if (!recycleBinBusy) showRecycleBinPrompt = false;
+    }}
   >
-    <RecycleBinPrompt {deletionRun} onclose={() => (showRecycleBinPrompt = false)} />
+    <RecycleBinPrompt
+      {deletionRun}
+      onbusychange={(busy) => (recycleBinBusy = busy)}
+      onclose={() => {
+        if (!recycleBinBusy) showRecycleBinPrompt = false;
+      }}
+    />
   </ModalDialog>
 {/if}
 

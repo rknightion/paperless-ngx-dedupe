@@ -146,6 +146,7 @@ it('restores only this run and immediately refreshes local documents without cha
   });
   expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
     restored: 1,
+    alreadyRestored: 0,
     notRestorable: 1,
   });
   expect(client.restoreFromTrash).toHaveBeenCalledExactlyOnceWith([3]);
@@ -165,6 +166,7 @@ it('restores in bounded chunks and fetches reference catalogs only once', async 
   const client = fixture(ids);
   expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
     restored: 125,
+    alreadyRestored: 0,
     notRestorable: 0,
   });
   expect(vi.mocked(client.restoreFromTrash).mock.calls).toEqual([
@@ -197,6 +199,7 @@ it('reports a purged run as nothing to restore and tolerates a bin change before
   });
   expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
     restored: 1,
+    alreadyRestored: 0,
     notRestorable: 1,
   });
   expect(vi.mocked(client.restoreFromTrash).mock.calls).toEqual([[[3, 5]], [[3]]]);
@@ -207,6 +210,7 @@ it('reports a purged run as nothing to restore and tolerates a bin change before
   vi.mocked(client.getDocument).mockRejectedValue(new PaperlessApiError('Purged', 404));
   expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
     restored: 0,
+    alreadyRestored: 0,
     notRestorable: 2,
   });
   expect(client.restoreFromTrash).not.toHaveBeenCalled();
@@ -243,15 +247,19 @@ it('rejects incomplete plans, handles empty runs and repairs local state after a
   ).rejects.toMatchObject({ name: 'DeletionRunNotFoundError' });
   expect(await restoreDeletionRun({ db: handle.db, client }, 'empty', options)).toEqual({
     restored: 0,
+    alreadyRestored: 0,
     notRestorable: 0,
   });
   expect(client.getTrashDocumentIds).not.toHaveBeenCalled();
   vi.mocked(client.getTrashDocumentIds).mockImplementation(async function* () {
     yield [];
   });
+  // Source: rknightion/paperless-ngx-dedupe#1448 — documents already out of the bin and still
+  // present in Paperless are reported as alreadyRestored rather than notRestorable.
   expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
     restored: 0,
-    notRestorable: 1,
+    alreadyRestored: 1,
+    notRestorable: 0,
   });
   expect(client.restoreFromTrash).not.toHaveBeenCalled();
   expect(handle.sqlite.prepare('SELECT paperless_id FROM document').all()).toEqual([
@@ -351,7 +359,7 @@ it('lists and restores deleted checkpoints from a failed run once no job is acti
     await restoreDeletionRun({ db: handle.db, client }, 'partial-fail', {
       leaseOwnerId: 'restore-partial-job',
     }),
-  ).toEqual({ restored: 1, notRestorable: 0 });
+  ).toEqual({ restored: 1, alreadyRestored: 0, notRestorable: 0 });
   expect(client.restoreFromTrash).toHaveBeenCalledExactlyOnceWith([31]);
 
   // After restore releases the lease, the failed deletion job must not be retryable.
@@ -396,4 +404,24 @@ it('excludes conflict-only completed runs and cancelled runs still holding a lea
       groups: ['cancelled-group-1'],
     },
   ]);
+});
+
+it('distinguishes already-restored documents from purged documents on a retried restore', async () => {
+  const client = fixture([3, 5]);
+  // Neither document is in the recycle bin anymore: 3 was already restored, 5 was purged.
+  vi.mocked(client.getTrashDocumentIds).mockImplementation(async function* () {
+    yield [];
+  });
+  const doc3 = await client.getDocument(3);
+  vi.mocked(client.getDocument).mockImplementation(async (id) => {
+    if (id === 5) throw new PaperlessApiError('Purged', 404);
+    return { ...doc3, id };
+  });
+
+  expect(await restoreDeletionRun({ db: handle.db, client }, 'run', options)).toEqual({
+    restored: 0,
+    alreadyRestored: 1,
+    notRestorable: 1,
+  });
+  expect(client.restoreFromTrash).not.toHaveBeenCalled();
 });
