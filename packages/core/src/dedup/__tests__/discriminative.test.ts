@@ -737,4 +737,25 @@ describe('currency symbols and European comma decimals (#1428)', () => {
       expect(performance.now() - started).toBeLessThan(5_000);
     }
   });
+
+  it('rejects partial prefix matches on 4-decimal unit prices and handles suffix-adjacent currency', () => {
+    expect([...extractDiscriminativeTokens('£1.2345').amounts]).toEqual(['1.2345 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2346').amounts]).toEqual(['1.2346 GBP']);
+    expect(computeDiscriminativeScore('£1.2345', '£1.2346')).toBe(0.0);
+
+    expect([...extractDiscriminativeTokens('quantity 1.00 € 200.00').amounts]).toEqual([
+      '200.00 EUR',
+    ]);
+    expect(computeDiscriminativeScore('quantity 1.00 € 200.00', 'quantity 1.00 € 300.00')).toBe(
+      0.0,
+    );
+  });
+
+  it('scans a 50,000-char dotted digit run ending in a 1-digit segment in linear time', () => {
+    const input = '111.'.repeat(12_000) + '1';
+    const started = performance.now();
+    const tokens = extractDiscriminativeTokens(input);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(tokens.references.size).toBe(0);
+  });
 });

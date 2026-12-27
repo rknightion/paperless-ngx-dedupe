@@ -203,10 +203,14 @@ const CURRENCY_CODES = [
 ].join('|');
 
 // Linear-time numeric building blocks (no nested quantifiers; lookbehinds stop mid-run retries)
-const GROUPED_US_NUM = '[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d{1,2})?';
-const GROUPED_EU_NUM = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d{1,2})?';
-const UNGROUPED_DEC_NUM = '(?:0[.,]\\d{1,4}|\\d{1,20}[.,]\\d{1,2})';
+const GROUPED_US_NUM = '[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d{1,4})?';
+const GROUPED_EU_NUM = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d{1,4})?';
+const UNGROUPED_DEC_NUM = '\\d{1,20}[.,]\\d{1,4}';
 const PLAIN_INT_NUM = '\\d{1,20}';
+// Reject trailing digits (e.g. £1.2345 must not match as £1.234) and continuing decimals/dates
+const NUM_END = '(?![\\d]|[.,]\\d|[/-]\\d)';
+// Reject suffix currency binding when whitespace + another non-date number immediately follows
+const SUFFIX_NOT_PREFIXING = '(?!\\s*(?::\\s*)?\\d{1,20}(?![\\d/-]))';
 
 const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
 const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
@@ -215,19 +219,19 @@ const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
 const EXPLICIT_MONEY_PATTERN = new RegExp(
   [
     // 1. Prefix currency symbol: € 12,50  $1,234.56  £50  (optional trailing ISO code when not starting another amount)
-    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})(?![.,]\\d|[/-]\\d)(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b(?!\\s{0,3}\\d))?`,
+    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b(?!\\s{0,3}\\d))?`,
     // 2. Prefix ISO code: EUR 100.00  GBP 50.00  USD 100  gbp: 6.58
-    `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})(?![.,]\\d|[/-]\\d)`,
+    `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
     // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1.234,56 €
-    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})(?![.,]\\d|[/-]\\d)\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b|(?<sSym>${CURRENCY_SYMBOLS})(?!\\d))`,
+    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})(?!\\s*\\d{1,20}(?![\\d/-])))`,
     // 4. Plain integer + suffix ISO code or suffix symbol (only when currency token is not prefixing a following number)
-    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})(?![.,]\\d|[/-]\\d)\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b(?!\\s{0,3}\\d)|(?<sIntSym>${CURRENCY_SYMBOLS})(?!\\s{0,3}\\d))`,
+    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})(?!\\s*\\d{1,20}(?![\\d/-])))`,
     // 5. Standalone US/UK comma-grouped decimal: 1,234.56
-    `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b(?![.,]\\d|[/-]\\d)`,
+    `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
     // 6. Standalone European dot-grouped decimal: 1.234,56
-    `(?<![\\d.,-/])(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b(?![.,]\\d|[/-]\\d)`,
+    `(?<![\\d.,-/])(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b${NUM_END}`,
     // 7. Standalone European comma decimal: 49,95
-    `(?<![\\d.,-/])(?<euDec>\\d{1,20},\\d{2})\\b(?![.,]\\d|[/-]\\d)`,
+    `(?<![\\d.,-/])(?<euDec>\\d{1,20},\\d{2})\\b${NUM_END}`,
   ].join('|'),
   'gi',
 );
@@ -235,7 +239,7 @@ const EXPLICIT_MONEY_PATTERN = new RegExp(
 // Amounts near financial keywords without currency symbols (capture group).
 // Gap uses [^0-9] to avoid eating into the number; supports both US dot and European comma decimals.
 const CONTEXTUAL_MONEY_PATTERN =
-  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![.,]\d|[/-]\d)/gi;
+  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
 
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
@@ -263,9 +267,11 @@ const REFERENCE_PATTERNS = [
   // Dash/slash-separated digit groups: "7846-3149-2683", "6148-3520-5426-7949"
   // First segment 3+ digits to avoid matching dates like 01-15-2024
   /\b\d{3,}(?:[-/]\d{2,})+\b/g,
-  // 3+ dot-separated digit segments ("123.456.789"); requires 2+ dots so decimal amounts like 100.00 do not match
-  /\b\d{3,}(?:\.\d{2,}){2,}\b(?![.,]\d)/g,
 ];
+
+// Maximal 3+ dot-separated digit runs ("123.456.789"); matched linearly without lookahead
+// backtracking and validated in JS so decimal amounts or 1-digit tails don't trigger O(N^2) retries.
+const DOTTED_REFERENCE_PATTERN = /(?<![\d.])\b\d{3,}(?:\.\d+){2,}\b/g;
 
 // ── Route/direction patterns ────────────────────────────────────────────
 
@@ -621,6 +627,36 @@ function extractReferences(text: string, amountSpans: readonly Span[]): Set<stri
       }
     }
   }
+
+  DOTTED_REFERENCE_PATTERN.lastIndex = 0;
+  let dottedMatch: RegExpExecArray | null;
+  while ((dottedMatch = DOTTED_REFERENCE_PATTERN.exec(text)) !== null) {
+    const token = dottedMatch[0];
+    const end = dottedMatch.index + token.length;
+    const nextChar = text[end];
+    const afterNext = text[end + 1];
+    if (
+      (nextChar === '.' || nextChar === ',') &&
+      afterNext !== undefined &&
+      afterNext >= '0' &&
+      afterNext <= '9'
+    ) {
+      continue;
+    }
+    if (
+      token
+        .split('.')
+        .slice(1)
+        .some((segment) => segment.length < 2)
+    )
+      continue;
+    if (spansOverlap(amountSpans, dottedMatch.index, end)) continue;
+    const normalized = normalizeReference(token);
+    if (normalized.length > 0) {
+      references.add(normalized);
+    }
+  }
+
   return references;
 }
 
