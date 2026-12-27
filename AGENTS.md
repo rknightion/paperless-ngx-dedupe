@@ -59,10 +59,14 @@ compromised-chain probes; the Node bundled trust store and operating-system stor
 
 ## Task interface
 
-`just check` (fmt-check, lint, typecheck, core and web unit tests) is the gate. CI's `quality` and
-`unit-tests` jobs run the same recipes, and `unit-tests` additionally enforces the coverage thresholds
-in `packages/core/src/coverage-thresholds.ts`; run `just coverage` to check them locally.
+`just check` (fmt-check, lint, typecheck, core and web unit tests) is the local gate. CI's `quality`
+and `unit-tests` jobs run those recipes plus `docs-check`, `just audit`, `just audit-prod` and the
+coverage thresholds in `packages/core/src/coverage-thresholds.ts`; run `just coverage` and
+`just docs-check` to check those locally.
 
+- `just docs-check` checks page kinds, links and `docs.toml` navigation locally using `uv` and the
+  `docs-check` pin in `.github/workflows/ci.yml`. It stays outside `just check` so the Node/pnpm
+  local gate does not require `uv`; CI's `quality` job runs it.
 - E2E is deliberately outside `check`. CI runs it as a separate `e2e-tests` job, `just build` then
   `just test-e2e`, because Playwright needs both packages built first.
 - `just audit` is advisory: CI runs it `continue-on-error`, so a finding does not block.
