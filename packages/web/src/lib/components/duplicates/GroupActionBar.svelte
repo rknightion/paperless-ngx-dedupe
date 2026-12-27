@@ -34,7 +34,8 @@
     status: string;
     memberCount: number;
     disabled?: boolean;
-    onaction?: () => void;
+    onaction?: () => void | Promise<void>;
+    onbusychange?: (busy: boolean) => void;
     returnParams?: string;
     returnUrl?: string;
   }
@@ -45,6 +46,7 @@
     memberCount,
     disabled = false,
     onaction,
+    onbusychange,
     returnParams = '',
     returnUrl = '',
   }: Props = $props();
@@ -70,17 +72,21 @@
   let showRecycleBinPrompt = $state(false);
   let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
-
-  onDestroy(() => {
-    deleteStream?.close();
-    previewController?.abort();
-  });
-
   let activeGroupId = untrack(() => groupId);
-  $effect(() => {
+
+  const controlsDisabled = $derived(isUpdating || disabled);
+
+  $effect.pre(() => {
     if (groupId !== activeGroupId) {
       activeGroupId = groupId;
-      if (showDeleteConfirm) closeDeleteConfirm();
+      deleteStream?.close();
+      deleteStream = null;
+      isUpdating = false;
+      feedback = null;
+      closeDeleteConfirm();
+      deleteProgress = null;
+      showRecycleBinPrompt = false;
+      deletionRun = null;
     }
   });
 
@@ -103,6 +109,18 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    onbusychange?.(isUpdating);
+  });
+
+  onDestroy(() => {
+    deleteStream?.close();
+    deleteStream = null;
+    previewController?.abort();
+    previewController = null;
+    onbusychange?.(false);
+  });
+
   async function closeRecycleBinPrompt() {
     showRecycleBinPrompt = false;
     await tick();
@@ -122,7 +140,7 @@
   }
 
   function openDeleteConfirm() {
-    if (readOnly || disabled || isUpdating || memberCount < 2) return;
+    if (readOnly || controlsDisabled || memberCount < 2) return;
     showDeleteConfirm = true;
     void loadDeletePreview(false);
   }
@@ -162,32 +180,46 @@
   }
 
   async function setStatus(newStatus: string) {
-    if (disabled || isUpdating) return;
+    if (controlsDisabled) return;
+    const targetGroupId = groupId;
     isUpdating = true;
     feedback = null;
     try {
-      const res = await fetch(`/api/v1/duplicates/${groupId}/status`, {
+      const res = await fetch(`/api/v1/duplicates/${targetGroupId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       });
       if (!res.ok) throw new Error('Failed to update status');
-      onaction?.();
+      if (groupId !== targetGroupId) return;
+      await onaction?.();
     } catch (e) {
-      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+      if (groupId === targetGroupId) {
+        feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+      }
     } finally {
-      isUpdating = false;
+      if (groupId === targetGroupId) {
+        isUpdating = false;
+      }
     }
   }
 
   async function deleteNonPrimary() {
-    if (readOnly || isUpdating || previewLoading || !preview || previewExpired || previewError) {
+    if (
+      readOnly ||
+      controlsDisabled ||
+      previewLoading ||
+      !preview ||
+      previewExpired ||
+      previewError
+    ) {
       return;
     }
     if (isDeletionPreviewExpired(preview.expiresAt)) {
       previewExpired = true;
       return;
     }
+    const targetGroupId = groupId;
     const planToken = preview.planToken;
     closeDeleteConfirm();
     isUpdating = true;
@@ -202,6 +234,7 @@
       if (!res.ok) {
         throw new Error(formatPlanConflictMessage(res.status, json?.error?.message));
       }
+      if (groupId !== targetGroupId) return;
 
       const jobId = json?.data?.jobId;
       if (jobId) {
@@ -209,9 +242,11 @@
         deleteStream?.close();
         deleteStream = connectJobSSE(jobId, {
           onProgress: (data) => {
+            if (groupId !== targetGroupId) return;
             deleteProgress = { progress: data.progress, message: data.message ?? '' };
           },
           onConnectionStateChange: (state) => {
+            if (groupId !== targetGroupId) return;
             if (state === 'reconnecting' && deleteProgress) {
               deleteProgress = {
                 ...deleteProgress,
@@ -221,6 +256,7 @@
           },
           onComplete: (event) => {
             deleteStream = null;
+            if (groupId !== targetGroupId) return;
             deleteProgress = null;
             isUpdating = false;
             const outcome = resolveDeletionOutcome(event);
@@ -235,6 +271,7 @@
           },
           onDisconnect: () => {
             deleteStream = null;
+            if (groupId !== targetGroupId) return;
             deleteProgress = null;
             isUpdating = false;
             const outcome = deletionDisconnectedOutcome();
@@ -245,11 +282,13 @@
         });
       } else {
         isUpdating = false;
-        onaction?.();
+        await onaction?.();
       }
     } catch (e) {
-      feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
-      isUpdating = false;
+      if (groupId === targetGroupId) {
+        feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
+        isUpdating = false;
+      }
     }
   }
 </script>
@@ -266,7 +305,7 @@
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5 max-md:[&>svg]:hidden"
       icon={XCircleIcon}
       onclick={() => setStatus('false_positive')}
-      disabled={disabled || isUpdating}
+      disabled={controlsDisabled}
     >
       Not a Duplicate
     </Button>
@@ -276,7 +315,7 @@
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5 max-md:[&>svg]:hidden"
       icon={CheckCircleIcon}
       onclick={() => setStatus('ignored')}
-      disabled={disabled || isUpdating}
+      disabled={controlsDisabled}
     >
       Keep All
     </Button>
@@ -289,7 +328,7 @@
       class="max-md:h-8 max-md:flex-1 max-md:px-1.5"
       icon={TrashIcon}
       onclick={openDeleteConfirm}
-      disabled={readOnly || disabled || isUpdating || memberCount < 2}
+      disabled={readOnly || controlsDisabled || memberCount < 2}
       title={readOnly ? 'Paperless is read-only' : undefined}
     >
       Delete Duplicates
@@ -307,7 +346,7 @@
       variant="secondary"
       icon={ArrowCounterClockwiseIcon}
       onclick={() => setStatus('pending')}
-      disabled={disabled || isUpdating}
+      disabled={controlsDisabled}
     >
       Reopen
     </Button>
@@ -341,7 +380,12 @@
   message="Review the kept primary document and the documents that will be moved to the Paperless-NGX recycle bin. Deleted documents can be restored from the recycle bin."
   confirmLabel="Delete Documents"
   variant="ember"
-  confirmDisabled={readOnly || previewLoading || !preview || previewExpired || !!previewError}
+  confirmDisabled={readOnly ||
+    controlsDisabled ||
+    previewLoading ||
+    !preview ||
+    previewExpired ||
+    !!previewError}
   onconfirm={deleteNonPrimary}
   oncancel={closeDeleteConfirm}
 >

@@ -626,6 +626,190 @@ test.describe('Duplicate review shortcuts', () => {
       .filter({ hasText: secondary[1].title });
     await expect(promoted.getByText('Primary', { exact: true })).toBeVisible();
   });
+
+  test('group-scoped review state resets selection and errors across group navigation', async ({
+    page,
+    request,
+  }) => {
+    const group1 = (await (await request.get(`/api/v1/duplicates/${seed.groupIds[1]}`)).json())
+      .data as {
+      members: Array<{ documentId: string; title: string; isPrimary: boolean }>;
+    };
+    const secondary = group1.members.filter((member) => !member.isPrimary);
+
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    // Select the second comparison document in group 2 (3 members => 2 secondaries)
+    const secondTab = page.getByRole('button', { name: secondary[1].title, exact: true });
+    await secondTab.click();
+    await expect(secondTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('2/2', { exact: true })).toBeVisible();
+
+    // Trigger a member action error and a group action error on group 2
+    const alerts = page.getByRole('main').getByRole('alert');
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/members/*`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    );
+    await page.getByRole('button', { name: 'Remove from Group', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove from Group', exact: true })
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click();
+    await expect(alerts).toContainText('Failed to remove member');
+
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/status`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    );
+    await page.getByRole('button', { name: 'Not a Duplicate', exact: true }).click();
+    await expect(alerts.filter({ hasText: 'Failed to update status' })).toBeVisible();
+    await expect(alerts.filter({ hasText: 'Failed to remove member' })).toBeVisible();
+    await expect(alerts).toHaveCount(2);
+
+    // Skip to group 3 (2 members): errors and prior secondary index must not leak
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=`);
+    await expect(alerts).toHaveCount(0);
+    await expect(
+      page.getByRole('article', { name: 'Compared Document', exact: true }),
+    ).toContainText('Test Document 7');
+
+    // Navigating back to group 2 starts fresh at the first comparison document
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}?returnParams=`);
+    await expect(
+      page.getByRole('button', { name: secondary[0].title, exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('1/2', { exact: true })).toBeVisible();
+  });
+
+  test('comparison selection tracks document ID across primary promotion and clamps on removal', async ({
+    page,
+    request,
+  }) => {
+    const db = new Database(DB_PATH);
+    try {
+      // Add a 4th member (Test Document 8) to group 2 so promoting a different member shifts indices
+      db.prepare(
+        'INSERT INTO duplicate_member (id, group_id, document_id, is_primary) VALUES (?, ?, ?, 0)',
+      ).run('extra-member-doc-8', seed.groupIds[1], seed.documentIds[7]);
+    } finally {
+      db.close();
+    }
+
+    const group = (await (await request.get(`/api/v1/duplicates/${seed.groupIds[1]}`)).json())
+      .data as {
+      members: Array<{ documentId: string; title: string; isPrimary: boolean }>;
+    };
+    const primary = group.members.find((member) => member.isPrimary)!;
+    const secondaries = group.members.filter((member) => !member.isPrimary);
+    const tracked = secondaries[1];
+    const promoteCandidate =
+      primary.documentId < tracked.documentId ? secondaries[2] : secondaries[0];
+    const expectedAfterPromoteCount = primary.documentId < tracked.documentId ? '3/3' : '1/3';
+    const expectedAfterRemoveCount = primary.documentId < tracked.documentId ? '2/2' : '1/2';
+    const expectedAfterRemoveTitle =
+      primary.documentId < tracked.documentId ? secondaries[0].title : secondaries[2].title;
+
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    // Select the middle secondary (2/3)
+    const trackedTab = page.getByRole('button', { name: tracked.title, exact: true });
+    await trackedTab.click();
+    await expect(trackedTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('2/3', { exact: true })).toBeVisible();
+
+    // Promote another member so the tracked document's index shifts
+    const promoteRow = page
+      .locator('table')
+      .first()
+      .locator('tbody tr')
+      .filter({ hasText: promoteCandidate.title });
+    await promoteRow.getByRole('button', { name: 'Set as Primary', exact: true }).click();
+    await expect(trackedTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(expectedAfterPromoteCount, { exact: true })).toBeVisible();
+
+    // Remove the selected secondary -> selection clamps to an adjacent remaining secondary
+    await page.getByRole('button', { name: 'Remove from Group', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove from Group', exact: true })
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click();
+    await expect(
+      page.getByRole('button', { name: expectedAfterRemoveTitle, exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(expectedAfterRemoveCount, { exact: true })).toBeVisible();
+  });
+
+  test('skip and previous navigation are guarded while a mutation is in flight', async ({
+    page,
+  }) => {
+    await page.goto(`/duplicates/${seed.groupIds[1]}`);
+    await expect(page.getByText('Loading file metadata…')).toBeHidden();
+
+    const skipButton = page.getByRole('button', { name: 'Skip', exact: true });
+    const previousButton = page.getByRole('button', { name: 'Previous', exact: true });
+    await expect(skipButton).toBeEnabled();
+    await expect(previousButton).toBeEnabled();
+
+    const primaryPending = Promise.withResolvers<void>();
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/primary`, async (route) => {
+      await primaryPending.promise;
+      await route.continue();
+    });
+
+    try {
+      const requestSent = page.waitForRequest(
+        (req) =>
+          req.url().endsWith(`/api/v1/duplicates/${seed.groupIds[1]}/primary`) &&
+          req.method() === 'PUT',
+      );
+      await page
+        .locator('table')
+        .first()
+        .locator('tbody tr')
+        .nth(1)
+        .getByRole('button', { name: 'Set as Primary', exact: true })
+        .click();
+      await requestSent;
+
+      await expect(skipButton).toBeDisabled();
+      await expect(previousButton).toBeDisabled();
+      await page.keyboard.press('s');
+      await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}`);
+    } finally {
+      primaryPending.resolve();
+    }
+
+    await expect(skipButton).toBeEnabled();
+    await expect(previousButton).toBeEnabled();
+
+    const statusPending = Promise.withResolvers<void>();
+    await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/status`, async (route) => {
+      await statusPending.promise;
+      await route.continue();
+    });
+
+    try {
+      const statusSent = page.waitForRequest(
+        (req) =>
+          req.url().endsWith(`/api/v1/duplicates/${seed.groupIds[1]}/status`) &&
+          req.method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Not a Duplicate', exact: true }).click();
+      await statusSent;
+
+      await expect(skipButton).toBeDisabled();
+      await expect(previousButton).toBeDisabled();
+      await page.keyboard.press('s');
+      await expect(page).toHaveURL(`/duplicates/${seed.groupIds[1]}`);
+    } finally {
+      statusPending.resolve();
+    }
+
+    await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=`);
+  });
 });
 
 test.describe('Duplicate detail action safety (#1423)', () => {
