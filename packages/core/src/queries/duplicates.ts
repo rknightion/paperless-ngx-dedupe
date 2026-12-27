@@ -403,7 +403,7 @@ export function getDuplicateGroups(
     .select()
     .from(duplicateGroup)
     .where(where)
-    .orderBy(orderFn(orderCol))
+    .orderBy(orderFn(orderCol), orderFn(duplicateGroup.id))
     .limit(pagination.limit)
     .offset(pagination.offset)
     .all();
