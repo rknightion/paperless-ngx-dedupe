@@ -1156,4 +1156,266 @@ test.describe('Duplicates List Page', () => {
     await expect(page.locator('#status-filter')).toHaveValue('all');
     await expect(page.locator('#sort-by')).toHaveValue('created_at');
   });
+
+  test('excludes deleted rows from selection and warns on partial or zero batch status updates', async ({
+    page,
+  }) => {
+    await page.goto('/duplicates?status=all&includeDeleted=true');
+    const deletedRow = page.locator('tbody tr', { hasText: 'Test Document 6' });
+    await expect(deletedRow).toBeVisible();
+    await expect(deletedRow.locator('input[type="checkbox"]')).toHaveCount(0);
+
+    await page.getByRole('checkbox', { name: 'Select all groups on this page' }).check();
+    await expect(page.getByText('2 selected')).toBeVisible();
+
+    await page.goto('/duplicates?queue=deleted');
+    await expect(
+      page.getByRole('checkbox', { name: 'Select all groups on this page' }),
+    ).toBeDisabled();
+    await expect(page.locator('tbody tr input[type="checkbox"]')).toHaveCount(0);
+
+    seedCursorInbox();
+    let statusCalls = 0;
+    await page.route('**/api/v1/batch/status', async (route) => {
+      statusCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { updated: statusCalls === 1 ? 1 : 0 } }),
+      });
+    });
+
+    await page.goto('/duplicates?queue=high-confidence&correspondent=Alice%20Corp');
+    const checkboxes = page.locator('tbody tr input[type="checkbox"]');
+    await checkboxes.nth(0).check();
+    await checkboxes.nth(1).check();
+    await page.getByRole('button', { name: 'Keep All' }).click();
+
+    await expect(page.getByRole('status')).toContainText('1 of 2');
+    await expect(page.getByRole('status')).not.toContainText('Action completed');
+
+    await checkboxes.nth(0).check();
+    await page.getByRole('button', { name: 'Not Duplicates' }).click();
+
+    await expect(page.getByRole('status')).toContainText('0 of 1');
+    await expect(page.getByRole('status')).not.toContainText('Action completed');
+  });
+
+  test('preserves eligible selection after failed or cancelled bulk delete and prunes deleted rows', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    let jobCalls = 0;
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      const { groupIds } = route.request().postDataJSON() as { groupIds: string[] };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            planToken: `retry-plan-token-${groupIds.length}`.padEnd(40, '0'),
+            expiresAt: '2099-07-24T12:15:00.000Z',
+            groupCount: groupIds.length,
+            documentCount: groupIds.length,
+            groups: groupIds.map((groupId, index) => ({
+              groupId,
+              updatedAt: '2026-07-24T11:00:00.000Z',
+              primaryDocumentId: `primary-${groupId}`,
+              primaryPaperlessId: 100 + index,
+              nonPrimaryDocuments: [{ documentId: `dup-${groupId}`, paperlessId: 200 + index }],
+            })),
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      jobCalls += 1;
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { jobId: `e2e-delete-outcome-${jobCalls}` } }),
+      });
+    });
+
+    await page.route('**/api/v1/jobs/e2e-delete-outcome-1/progress', async (route) => {
+      const db = new Database(DB_PATH);
+      try {
+        db.prepare(
+          "UPDATE duplicate_group SET status = 'deleted' WHERE id = 'cursor-group-0'",
+        ).run();
+      } finally {
+        db.close();
+      }
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: complete\ndata: ${JSON.stringify({ status: 'failed', progress: 0.5 })}\n\n`,
+      });
+    });
+
+    await page.route('**/api/v1/jobs/e2e-delete-outcome-2/progress', async (route) => {
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: complete\ndata: ${JSON.stringify({ status: 'cancelled', progress: 0 })}\n\n`,
+      });
+    });
+
+    await page.goto('/duplicates?queue=high-confidence&correspondent=Alice%20Corp&limit=10');
+    const first = page.getByRole('checkbox', { name: 'Select Cursor Pending 0' });
+    const second = page.getByRole('checkbox', { name: 'Select Cursor Pending 1' });
+    await first.check();
+    await second.check();
+    await expect(page.getByText('2 selected')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+    await page.getByLabel('I reviewed this exact deletion list').check();
+    await page.getByRole('button', { name: 'Delete 2 documents' }).click();
+    await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Deletion failed');
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await expect(second).toBeChecked();
+    await expect(first).toHaveCount(0);
+
+    // Retry immediately using the preserved eligible selection
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+    await page.getByLabel('I reviewed this exact deletion list').check();
+    await page.getByRole('button', { name: 'Delete 1 document' }).click();
+    await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: /cancelled/i })).toBeVisible();
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await expect(second).toBeChecked();
+  });
+
+  test('disables arrow-key paging while rows are selected or a bulk action is in flight', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    await page.goto('/duplicates?queue=high-confidence&correspondent=Alice%20Corp&limit=2');
+
+    const first = page.getByRole('checkbox', { name: 'Select Cursor Pending 0' });
+    await first.check();
+    await page.locator('main h1').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL((url) => !url.searchParams.has('cursor'));
+
+    await first.uncheck();
+    await page.locator('main h1').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL((url) => Boolean(url.searchParams.get('cursor')));
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL((url) => !url.searchParams.has('cursor'));
+
+    let resolvePurge!: () => void;
+    const purgeGate = new Promise<void>((resolve) => {
+      resolvePurge = resolve;
+    });
+    let markPurgeStarted!: () => void;
+    const purgeStarted = new Promise<void>((resolve) => {
+      markPurgeStarted = resolve;
+    });
+    await page.route('**/api/v1/batch/purge-deleted', async (route) => {
+      markPurgeStarted();
+      await purgeGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { purged: 1 } }),
+      });
+    });
+
+    await page.getByRole('button', { name: /Purge \d+ Deleted/ }).click();
+    await page
+      .getByRole('dialog', { name: 'Purge Deleted Groups' })
+      .getByRole('button', { name: 'Purge' })
+      .click();
+    await purgeStarted;
+
+    await page.locator('main h1').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL((url) => !url.searchParams.has('cursor'));
+
+    resolvePurge();
+    await expect(page.getByRole('status')).toContainText('Purged 1 deleted group');
+    await page.locator('main h1').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL((url) => Boolean(url.searchParams.get('cursor')));
+  });
+
+  test('prevents Escape, backdrop, and Cancel dismissal of bulk delete preview while deletion is in flight', async ({
+    page,
+  }) => {
+    let releaseExecute!: () => void;
+    const executeGate = new Promise<void>((resolve) => {
+      releaseExecute = resolve;
+    });
+    let markExecuteStarted!: () => void;
+    const executeStarted = new Promise<void>((resolve) => {
+      markExecuteStarted = resolve;
+    });
+
+    await page.route('**/api/v1/batch/delete-non-primary/preview', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            planToken: 'inflight-preview-plan-token-00000000001',
+            expiresAt: '2099-07-24T12:15:00.000Z',
+            groupCount: 1,
+            documentCount: 1,
+            groups: [
+              {
+                groupId: 'inflight-group',
+                updatedAt: '2026-07-24T11:00:00.000Z',
+                primaryDocumentId: 'inflight-primary',
+                primaryPaperlessId: 101,
+                nonPrimaryDocuments: [{ documentId: 'inflight-dup', paperlessId: 202 }],
+              },
+            ],
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+      markExecuteStarted();
+      await executeGate;
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { message: 'Reviewed plan expired' } }),
+      });
+    });
+
+    await page.goto('/duplicates');
+    await page.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Review documents to delete' });
+    await dialog.getByLabel('I reviewed this exact deletion list').check();
+    await dialog.getByRole('button', { name: 'Delete 1 document' }).click();
+    await page
+      .getByRole('dialog', { name: 'Confirm deletion of reviewed documents' })
+      .getByRole('button', { name: 'Move documents to recycle bin' })
+      .click();
+
+    await executeStarted;
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(2, 2);
+    await expect(dialog).toBeVisible();
+
+    releaseExecute();
+    await expect(dialog.getByRole('alert')).toContainText('Reviewed plan expired');
+    await expect(dialog).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
 });
