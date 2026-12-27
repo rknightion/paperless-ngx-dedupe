@@ -758,4 +758,19 @@ describe('currency symbols and European comma decimals (#1428)', () => {
     expect(performance.now() - started).toBeLessThan(100);
     expect(tokens.references.size).toBe(0);
   });
+
+  it('preserves 3-decimal prices without multiplying by 1000 and handles dotted dates after suffix currencies', () => {
+    expect([...extractDiscriminativeTokens('£1.234').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2340').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('KWD 1.234').amounts]).toEqual(['1.234 KWD']);
+    expect([...extractDiscriminativeTokens('€ 1.000.000').amounts]).toEqual(['1000000.00 EUR']);
+    expect(computeDiscriminativeScore('£1.234', '£1.2340')).toBe(1.0);
+    expect(computeDiscriminativeScore('£1.234', '£1234')).toBe(0.0);
+
+    const eurWithDate = extractDiscriminativeTokens('100.00 EUR 01.01.2024');
+    expect([...eurWithDate.amounts]).toEqual(['100.00 EUR']);
+    expect(
+      computeDiscriminativeScore('100.00 EUR 01.01.2024', '200.00 EUR 01.01.2024'),
+    ).toBeLessThan(1.0);
+  });
 });

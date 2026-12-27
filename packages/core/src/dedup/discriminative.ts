@@ -210,7 +210,9 @@ const PLAIN_INT_NUM = '\\d{1,20}';
 // Reject trailing digits (e.g. £1.2345 must not match as £1.234) and continuing decimals/dates
 const NUM_END = '(?![\\d]|[.,]\\d|[/-]\\d)';
 // Reject suffix currency binding when whitespace + another non-date number immediately follows
-const SUFFIX_NOT_PREFIXING = '(?!\\s*(?::\\s*)?\\d{1,20}(?![\\d/-]))';
+const NOT_DOTTED_DATE = '(?!\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b)';
+const SUFFIX_NOT_PREFIXING = `(?!\\s*(?::\\s*)?${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
+const SUFFIX_SYM_NOT_PREFIXING = `(?!\\s*${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
 
 const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
 const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
@@ -219,13 +221,13 @@ const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
 const EXPLICIT_MONEY_PATTERN = new RegExp(
   [
     // 1. Prefix currency symbol: € 12,50  $1,234.56  £50  (optional trailing ISO code when not starting another amount)
-    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b(?!\\s{0,3}\\d))?`,
+    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b${SUFFIX_SYM_NOT_PREFIXING})?`,
     // 2. Prefix ISO code: EUR 100.00  GBP 50.00  USD 100  gbp: 6.58
     `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
     // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1.234,56 €
-    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})(?!\\s*\\d{1,20}(?![\\d/-])))`,
+    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 4. Plain integer + suffix ISO code or suffix symbol (only when currency token is not prefixing a following number)
-    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})(?!\\s*\\d{1,20}(?![\\d/-])))`,
+    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 5. Standalone US/UK comma-grouped decimal: 1,234.56
     `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
     // 6. Standalone European dot-grouped decimal: 1.234,56
@@ -502,7 +504,9 @@ function parseNormalizedNumeric(rawNum: string): string | null {
       fracPart = rawNum.slice(lastComma + 1);
     }
   } else if (lastDot !== -1) {
-    if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(rawNum)) {
+    // Only treat dots as thousands separators when 2+ 3-digit groups are present (e.g. 1.000.000);
+    // a single dot with 3 digits (e.g. £1.234, KWD 1.234) is preserved as a 3-decimal value.
+    if (/^[1-9]\d{0,2}(?:\.\d{3}){2,}$/.test(rawNum)) {
       intPart = rawNum.replace(/\./g, '');
     } else {
       intPart = rawNum.slice(0, lastDot);
