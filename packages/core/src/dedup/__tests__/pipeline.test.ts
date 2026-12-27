@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDatabaseWithHandle } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
@@ -5,12 +6,14 @@ import type { AppDatabase } from '../../db/client.js';
 import { document, documentContent, documentSignature } from '../../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../../schema/sqlite/duplicates.js';
 import { eq } from 'drizzle-orm';
+import { normalizeText } from '../../sync/normalize.js';
 import { setGroupStatus, removeMemberFromGroup } from '../../queries/duplicates.js';
 import { loadSuppressedPairSet, recordPairDecisions } from '../pair-decisions.js';
 import { runAnalysis } from '../analyze.js';
 import { setDedupConfig } from '../config.js';
 import { LSHIndex } from '../lsh.js';
 import { MinHash } from '../minhash.js';
+import { ALGORITHM_VERSION, DEFAULT_DEDUP_CONFIG } from '../types.js';
 
 let db: AppDatabase;
 
@@ -588,6 +591,192 @@ describe('runAnalysis pipeline', () => {
     for (let i = 1; i < progressValues.length; i++) {
       expect(progressValues[i]).toBeGreaterThanOrEqual(progressValues[i - 1]);
     }
+  });
+
+  it('finds synthetic OCR-noise and punctuation-variant near-copies under default LSH settings without altering contentHash', async () => {
+    const seedNormalizedDoc = (paperlessId: number, title: string, rawText: string) => {
+      const now = new Date().toISOString();
+      const normalized = normalizeText(rawText);
+      const row = db
+        .insert(document)
+        .values({
+          paperlessId,
+          title,
+          processingStatus: 'pending',
+          syncedAt: now,
+        })
+        .returning({ id: document.id })
+        .get();
+
+      db.insert(documentContent)
+        .values({
+          documentId: row.id,
+          fullText: rawText,
+          normalizedText: normalized.normalizedText,
+          wordCount: normalized.wordCount,
+          contentHash: normalized.contentHash,
+        })
+        .run();
+
+      return { id: row.id, normalized };
+    };
+
+    // Deterministic seeded PRNG for synthetic OCR-noise pairs
+    let state = 20261226;
+    const rand = () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+
+    const pairDocs: Array<{ pairIdx: number; idA: string; idB: string }> = [];
+
+    for (let pairIdx = 0; pairIdx < 12; pairIdx++) {
+      const baseWords = Array.from({ length: 140 }, (_, wIdx) => {
+        const token = `p${pairIdx}tok${wIdx}`;
+        const r = rand();
+        if (r < 0.08) return `${token},`;
+        if (r < 0.14) return `${token}.`;
+        if (r < 0.18) return `${token}:`;
+        if (r < 0.22) return `${token}-ref`;
+        return token;
+      });
+      const rawA = baseWords.join(' ');
+
+      // Pairs 0..3: pure punctuation & OCR typography/spacing variants
+      // Pairs 4..11: punctuation variants + ~6% spaced OCR typos (Jaccard ~0.65, overall >= 0.76)
+      const noisyWords = baseWords.map((tok, idx) => {
+        let updated =
+          idx % 3 !== 0 ? tok.replace(/[.,:]/g, '').replace(/-/g, ' ') : tok.replace(/-/g, ' — ');
+        if (pairIdx >= 4 && idx % 17 === pairIdx % 17) {
+          updated = `${updated}q`;
+        }
+        return updated;
+      });
+      const rawB = noisyWords.join(' ');
+
+      const docA = seedNormalizedDoc(pairIdx * 2 + 1, `Pair ${pairIdx} A`, rawA);
+      const docB = seedNormalizedDoc(pairIdx * 2 + 2, `Pair ${pairIdx} B`, rawB);
+
+      // Exact contentHash must remain bound to exact normalizedText (including punctuation)
+      const expectedHashA = createHash('sha256')
+        .update(rawA.toLowerCase().replace(/\s+/g, ' ').trim())
+        .digest('hex');
+      expect(docA.normalized.contentHash).toBe(expectedHashA);
+      expect(docA.normalized.contentHash).not.toBe(docB.normalized.contentHash);
+
+      pairDocs.push({ pairIdx, idA: docA.id, idB: docB.id });
+    }
+
+    await runAnalysis(db);
+
+    const groups = db.select().from(duplicateGroup).all();
+    const membersByGroup = new Map<string, Set<string>>();
+    for (const member of db.select().from(duplicateMember).all()) {
+      let set = membersByGroup.get(member.groupId);
+      if (!set) {
+        set = new Set<string>();
+        membersByGroup.set(member.groupId, set);
+      }
+      set.add(member.documentId);
+    }
+
+    const matchedPairs = pairDocs.filter(({ idA, idB }) =>
+      groups.some((g) => {
+        const members = membersByGroup.get(g.id);
+        return members?.has(idA) && members?.has(idB);
+      }),
+    );
+
+    // Every punctuation-only variant pair must match
+    for (const { pairIdx, idA, idB } of pairDocs.slice(0, 4)) {
+      const found = matchedPairs.some((p) => p.pairIdx === pairIdx);
+      expect(found, `Punctuation-variant pair ${pairIdx} (${idA}, ${idB}) should be grouped`).toBe(
+        true,
+      );
+    }
+
+    // High recall across all 12 synthetic OCR-noise near-copy pairs under default LSH settings
+    expect(matchedPairs.length).toBeGreaterThanOrEqual(11);
+  });
+
+  it('rebuilds stored signatures automatically when algorithmVersion changes', async () => {
+    const text = generateText('synthetic document archive summary review clause', 15);
+    const variantText = text.replace(/clause/g, 'clause,').replace(/review/g, '(review)');
+
+    const docAId = seedDocument(db, 1, 'Completed Doc A', text, { processingStatus: 'completed' });
+    const docBId = seedDocument(db, 2, 'Completed Doc B', variantText, {
+      processingStatus: 'completed',
+    });
+    const docCId = seedDocument(
+      db,
+      3,
+      'Pending Unrelated Doc C',
+      generateText('quantum astrophysics orbital mechanics telescope observation', 15),
+      { processingStatus: 'pending' },
+    );
+
+    const sigByteLength = DEFAULT_DEDUP_CONFIG.numPermutations * 4;
+    const staleSigA = Buffer.alloc(sigByteLength, 0);
+    const staleSigB = Buffer.alloc(sigByteLength, 1);
+    const staleSigC = Buffer.alloc(sigByteLength, 2);
+
+    db.insert(documentSignature)
+      .values([
+        {
+          documentId: docAId,
+          minhashSignature: staleSigA,
+          algorithmVersion: '0.9.0-stale',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: '2025-01-01T00:00:00.000Z',
+        },
+        {
+          documentId: docBId,
+          minhashSignature: staleSigB,
+          algorithmVersion: '0.9.0-stale',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: '2025-01-01T00:00:00.000Z',
+        },
+        {
+          documentId: docCId,
+          minhashSignature: staleSigC,
+          algorithmVersion: '0.9.0-stale',
+          numPermutations: DEFAULT_DEDUP_CONFIG.numPermutations,
+          createdAt: '2025-01-01T00:00:00.000Z',
+        },
+      ])
+      .run();
+
+    // Incremental analysis (force = false) must rebuild all stale-version signatures
+    const firstResult = await runAnalysis(db);
+
+    expect(firstResult.signaturesReused).toBe(0);
+    expect(firstResult.signaturesGenerated).toBe(3);
+    expect(firstResult.groupsCreated).toBe(1);
+
+    const rebuiltSigs = db.select().from(documentSignature).all();
+    expect(rebuiltSigs).toHaveLength(3);
+    for (const sig of rebuiltSigs) {
+      expect(sig.algorithmVersion).toBe(ALGORITHM_VERSION);
+      expect(sig.algorithmVersion).not.toBe('0.9.0-stale');
+    }
+    expect(
+      Buffer.compare(
+        rebuiltSigs.find((s) => s.documentId === docAId)!.minhashSignature!,
+        staleSigA,
+      ),
+    ).not.toBe(0);
+    expect(
+      Buffer.compare(
+        rebuiltSigs.find((s) => s.documentId === docBId)!.minhashSignature!,
+        staleSigB,
+      ),
+    ).not.toBe(0);
+
+    // Once rebuilt to current ALGORITHM_VERSION, marking a doc pending reuses its signature
+    db.update(document).set({ processingStatus: 'pending' }).where(eq(document.id, docCId)).run();
+    const secondResult = await runAnalysis(db);
+    expect(secondResult.signaturesReused).toBe(1);
+    expect(secondResult.signaturesGenerated).toBe(0);
   });
 });
 
