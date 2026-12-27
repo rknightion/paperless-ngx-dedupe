@@ -18,7 +18,7 @@ describe('buildMatchExplanation', () => {
       category: 'amount',
       primaryText: 'Total £1,234.56',
       comparisonText: 'Total £1,234.56',
-      shared: '1234.56',
+      shared: '1234.56 GBP',
     },
     {
       category: 'identifier',
@@ -75,8 +75,8 @@ describe('buildMatchExplanation', () => {
       category: 'amount',
       primaryText: 'Total £1,234.56',
       comparisonText: 'Total £1,250.00',
-      primary: '1234.56',
-      comparison: '1250.00',
+      primary: '1234.56 GBP',
+      comparison: '1250.00 GBP',
     },
     {
       category: 'identifier',

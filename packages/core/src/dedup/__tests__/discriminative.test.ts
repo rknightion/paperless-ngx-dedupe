@@ -69,14 +69,14 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts monetary amounts with currency symbols', () => {
     const tokens = extractDiscriminativeTokens('total: $1,234.56 balance: $500.00');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('500.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 $')).toBe(true);
+    expect(tokens.amounts.has('500.00 $')).toBe(true);
   });
 
   it('extracts monetary amounts with currency codes', () => {
     const tokens = extractDiscriminativeTokens('amount 1234.56 usd');
     expect(tokens.amounts.size).toBe(1);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
+    expect(tokens.amounts.has('1234.56 USD')).toBe(true);
   });
 
   it('extracts standalone comma-formatted decimals', () => {
@@ -92,8 +92,8 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts amounts with expanded currency codes', () => {
     const tokens = extractDiscriminativeTokens('total 1234.56 nzd subtotal 789.00 brl');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('789.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 NZD')).toBe(true);
+    expect(tokens.amounts.has('789.00 BRL')).toBe(true);
   });
 
   it('extracts amounts with asian currency codes', () => {
@@ -568,7 +568,9 @@ it('reads amounts without quadratic scanning of a long digit-and-comma run', () 
   const { amounts } = extractDiscriminativeTokens(
     'paid 1,234.56 usd then 2345.67 eur then 12,345,678.90',
   );
-  expect([...amounts]).toEqual(expect.arrayContaining(['1234.56', '2345.67', '12345678.90']));
+  expect([...amounts]).toEqual(
+    expect.arrayContaining(['1234.56 USD', '2345.67 EUR', '12345678.90']),
+  );
 }, 120_000);
 
 describe('computeDiscriminativeScoreFromTokens', () => {
@@ -690,6 +692,20 @@ describe('currency symbols and European comma decimals (#1428)', () => {
     expect(computeDiscriminativeScore('£50', 'GBP 50.00')).toBe(1.0);
     expect(computeDiscriminativeScore('12,50 EUR', '€ 12.50')).toBe(1.0);
     expect(computeDiscriminativeScore('1.234,56 €', 'EUR 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('100 €', '€100,00')).toBe(1.0);
+  });
+
+  it('avoids leaking amounts into references or misreading prefix codes after years', () => {
+    const usdTokens = extractDiscriminativeTokens('total 100.00 USD');
+    expect(usdTokens.amounts).toEqual(new Set(['100.00 USD']));
+    expect(usdTokens.references.size).toBe(0);
+
+    const yearPrefixTokens = extractDiscriminativeTokens('invoice 2024 usd 100');
+    expect(yearPrefixTokens.amounts).toEqual(new Set(['100.00 USD']));
+
+    expect(computeDiscriminativeScore('¥1000', 'JPY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('¥1000', 'CNY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('JPY 1000', 'CNY 1000')).toBe(0.0);
   });
 
   it('keeps $ ambiguous without falsely conflicting with USD, CAD, or AUD', () => {
