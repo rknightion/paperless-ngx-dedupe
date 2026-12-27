@@ -290,11 +290,11 @@ const ROUTE_PATTERNS = [
 // ── Revision, period, rate, quantity, and summary-total patterns ────────
 
 const REVISION_VERSION_KEYWORD_PATTERN =
-  /\b(?:version|ver\.?)\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,3}[a-z]?)\b(?![.\d])/gi;
-const REVISION_SHORT_DOTTED_PATTERN = /\bv(\d{1,4}(?:\.\d{1,4}){1,3}[a-z]?)\b(?![.\d])/gi;
-const REVISION_SHORT_INT_PATTERN = /\bv(\d{1,2}[a-z]?)\b(?![.\d%])/gi;
+  /\b(?:version|ver\.?)\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,3}[a-z]?)\b(?!\.\d|\d)/gi;
+const REVISION_SHORT_DOTTED_PATTERN = /\bv(\d{1,4}(?:\.\d{1,4}){1,3}[a-z]?)\b(?!\.\d|\d)/gi;
+const REVISION_SHORT_INT_PATTERN = /\bv(\d{1,2}[a-z]?)\b(?!\.\d|[\d%])/gi;
 const REVISION_REV_PATTERN =
-  /\brev(?:ision)?\.?\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,2}[a-z]?)\b(?![.\d])/gi;
+  /\brev(?:ision)?\.?\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,2}[a-z]?)\b(?!\.\d|\d)/gi;
 const REVISION_AMENDMENT_PATTERN =
   /\b(?:amendment|addendum)\s{1,3}(?:no\.?\s{1,2}|#\s{0,2})?(\d{1,3}|[a-z])\b/gi;
 const REVISION_STATUS_PATTERN =
@@ -320,9 +320,10 @@ const PERIOD_PATTERN = new RegExp(
   'gi',
 );
 
-const RATE_PERCENT_PATTERN = /(?<![\d.,-])(\d{1,4}(?:[.,]\d{1,4})?)\s{0,2}(?:%|percent\b|pct\b)/gi;
+const RATE_PERCENT_PATTERN =
+  /(?<![\d.,+\-\u2212])(?:(?<![\d\p{L}])(?<sign>[+\-\u2212])\s?)?(?<num>\d{1,4}(?:[.,]\d{1,4})?)\s{0,2}(?:%|percent\b|pct\b)/giu;
 const RATE_BPS_PATTERN =
-  /(?<![\d.,-])(\d{1,5}(?:[.,]\d{1,2})?)\s{0,2}(?:bps|basis\s{1,3}points?)\b/gi;
+  /(?<![\d.,+\-\u2212])(?:(?<![\d\p{L}])(?<sign>[+\-\u2212])\s?)?(?<num>\d{1,5}(?:[.,]\d{1,2})?)\s{0,2}(?:bps|basis\s{1,3}points?)\b/giu;
 
 const QUANTITY_PATTERN =
   /(?<![\d.,-/])(\d{1,6}(?:,\d{3}){0,4}(?:\.\d{1,2})?)[\s-]{1,2}(days?|weeks?|months?|years?|yrs?|hours?|seats?|users?|licen[sc]es?|units?|devices?|nodes?|endpoints?|servers?|agents?|subscriptions?|gb|tb|mb)\b/gi;
@@ -675,6 +676,13 @@ function normalizeRateNumeric(rawNum: string): string | null {
   return fracPart.length > 0 ? `${intPart}.${fracPart}` : intPart;
 }
 
+function normalizeSignedRate(rawSign: string | undefined, rawNum: string): string | null {
+  const num = normalizeRateNumeric(rawNum);
+  if (num === null) return null;
+  const isNegative = (rawSign === '-' || rawSign === '\u2212') && num !== '0';
+  return isNegative ? `-${num}` : num;
+}
+
 function extractRates(text: string): { rates: Set<string>; spans: Span[] } {
   const rates = new Set<string>();
   const spans: Span[] = [];
@@ -682,7 +690,9 @@ function extractRates(text: string): { rates: Set<string>; spans: Span[] } {
   RATE_PERCENT_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = RATE_PERCENT_PATTERN.exec(text)) !== null) {
-    const num = normalizeRateNumeric(match[1]);
+    const rawNum = match.groups?.num;
+    if (!rawNum) continue;
+    const num = normalizeSignedRate(match.groups?.sign, rawNum);
     if (num !== null) {
       rates.add(`${num}%`);
       spans.push({ start: match.index, end: match.index + match[0].length });
@@ -691,7 +701,9 @@ function extractRates(text: string): { rates: Set<string>; spans: Span[] } {
 
   RATE_BPS_PATTERN.lastIndex = 0;
   while ((match = RATE_BPS_PATTERN.exec(text)) !== null) {
-    const num = normalizeRateNumeric(match[1]);
+    const rawNum = match.groups?.num;
+    if (!rawNum) continue;
+    const num = normalizeSignedRate(match.groups?.sign, rawNum);
     if (num !== null) {
       rates.add(`${num}bps`);
       spans.push({ start: match.index, end: match.index + match[0].length });
@@ -1237,7 +1249,7 @@ export function computeDiscriminativeScoreFromTokens(
     weightedSum += similarity * category.weight;
     totalWeight += category.weight;
 
-    if (category.conflictSensitive) {
+    if (category.conflictSensitive && category.left.size > 0 && category.right.size > 0) {
       const conflict = Math.max(0, 1 - 2 * similarity);
       if (conflict > maxConflict) {
         maxConflict = conflict;

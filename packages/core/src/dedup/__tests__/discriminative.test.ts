@@ -1013,4 +1013,76 @@ describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
       new Set(['2650.00 $', '120.00 $', '2770.00 $', '500.00 GBP']),
     );
   });
+
+  it('does not apply conflict attenuation when a high-signal label is only lost on one side in OCR', () => {
+    const cleanInvoice =
+      'northwind services invoice number inv-2025-500 invoice date 15/01/2025 reporting ' +
+      'period q1 2025 account number 98765432 standard consulting engagement terms payment ' +
+      'methods wire transfer instructions compliance certifications confidentiality covenants ' +
+      'service level warranties acceptance criteria project deliverables and billing schedule ' +
+      'apply without modification for all delivered engineering milestones under this statement ' +
+      'of work grand total $100.00';
+    const ocrGlitchedLabel =
+      'northwind services invoice number inv-2025-500 invoice date 15/01/2025 reporting ' +
+      'period q1 2025 account number 98765432 standard consulting engagement terms payment ' +
+      'methods wire transfer instructions compliance certifications confidentiality covenants ' +
+      'service level warranties acceptance criteria project deliverables and billing schedule ' +
+      'apply without modification for all delivered engineering milestones under this statement ' +
+      'of work grand tota1 $100.00';
+
+    const discScore = computeDiscriminativeScore(cleanInvoice, ocrGlitchedLabel);
+    expect(discScore).toBeGreaterThanOrEqual(0.75);
+    expect(
+      scorePairUnderDefaultConfig(cleanInvoice, ocrGlitchedLabel).overall,
+    ).toBeGreaterThanOrEqual(DEFAULT_DEDUP_CONFIG.similarityThreshold);
+  });
+
+  it('preserves ASCII and Unicode minus signs in rate extraction and separates conflicting returns', () => {
+    expect(extractDiscriminativeTokens('return -4.2% benchmark -6.8%').rates).toEqual(
+      new Set(['-4.2%', '-6.8%']),
+    );
+    expect(extractDiscriminativeTokens('return \u22124.2% vs +4.2% and -150 bps').rates).toEqual(
+      new Set(['-4.2%', '4.2%', '-150bps']),
+    );
+    expect(computeDiscriminativeScore('return \u22124.2%', 'return 4.2%')).toBe(0.0);
+
+    const negReturnA =
+      'meridian balanced growth fund quarterly performance summary reporting period q1 2025 ' +
+      'net annualized return -4.2% benchmark allocation across global equities sovereign bonds ' +
+      'and short duration cash reserves remained within target risk tolerances throughout the ' +
+      'reporting cycle for institutional investors';
+    const negReturnB =
+      'meridian balanced growth fund quarterly performance summary reporting period q1 2025 ' +
+      'net annualized return -6.8% benchmark allocation across global equities sovereign bonds ' +
+      'and short duration cash reserves remained within target risk tolerances throughout the ' +
+      'reporting cycle for institutional investors';
+    expect(scorePairUnderDefaultConfig(negReturnA, negReturnB).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+
+    const negVsPosA = negReturnA.replace('-4.2%', '\u22124.2%');
+    const negVsPosB = negReturnA.replace('-4.2%', '4.2%');
+    expect(scorePairUnderDefaultConfig(negVsPosA, negVsPosB).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+  });
+
+  it('extracts revision numbers followed by terminal sentence punctuation', () => {
+    expect(
+      extractDiscriminativeTokens('Approved under version 1.0. Refer to v2. and rev 3.').revisions,
+    ).toEqual(new Set(['v1.0', 'v2', 'rev:3']));
+    expect(extractDiscriminativeTokens('See v2.0. and ver. 4.1.2,').revisions).toEqual(
+      new Set(['v2.0', 'v4.1.2']),
+    );
+
+    const sentenceVer1 =
+      'information security acceptable use policy applies to all employees contractors and ' +
+      'third party vendors accessing corporate networks data storage systems and remote ' +
+      'endpoints compliance with encryption standards access controls and incident reporting ' +
+      'procedures is mandatory across every business unit under version 1.0.';
+    const sentenceVer2 = sentenceVer1.replace('version 1.0.', 'version 2.0.');
+    expect(scorePairUnderDefaultConfig(sentenceVer1, sentenceVer2).overall).toBeLessThan(
+      DEFAULT_DEDUP_CONFIG.similarityThreshold,
+    );
+  });
 });
