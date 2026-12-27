@@ -6,6 +6,7 @@ import type { AppDatabase } from '../../db/client.js';
 import {
   createJob,
   getJob,
+  getJobForDelivery,
   getJobByHistoryKey,
   listJobs,
   listJobHistory,
@@ -14,6 +15,7 @@ import {
   completeJob,
   failJob,
   cancelJob,
+  finalizeCancelledJob,
   pauseJob,
   resumeJob,
   recoverStaleJobs,
@@ -990,6 +992,71 @@ describe('Job Manager', () => {
       const id = createJob(db, JobType.SYNC);
       cancelJob(db, id);
       expect(cancelJob(db, id)).toBe(false);
+    });
+
+    it('defers terminal delivery while a leased running worker unwinds and releases immediately for pending or unleased jobs', () => {
+      const pendingId = createJob(db, JobType.SYNC);
+      expect(cancelJob(db, pendingId)).toBe(true);
+      expect(getJobForDelivery(db, pendingId)).toMatchObject({
+        status: 'cancelled',
+        completedAt: expect.any(String),
+      });
+
+      const runningId = createJob(db, JobType.SYNC);
+      const sqlite = (db as unknown as { $client: Database.Database }).$client;
+      expect(claimWorkerJob(sqlite, runningId, 'live-worker')).toBe(true);
+      expect(cancelJob(db, runningId)).toBe(true);
+
+      // Worker sees cancellation immediately via getJob, while delivery stays non-terminal until lease release.
+      expect(getJob(db, runningId)).toMatchObject({ status: 'cancelled', completedAt: null });
+      expect(getJobForDelivery(db, runningId)).toMatchObject({
+        status: 'running',
+        completedAt: null,
+        progressMessage: 'Cancelling...',
+        resultJson: null,
+      });
+
+      finalizeCancelledJob(db, runningId, { partial: 1 });
+      expect(getJobForDelivery(db, runningId)).toMatchObject({
+        status: 'cancelled',
+        completedAt: expect.any(String),
+        resultJson: JSON.stringify({ partial: 1 }),
+      });
+      expect(
+        db.select().from(operationLease).where(eq(operationLease.ownerId, runningId)).all(),
+      ).toEqual([]);
+
+      // Unleased orphaned running job cancels to terminal immediately.
+      db.insert(jobTable)
+        .values({
+          id: 'unleased-running',
+          type: JobType.SYNC,
+          status: 'running',
+          createdAt: '2026-07-24T12:00:00.000Z',
+        })
+        .run();
+      expect(cancelJob(db, 'unleased-running')).toBe(true);
+      expect(getJobForDelivery(db, 'unleased-running')).toMatchObject({
+        status: 'cancelled',
+        completedAt: expect.any(String),
+      });
+    });
+
+    it('finalizes an orphaned cancelled job lease during startup recovery', () => {
+      const id = createJob(db, JobType.SYNC);
+      const sqlite = (db as unknown as { $client: Database.Database }).$client;
+      expect(claimWorkerJob(sqlite, id, 'crashed-before-finally')).toBe(true);
+      expect(cancelJob(db, id)).toBe(true);
+      expect(getJobForDelivery(db, id)?.status).toBe('running');
+
+      expect(recoverStaleJobs(db)).toBe(0);
+      expect(getJobForDelivery(db, id)).toMatchObject({
+        status: 'cancelled',
+        completedAt: expect.any(String),
+      });
+      expect(db.select().from(operationLease).where(eq(operationLease.ownerId, id)).all()).toEqual(
+        [],
+      );
     });
   });
 });

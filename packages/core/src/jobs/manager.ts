@@ -19,6 +19,7 @@ import {
 } from '../scheduler/coordinator.js';
 import type { OperationKind } from '../scheduler/store.js';
 import { document } from '../schema/sqlite/documents.js';
+import { summarizeDuplicateDeletionCheckpoints } from '../review/mutation-plans.js';
 import { createLogger } from '../logger.js';
 import {
   getJobControls,
@@ -193,6 +194,36 @@ export function getJob(db: AppDatabase, id: string): LegacyJob | null {
   const result = db.select().from(job).where(eq(job.id, id)).get();
 
   return result ? toLegacyJob(result) : null;
+}
+
+/**
+ * Read a job for client status and SSE delivery. While a cancelled worker still holds its
+ * operation lease, report it as running so clients wait for the final result snapshot and
+ * lease release before treating cancellation as terminal.
+ */
+export function getJobForDelivery(db: AppDatabase, id: string): LegacyJob | null {
+  const row = db
+    .select({
+      job,
+      leaseId: operationLease.id,
+    })
+    .from(job)
+    .leftJoin(operationLease, eq(operationLease.ownerId, job.id))
+    .where(eq(job.id, id))
+    .get();
+
+  if (!row) return null;
+  const legacy = toLegacyJob(row.job);
+  if (legacy.status === 'cancelled' && row.leaseId !== null) {
+    return {
+      ...legacy,
+      status: 'running',
+      completedAt: null,
+      progressMessage: 'Cancelling...',
+      resultJson: null,
+    };
+  }
+  return legacy;
 }
 
 export function getJobByHistoryKey(db: AppDatabase, key: string): LegacyJob | null {
@@ -500,7 +531,13 @@ export function completeJob(
   if (transitioned && type) jobsTotal().add(1, { type, outcome: 'completed' });
 }
 
-export function failJob(db: AppDatabase, id: string, error: string, executionToken?: string): void {
+export function failJob(
+  db: AppDatabase,
+  id: string,
+  error: string,
+  executionToken?: string,
+  result?: unknown,
+): void {
   const existing = db
     .select({ type: job.type, attempt: job.attempt })
     .from(job)
@@ -519,6 +556,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
   const nowIso = now.toISOString();
   const attempt = existing?.attempt ?? 0;
   const retryable = classifyAutomatedFailure(error) === 'transient';
+  const resultJson = result !== undefined ? JSON.stringify(result) : undefined;
 
   if (existing && retryable && attempt < AUTOMATED_RETRY_DELAYS_MS.length) {
     const nextAttempt = attempt + 1;
@@ -538,6 +576,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
           attempt: nextAttempt,
           nextAttemptAt,
           terminalReason: null,
+          ...(resultJson !== undefined ? { resultJson } : {}),
         })
         .where(
           executionToken
@@ -576,6 +615,7 @@ export function failJob(db: AppDatabase, id: string, error: string, executionTok
         completedAt: nowIso,
         executionToken: null,
         terminalReason,
+        ...(resultJson !== undefined ? { resultJson } : {}),
       })
       .where(
         executionToken
@@ -659,7 +699,7 @@ export function retryDeadLetterJob(db: AppDatabase, id: string): boolean {
         `UPDATE job
          SET status = 'pending', error_message = NULL, completed_at = NULL, attempt = 0,
              started_at = NULL, execution_token = NULL, next_attempt_at = NULL,
-             terminal_reason = NULL
+             terminal_reason = NULL, result_json = NULL
          WHERE id = ? AND status = 'failed'`,
       )
       .run(id);
@@ -681,16 +721,55 @@ export function retryDeadLetterJob(db: AppDatabase, id: string): boolean {
   }
 }
 
+function summarizeClaimedDuplicateDeletion(
+  sqlite: Database.Database,
+  jobId: string,
+): string | undefined {
+  const plan = sqlite
+    .prepare(
+      `SELECT id FROM reviewed_mutation_plan
+       WHERE claimed_by_job_id = ? AND operation = 'duplicate_delete'`,
+    )
+    .get(jobId) as { id: string } | undefined;
+  if (!plan) return undefined;
+  return JSON.stringify(summarizeDuplicateDeletionCheckpoints(sqlite, plan.id));
+}
+
 export function recoverStaleJobs(db: AppDatabase): number {
   const sqlite = sqliteFor(db);
-  const removed = sqlite
-    .prepare(
-      `DELETE FROM operation_lease
-    WHERE expires_at IS NULL AND owner_id NOT IN (
-      SELECT id FROM job WHERE status IN ('pending', 'running', 'paused')
-    )`,
-    )
-    .run().changes;
+  const recoveryNow = new Date().toISOString();
+  const removed = sqlite.transaction(() => {
+    const orphanedCancelled = sqlite
+      .prepare(
+        `SELECT j.id, j.type
+         FROM job j
+         INNER JOIN operation_lease l ON l.owner_id = j.id
+         WHERE l.expires_at IS NULL AND j.status = 'cancelled'`,
+      )
+      .all() as { id: string; type: JobType }[];
+    for (const row of orphanedCancelled) {
+      const resultJson =
+        row.type === 'batch_operation'
+          ? summarizeClaimedDuplicateDeletion(sqlite, row.id)
+          : undefined;
+      sqlite
+        .prepare(
+          `UPDATE job
+           SET completed_at = COALESCE(completed_at, ?),
+               result_json = COALESCE(?, result_json)
+           WHERE id = ? AND status = 'cancelled'`,
+        )
+        .run(recoveryNow, resultJson ?? null, row.id);
+    }
+    return sqlite
+      .prepare(
+        `DELETE FROM operation_lease
+         WHERE expires_at IS NULL AND owner_id NOT IN (
+           SELECT id FROM job WHERE status IN ('pending', 'running', 'paused')
+         )`,
+      )
+      .run().changes;
+  })();
   if (removed > 0) logger.warn({ removed }, 'Removed orphaned operation leases at startup');
   const stale = sqlite
     .prepare(
@@ -781,6 +860,7 @@ export function resumeJob(db: AppDatabase, id: string): boolean {
 }
 
 export function cancelJob(db: AppDatabase, id: string): boolean {
+  const sqlite = sqliteFor(db);
   const cancelled = db.transaction(
     (tx) => {
       const existing = tx
@@ -791,8 +871,28 @@ export function cancelJob(db: AppDatabase, id: string): boolean {
       if (!existing || ['completed', 'failed', 'cancelled'].includes(existing.status!)) return null;
 
       const now = new Date().toISOString();
+      const hasLease = Boolean(
+        tx
+          .select({ id: operationLease.id })
+          .from(operationLease)
+          .where(eq(operationLease.ownerId, id))
+          .get(),
+      );
+      // A claimed worker with an active lease can still be unwinding an in-flight call;
+      // defer final result snapshot, completedAt, and lease release until it stops.
+      const unwinding = existing.status !== 'pending' && hasLease;
+      const resultJson =
+        !unwinding && existing.type === 'batch_operation'
+          ? summarizeClaimedDuplicateDeletion(sqlite, id)
+          : undefined;
+
       tx.update(job)
-        .set({ status: 'cancelled', completedAt: now, executionToken: null })
+        .set({
+          status: 'cancelled',
+          completedAt: unwinding ? null : now,
+          executionToken: null,
+          ...(resultJson !== undefined ? { resultJson } : {}),
+        })
         .where(eq(job.id, id))
         .run();
       tx.update(dispatchIntent)
@@ -812,10 +912,38 @@ export function cancelJob(db: AppDatabase, id: string): boolean {
   return true;
 }
 
-/** Release a cancelled worker's lease only after its task function has stopped. */
-export function releaseCancelledJobLease(db: AppDatabase, jobId: string): void {
-  const current = db.select({ status: job.status }).from(job).where(eq(job.id, jobId)).get();
-  if (current?.status === 'cancelled') {
-    db.delete(operationLease).where(eq(operationLease.ownerId, jobId)).run();
-  }
+/**
+ * Atomically persist any final partial result, stamp completion time, and release the
+ * operation lease once a cancelled worker has stopped executing.
+ */
+export function finalizeCancelledJob(db: AppDatabase, id: string, result?: unknown): void {
+  const sqlite = sqliteFor(db);
+  db.transaction(
+    (tx) => {
+      const current = tx
+        .select({ status: job.status, type: job.type })
+        .from(job)
+        .where(eq(job.id, id))
+        .get();
+      if (current?.status !== 'cancelled') return;
+
+      const now = new Date().toISOString();
+      const resultJson =
+        result !== undefined
+          ? JSON.stringify(result)
+          : current.type === 'batch_operation'
+            ? summarizeClaimedDuplicateDeletion(sqlite, id)
+            : undefined;
+
+      tx.update(job)
+        .set({
+          completedAt: now,
+          ...(resultJson !== undefined ? { resultJson } : {}),
+        })
+        .where(and(eq(job.id, id), eq(job.status, 'cancelled')))
+        .run();
+      tx.delete(operationLease).where(eq(operationLease.ownerId, id)).run();
+    },
+    { behavior: 'immediate' },
+  );
 }

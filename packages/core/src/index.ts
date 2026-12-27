@@ -235,6 +235,7 @@ export {
 export {
   createJob,
   getJob,
+  getJobForDelivery,
   getJobByHistoryKey,
   listJobs,
   listJobHistory,
@@ -243,6 +244,7 @@ export {
   completeJob,
   failJob,
   cancelJob,
+  finalizeCancelledJob,
   pauseJob,
   resumeJob,
   clearJobHistory,

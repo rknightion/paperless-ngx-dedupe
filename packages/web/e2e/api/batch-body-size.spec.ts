@@ -317,7 +317,13 @@ for (const failSecondChunk of [false, true]) {
       await page.route('**/api/v1/jobs/synthetic-combined-job/progress', (route) =>
         route.fulfill({
           contentType: 'text/event-stream',
-          body: 'event: complete\ndata: {"status":"completed","progress":1}\n\n',
+          body: `event: complete\ndata: ${JSON.stringify({
+            status: 'completed',
+            progress: 1,
+            deletedDocuments: ids.length,
+            alreadyMissingDocuments: 0,
+            deletedGroups: ids.length,
+          })}\n\n`,
         }),
       );
       await page.goto('/duplicates/wizard');

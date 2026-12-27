@@ -107,9 +107,24 @@
   }
 
   function handleNativeClose() {
-    if (!wasOpen) return;
+    if (!wasOpen || dialog?.open) return;
     wasOpen = false;
     restoreFocusTarget();
+    onclose();
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.key !== 'Escape') return;
+    if (!open || !dialog || !dialog.open) return;
+    if (dialog.querySelector('dialog[open]')) return;
+    const activeDialog =
+      document.activeElement instanceof Element
+        ? document.activeElement.closest('dialog[open]')
+        : null;
+    if (activeDialog && activeDialog !== dialog) return;
+    if (!activeDialog && document.querySelectorAll('dialog[open]').length > 1) return;
+    event.preventDefault();
+    event.stopPropagation();
     onclose();
   }
 
@@ -120,6 +135,8 @@
       'bg-surface-raised text-ink backdrop:bg-ink/50 fixed inset-x-0 bottom-0 top-auto m-0 h-[85dvh] max-h-[85dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-md border-0 p-0 shadow-lg',
   } as const;
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <dialog
   bind:this={dialog}

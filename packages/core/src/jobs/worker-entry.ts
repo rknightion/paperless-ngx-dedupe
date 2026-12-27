@@ -7,7 +7,7 @@ import {
   completeJob,
   failJob,
   getJob,
-  releaseCancelledJobLease,
+  finalizeCancelledJob,
 } from './manager.js';
 import { createLogger } from '../logger.js';
 import {
@@ -181,6 +181,8 @@ export async function runWorkerTaskWithData(
     }
   };
 
+  let cancelledResult: unknown;
+
   try {
     // Run task within the parent trace context so spans are linked
     await context.with(parentContext, async () => {
@@ -215,11 +217,19 @@ export async function runWorkerTaskWithData(
     });
   } catch (error) {
     if (error instanceof CancellationError) {
+      cancelledResult = error.result;
       logger.info({ jobId }, 'Worker task cancelled');
       return;
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    failJob(db, jobId, errorMessage, executionToken);
+    const partialResult =
+      error instanceof Error && 'result' in error
+        ? (error as Error & { result?: unknown }).result
+        : undefined;
+    failJob(db, jobId, errorMessage, executionToken, partialResult);
+    if (partialResult !== undefined && getJob(db, jobId)?.status === 'cancelled') {
+      cancelledResult = partialResult;
+    }
     logger.error({ jobId, error: errorMessage }, 'Worker task failed');
     if (process.env.NOTIFY_URL) {
       try {
@@ -243,13 +253,16 @@ export async function runWorkerTaskWithData(
       }
     }
   } finally {
-    releaseCancelledJobLease(db, jobId);
+    finalizeCancelledJob(db, jobId, cancelledResult);
     await shutdownWorkerTelemetry();
   }
 }
 
 export class CancellationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    public readonly result?: unknown,
+  ) {
     super(message);
     this.name = 'CancellationError';
   }

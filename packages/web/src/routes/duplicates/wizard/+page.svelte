@@ -11,9 +11,12 @@
   import DeletionPlanList from '$lib/components/duplicates/DeletionPlanList.svelte';
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import KeeperSelection from '$lib/components/duplicates/KeeperSelection.svelte';
+  import UndoDeletion from '$lib/components/duplicates/UndoDeletion.svelte';
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
+    resolveWizardDeletionSummary,
+    type FeedbackTone,
     type UndoDeletionRun,
     type WorkflowOutcome,
   } from '$lib/job-workflows';
@@ -117,6 +120,9 @@
   let executionResult = $state<{
     outcome: WorkflowOutcome;
     success: boolean;
+    tone?: FeedbackTone;
+    heading?: string;
+    summary?: string;
     processed: number;
     errors: string[];
   } | null>(null);
@@ -508,42 +514,28 @@
               onComplete: (event) => {
                 executionStream = null;
                 const outcome = resolveDeletionOutcome(event);
+                const wizardSummary = resolveWizardDeletionSummary(outcome);
                 deletionRun = outcome.deletionRun;
                 showRecycleBinSection = outcome.openRecycleBinPrompt;
-                executionResult =
-                  outcome.outcome === 'completed'
-                    ? {
-                        outcome: 'completed',
-                        success: true,
-                        processed: plannedGroupCount,
-                        errors: [],
-                      }
-                    : {
-                        outcome: outcome.outcome,
-                        success: false,
-                        processed: 0,
-                        errors: [outcome.message],
-                      };
+                executionResult = wizardSummary;
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
                   groupCount: plannedGroupCount,
-                  success: outcome.outcome === 'completed',
-                  ...(outcome.outcome === 'completed' ? {} : { errors: 1 }),
+                  success: wizardSummary.success,
+                  ...(wizardSummary.success
+                    ? {}
+                    : { errors: Math.max(1, outcome.counts.errors + outcome.counts.conflicts) }),
                 });
                 step = 6;
               },
               onDisconnect: () => {
                 executionStream = null;
                 const outcome = deletionDisconnectedOutcome();
+                const wizardSummary = resolveWizardDeletionSummary(outcome);
                 deletionRun = outcome.deletionRun;
                 showRecycleBinSection = outcome.openRecycleBinPrompt;
-                executionResult = {
-                  outcome: outcome.outcome,
-                  success: false,
-                  processed: 0,
-                  errors: [outcome.message],
-                };
+                executionResult = wizardSummary;
                 stopWizardTimer();
                 trackWizardExecuted({
                   action: selectedAction,
@@ -1210,16 +1202,39 @@
 
       <!-- Step 6: Results -->
     {:else if step === 6}
-      {#if executionResult?.outcome === 'completed'}
+      {#if executionResult?.outcome === 'completed' && executionResult.tone !== 'warning'}
         <div class="flex flex-col items-center text-center">
           <CheckCircleIcon class="text-success h-6 w-6" />
-          <h2 class="text-success mt-2 text-lg font-semibold">Operation Complete</h2>
+          <h2 class="text-success mt-2 text-lg font-semibold">
+            {executionResult.heading ?? 'Operation Complete'}
+          </h2>
           <div
             role="status"
             class="border-success bg-success-light text-success mt-4 border px-4 py-3 text-sm"
           >
-            <span class="font-mono font-semibold tabular-nums">{executionResult.processed}</span>
-            <span>groups processed successfully.</span>
+            {#if executionResult.summary}
+              <p>{executionResult.summary}</p>
+            {:else}
+              <span class="font-mono font-semibold tabular-nums">{executionResult.processed}</span>
+              <span>groups processed successfully.</span>
+            {/if}
+          </div>
+        </div>
+
+        {#if showRecycleBinSection && selectedAction === 'delete'}
+          <RecycleBinPrompt {deletionRun} />
+        {/if}
+      {:else if executionResult?.outcome === 'completed'}
+        <div class="flex flex-col items-center text-center">
+          <WarningCircleIcon class="text-warn h-6 w-6" />
+          <h2 class="text-warn mt-2 text-lg font-semibold">
+            {executionResult.heading ?? 'Completed with Warnings'}
+          </h2>
+          <div
+            role="status"
+            class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
+          >
+            <p>{executionResult.summary}</p>
           </div>
         </div>
 
@@ -1251,6 +1266,11 @@
               <p>{message}</p>
             {/each}
           </div>
+          {#if deletionRun && selectedAction === 'delete'}
+            <div class="mt-4">
+              <UndoDeletion run={deletionRun} />
+            </div>
+          {/if}
         </div>
       {:else}
         <div class="flex flex-col items-center text-center">
@@ -1264,6 +1284,11 @@
               <p>{error}</p>
             {/each}
           </div>
+          {#if deletionRun && selectedAction === 'delete'}
+            <div class="mt-4">
+              <UndoDeletion run={deletionRun} />
+            </div>
+          {/if}
         </div>
       {/if}
 
