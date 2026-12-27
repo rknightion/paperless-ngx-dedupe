@@ -208,8 +208,8 @@ const GROUPED_IN_NUM = '[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,4})?';
 const GROUPED_EU_NUM = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d{1,4})?';
 const UNGROUPED_DEC_NUM = '\\d{1,20}[.,]\\d{1,4}';
 const PLAIN_INT_NUM = '\\d{1,20}';
-// Reject trailing digits (e.g. £1.2345 must not match as £1.234) and continuing decimals/dates
-const NUM_END = '(?![\\d]|[.,]\\d|[/-]\\d)';
+// Reject trailing digits (e.g. £1.2345 must not match as £1.234), continuing decimals/dates, and %
+const NUM_END = '(?![\\d]|[.,]\\d|[/-]\\d|\\s*%)';
 // Reject suffix currency binding when whitespace + another non-date number immediately follows
 const NOT_DOTTED_DATE = '(?!\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b)';
 const SUFFIX_NOT_PREFIXING = `(?!\\s*(?::\\s*)?${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
@@ -286,6 +286,89 @@ const ROUTE_PATTERNS = [
   // From-to: "from lhr to jfk"
   /\bfrom\s+([a-z]{2,5})\s+to\s+([a-z]{2,5})\b/g,
 ];
+
+// ── Revision, period, rate, quantity, and summary-total patterns ────────
+
+const REVISION_VERSION_KEYWORD_PATTERN =
+  /\b(?:version|ver\.?)\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,3}[a-z]?)\b(?![.\d])/gi;
+const REVISION_SHORT_DOTTED_PATTERN = /\bv(\d{1,4}(?:\.\d{1,4}){1,3}[a-z]?)\b(?![.\d])/gi;
+const REVISION_SHORT_INT_PATTERN = /\bv(\d{1,2}[a-z]?)\b(?![.\d%])/gi;
+const REVISION_REV_PATTERN =
+  /\brev(?:ision)?\.?\s{0,3}(?::\s{0,2}|#\s{0,2}|no\.?\s{1,2})?(\d{1,4}(?:\.\d{1,4}){0,2}[a-z]?)\b(?![.\d])/gi;
+const REVISION_AMENDMENT_PATTERN =
+  /\b(?:amendment|addendum)\s{1,3}(?:no\.?\s{1,2}|#\s{0,2})?(\d{1,3}|[a-z])\b/gi;
+const REVISION_STATUS_PATTERN =
+  /\b(draft|final|amended|revised|superseded|preliminary|provisional|obsolete|redline)\b/gi;
+
+const PERIOD_PATTERN = new RegExp(
+  [
+    // Tax / assessment year: "Tax Year 2024", "Assessment Year 2024/25"
+    `\\b(?:tax\\s{1,3}year|assessment\\s{1,3}year)[\\s/\\-:]{0,3}(?<taxRange>(?:19|20)\\d{2}(?:[-/](?:\\d{4}|\\d{2}))?)\\b`,
+    // Fiscal / financial year: "FY 2025", "FY25", "Fiscal Year 2024-25"
+    `\\b(?:fy|fiscal\\s{1,3}year|financial\\s{1,3}year)[\\s/\\-:]{0,3}(?<fyRange>(?:19|20)\\d{2}(?:[-/](?:\\d{4}|\\d{2}))?|'?\\d{2})\\b`,
+    // Ordinal quarter: "1st quarter 2025", "2nd quarter of 2025"
+    `\\b(?<ordQ>[1-4])(?:st|nd|rd|th)\\s{1,3}quarter\\s{1,3}(?:of\\s{1,3})?(?<ordYear>(?:19|20)\\d{2})\\b`,
+    // Quarter + year: "Q1 2025", "Q1-2025"
+    `\\bq(?<qyQ>[1-4])[\\s/\\-,]{0,3}(?<qyYear>(?:19|20)\\d{2})\\b`,
+    // Year + quarter: "2025 Q1", "2025-Q1"
+    `\\b(?<yqYear>(?:19|20)\\d{2})[\\s/\\-,]{0,3}q(?<yqQ>[1-4])\\b`,
+    // Half-year + year: "H2 2024", "H2-2024"
+    `\\bh(?<hyH>[12])[\\s/\\-,]{0,3}(?<hyYear>(?:19|20)\\d{2})\\b`,
+    // Year + half-year: "2024-H2", "2024 H2"
+    `\\b(?<yhYear>(?:19|20)\\d{2})[\\s/\\-,]{0,3}h(?<yhH>[12])\\b`,
+  ].join('|'),
+  'gi',
+);
+
+const RATE_PERCENT_PATTERN = /(?<![\d.,-])(\d{1,4}(?:[.,]\d{1,4})?)\s{0,2}(?:%|percent\b|pct\b)/gi;
+const RATE_BPS_PATTERN =
+  /(?<![\d.,-])(\d{1,5}(?:[.,]\d{1,2})?)\s{0,2}(?:bps|basis\s{1,3}points?)\b/gi;
+
+const QUANTITY_PATTERN =
+  /(?<![\d.,-/])(\d{1,6}(?:,\d{3}){0,4}(?:\.\d{1,2})?)[\s-]{1,2}(days?|weeks?|months?|years?|yrs?|hours?|seats?|users?|licen[sc]es?|units?|devices?|nodes?|endpoints?|servers?|agents?|subscriptions?|gb|tb|mb)\b/gi;
+
+const QUANTITY_UNIT_MAP: Record<string, string> = {
+  day: 'days',
+  days: 'days',
+  week: 'weeks',
+  weeks: 'weeks',
+  month: 'months',
+  months: 'months',
+  year: 'years',
+  years: 'years',
+  yr: 'years',
+  yrs: 'years',
+  hour: 'hours',
+  hours: 'hours',
+  seat: 'seats',
+  seats: 'seats',
+  user: 'users',
+  users: 'users',
+  license: 'licenses',
+  licenses: 'licenses',
+  licence: 'licenses',
+  licences: 'licenses',
+  unit: 'units',
+  units: 'units',
+  device: 'devices',
+  devices: 'devices',
+  node: 'nodes',
+  nodes: 'nodes',
+  endpoint: 'endpoints',
+  endpoints: 'endpoints',
+  server: 'servers',
+  servers: 'servers',
+  agent: 'agents',
+  agents: 'agents',
+  subscription: 'subscriptions',
+  subscriptions: 'subscriptions',
+  gb: 'GB',
+  tb: 'TB',
+  mb: 'MB',
+};
+
+const SUMMARY_TOTAL_LABEL_RE =
+  /\b(?:grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
 
 // ── Token extraction ────────────────────────────────────────────────────
 
@@ -554,13 +637,195 @@ function spansOverlap(sortedSpans: readonly Span[], start: number, end: number):
   return false;
 }
 
-function extractAmounts(text: string): { amounts: Set<string>; spans: Span[] } {
-  const amounts = new Set<string>();
+interface AmountEntry {
+  token: string;
+  start: number;
+  end: number;
+}
+
+function extractTimesWithSpans(text: string): { times: Set<string>; spans: Span[] } {
+  const times = new Set<string>();
   const spans: Span[] = [];
+  for (const pattern of TIME_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      const normalized = normalizeTime(match[0]);
+      if (normalized.length > 0) {
+        times.add(normalized);
+        spans.push({ start: match.index, end: match.index + match[0].length });
+      }
+    }
+  }
+  spans.sort((a, b) => a.start - b.start);
+  return { times, spans };
+}
+
+function normalizeRateNumeric(rawNum: string): string | null {
+  const normalized = rawNum.replace(',', '.');
+  const dotIdx = normalized.indexOf('.');
+  if (dotIdx === -1) {
+    return normalized.replace(/^0+/, '') || '0';
+  }
+  const intPart = normalized.slice(0, dotIdx).replace(/^0+/, '') || '0';
+  let fracPart = normalized.slice(dotIdx + 1);
+  while (fracPart.endsWith('0')) {
+    fracPart = fracPart.slice(0, -1);
+  }
+  return fracPart.length > 0 ? `${intPart}.${fracPart}` : intPart;
+}
+
+function extractRates(text: string): { rates: Set<string>; spans: Span[] } {
+  const rates = new Set<string>();
+  const spans: Span[] = [];
+
+  RATE_PERCENT_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = RATE_PERCENT_PATTERN.exec(text)) !== null) {
+    const num = normalizeRateNumeric(match[1]);
+    if (num !== null) {
+      rates.add(`${num}%`);
+      spans.push({ start: match.index, end: match.index + match[0].length });
+    }
+  }
+
+  RATE_BPS_PATTERN.lastIndex = 0;
+  while ((match = RATE_BPS_PATTERN.exec(text)) !== null) {
+    const num = normalizeRateNumeric(match[1]);
+    if (num !== null) {
+      rates.add(`${num}bps`);
+      spans.push({ start: match.index, end: match.index + match[0].length });
+    }
+  }
+
+  spans.sort((a, b) => a.start - b.start);
+  return { rates, spans };
+}
+
+function extractRevisions(text: string): Set<string> {
+  const revisions = new Set<string>();
+  let match: RegExpExecArray | null;
+
+  REVISION_VERSION_KEYWORD_PATTERN.lastIndex = 0;
+  while ((match = REVISION_VERSION_KEYWORD_PATTERN.exec(text)) !== null) {
+    revisions.add(`v${match[1].toLowerCase()}`);
+  }
+
+  REVISION_SHORT_DOTTED_PATTERN.lastIndex = 0;
+  while ((match = REVISION_SHORT_DOTTED_PATTERN.exec(text)) !== null) {
+    revisions.add(`v${match[1].toLowerCase()}`);
+  }
+
+  REVISION_SHORT_INT_PATTERN.lastIndex = 0;
+  while ((match = REVISION_SHORT_INT_PATTERN.exec(text)) !== null) {
+    revisions.add(`v${match[1].toLowerCase()}`);
+  }
+
+  REVISION_REV_PATTERN.lastIndex = 0;
+  while ((match = REVISION_REV_PATTERN.exec(text)) !== null) {
+    revisions.add(`rev:${match[1].toLowerCase()}`);
+  }
+
+  REVISION_AMENDMENT_PATTERN.lastIndex = 0;
+  while ((match = REVISION_AMENDMENT_PATTERN.exec(text)) !== null) {
+    revisions.add(`amendment:${match[1].toLowerCase()}`);
+  }
+
+  REVISION_STATUS_PATTERN.lastIndex = 0;
+  while ((match = REVISION_STATUS_PATTERN.exec(text)) !== null) {
+    revisions.add(`status:${match[1].toLowerCase()}`);
+  }
+
+  return revisions;
+}
+
+function normalizeYearRange(rawRange: string): string | null {
+  const cleaned = rawRange.trim().replace(/^'/, '');
+  const parts = cleaned.split(/[-/]/);
+  if (parts.length === 1) {
+    const expanded = expandYear(parts[0]);
+    return expanded !== null ? String(expanded) : null;
+  }
+  if (parts.length === 2) {
+    const start = expandYear(parts[0]);
+    const end = expandYear(parts[1]);
+    if (start !== null && end !== null) {
+      return `${start}-${end}`;
+    }
+  }
+  return null;
+}
+
+function extractPeriods(text: string): Set<string> {
+  const periods = new Set<string>();
+  PERIOD_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = PERIOD_PATTERN.exec(text)) !== null) {
+    const groups = match.groups;
+    if (!groups) continue;
+
+    if (groups.taxRange !== undefined) {
+      const yearRange = normalizeYearRange(groups.taxRange);
+      if (yearRange !== null) periods.add(`tax-year:${yearRange}`);
+    } else if (groups.fyRange !== undefined) {
+      const yearRange = normalizeYearRange(groups.fyRange);
+      if (yearRange !== null) periods.add(`fy:${yearRange}`);
+    } else if (groups.ordQ !== undefined && groups.ordYear !== undefined) {
+      periods.add(`${groups.ordYear}-q${groups.ordQ}`);
+    } else if (groups.qyQ !== undefined && groups.qyYear !== undefined) {
+      periods.add(`${groups.qyYear}-q${groups.qyQ}`);
+    } else if (groups.yqYear !== undefined && groups.yqQ !== undefined) {
+      periods.add(`${groups.yqYear}-q${groups.yqQ}`);
+    } else if (groups.hyH !== undefined && groups.hyYear !== undefined) {
+      periods.add(`${groups.hyYear}-h${groups.hyH}`);
+    } else if (groups.yhYear !== undefined && groups.yhH !== undefined) {
+      periods.add(`${groups.yhYear}-h${groups.yhH}`);
+    }
+  }
+
+  return periods;
+}
+
+function extractQuantities(
+  text: string,
+  timeSpans: readonly Span[],
+  rateSpans: readonly Span[],
+): Set<string> {
+  const quantities = new Set<string>();
+  QUANTITY_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = QUANTITY_PATTERN.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (spansOverlap(timeSpans, start, end) || spansOverlap(rateSpans, start, end)) continue;
+
+    const rawNum = match[1].replace(/,/g, '');
+    const normalizedNum = normalizeRateNumeric(rawNum);
+    const unit = QUANTITY_UNIT_MAP[match[2].toLowerCase()];
+    if (normalizedNum !== null && unit) {
+      quantities.add(`${normalizedNum} ${unit}`);
+    }
+  }
+  return quantities;
+}
+
+function extractAmountsAndTotals(
+  text: string,
+  rateSpans: readonly Span[],
+): { amounts: Set<string>; totals: Set<string>; spans: Span[] } {
+  const amounts = new Set<string>();
+  const totals = new Set<string>();
+  const spans: Span[] = [];
+  const entries: AmountEntry[] = [];
 
   EXPLICIT_MONEY_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = EXPLICIT_MONEY_PATTERN.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (spansOverlap(rateSpans, start, end)) continue;
+
     const groups = match.groups;
     if (!groups) continue;
 
@@ -599,7 +864,8 @@ function extractAmounts(text: string): { amounts: Set<string>; spans: Span[] } {
       const formatted = formatAmountToken(rawNum, currency);
       if (formatted !== null) {
         amounts.add(formatted);
-        spans.push({ start: match.index, end: match.index + match[0].length });
+        spans.push({ start, end });
+        entries.push({ token: formatted, start, end });
       }
     }
   }
@@ -610,15 +876,29 @@ function extractAmounts(text: string): { amounts: Set<string>; spans: Span[] } {
     if (!captured) continue;
     const numStart = match.index + match[0].lastIndexOf(captured);
     const numEnd = numStart + captured.length;
-    if (spansOverlap(spans, numStart, numEnd)) continue;
+    if (spansOverlap(spans, numStart, numEnd) || spansOverlap(rateSpans, numStart, numEnd)) {
+      continue;
+    }
 
     const formatted = formatAmountToken(captured, null);
     if (formatted !== null) {
       amounts.add(formatted);
+      entries.push({ token: formatted, start: numStart, end: numEnd });
     }
   }
 
-  return { amounts, spans };
+  entries.sort((a, b) => a.start - b.start);
+  let prevEnd = 0;
+  for (const entry of entries) {
+    const prefixStart = Math.max(prevEnd, entry.start - 45);
+    const prefix = text.slice(prefixStart, entry.start);
+    if (SUMMARY_TOTAL_LABEL_RE.test(prefix)) {
+      totals.add(entry.token);
+    }
+    prevEnd = Math.max(prevEnd, entry.end);
+  }
+
+  return { amounts, totals, spans };
 }
 
 function extractReferences(text: string, amountSpans: readonly Span[]): Set<string> {
@@ -699,22 +979,30 @@ export interface DiscriminativeTokens {
   dates: Set<string>;
   times: Set<string>;
   amounts: Set<string>;
+  totals: Set<string>;
   identifiers: Set<string>;
   references: Set<string>;
   routes: Set<string>;
+  revisions: Set<string>;
+  periods: Set<string>;
+  rates: Set<string>;
+  quantities: Set<string>;
   total: number;
 }
 
 export function extractDiscriminativeTokens(text: string): DiscriminativeTokens {
   const rawDates = extractByPatterns(text, DATE_PATTERNS);
-  const rawTimes = extractByPatterns(text, TIME_PATTERNS);
-  const { amounts, spans: amountSpans } = extractAmounts(text);
+  const { times, spans: timeSpans } = extractTimesWithSpans(text);
+  const { rates, spans: rateSpans } = extractRates(text);
+  const { amounts, totals, spans: amountSpans } = extractAmountsAndTotals(text, rateSpans);
   const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS);
   const references = extractReferences(text, amountSpans);
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
+  const revisions = extractRevisions(text);
+  const periods = extractPeriods(text);
+  const quantities = extractQuantities(text, timeSpans, rateSpans);
 
   const dates = new Set(rawDates.map(normalizeDate).filter((t) => t.length > 0));
-  const times = new Set(rawTimes.map(normalizeTime).filter((t) => t.length > 0));
   const identifiers = new Set(rawIdentifiers.map(normalizeIdentifier).filter((t) => t.length > 0));
   const routes = new Set(rawRoutes);
 
@@ -722,11 +1010,26 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
     dates,
     times,
     amounts,
+    totals,
     identifiers,
     references,
     routes,
+    revisions,
+    periods,
+    rates,
+    quantities,
     total:
-      dates.size + times.size + amounts.size + identifiers.size + references.size + routes.size,
+      dates.size +
+      times.size +
+      amounts.size +
+      totals.size +
+      identifiers.size +
+      references.size +
+      routes.size +
+      revisions.size +
+      periods.size +
+      rates.size +
+      quantities.size,
   };
 }
 
@@ -735,9 +1038,14 @@ export function emptyDiscriminativeTokens(): DiscriminativeTokens {
     dates: new Set(),
     times: new Set(),
     amounts: new Set(),
+    totals: new Set(),
     identifiers: new Set(),
     references: new Set(),
     routes: new Set(),
+    revisions: new Set(),
+    periods: new Set(),
+    rates: new Set(),
+    quantities: new Set(),
     total: 0,
   };
 }
@@ -874,8 +1182,10 @@ function amountSetJaccard(a: Set<string>, b: Set<string>): number {
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
  * - 0.5 when only one document has tokens (ambiguous).
- * - Weighted Jaccard of token-set categories otherwise.
- *   Dates 3x, times 2x, amounts 2x, identifiers 2x, references 1x, routes 3x.
+ * - Conflict-sensitive weighted Jaccard otherwise:
+ *   revisions 4x, periods 4x, totals 4x, rates 3x, quantities 3x,
+ *   dates 3x, routes 3x, times 2x, amounts 2x, identifiers 2x, references 1x,
+ *   attenuated by strong mismatches in high-signal categories.
  */
 export function computeDiscriminativeScoreFromTokens(
   tokens1: DiscriminativeTokens,
@@ -887,36 +1197,58 @@ export function computeDiscriminativeScoreFromTokens(
   // Only one document has tokens — ambiguous
   if (tokens1.total === 0 || tokens2.total === 0) return 0.5;
 
-  // Weighted Jaccard across token categories
+  const categories: {
+    left: Set<string>;
+    right: Set<string>;
+    weight: number;
+    currencyAware?: boolean;
+    conflictSensitive?: boolean;
+  }[] = [
+    { left: tokens1.revisions, right: tokens2.revisions, weight: 4, conflictSensitive: true },
+    { left: tokens1.periods, right: tokens2.periods, weight: 4, conflictSensitive: true },
+    {
+      left: tokens1.totals,
+      right: tokens2.totals,
+      weight: 4,
+      currencyAware: true,
+      conflictSensitive: true,
+    },
+    { left: tokens1.rates, right: tokens2.rates, weight: 3, conflictSensitive: true },
+    { left: tokens1.quantities, right: tokens2.quantities, weight: 3, conflictSensitive: true },
+    { left: tokens1.dates, right: tokens2.dates, weight: 3, conflictSensitive: true },
+    { left: tokens1.routes, right: tokens2.routes, weight: 3 },
+    { left: tokens1.times, right: tokens2.times, weight: 2 },
+    { left: tokens1.amounts, right: tokens2.amounts, weight: 2, currencyAware: true },
+    { left: tokens1.identifiers, right: tokens2.identifiers, weight: 2, conflictSensitive: true },
+    { left: tokens1.references, right: tokens2.references, weight: 1 },
+  ];
+
   let weightedSum = 0;
   let totalWeight = 0;
+  let maxConflict = 0;
 
-  if (tokens1.dates.size > 0 || tokens2.dates.size > 0) {
-    weightedSum += setJaccard(tokens1.dates, tokens2.dates) * 3;
-    totalWeight += 3;
-  }
-  if (tokens1.times.size > 0 || tokens2.times.size > 0) {
-    weightedSum += setJaccard(tokens1.times, tokens2.times) * 2;
-    totalWeight += 2;
-  }
-  if (tokens1.amounts.size > 0 || tokens2.amounts.size > 0) {
-    weightedSum += amountSetJaccard(tokens1.amounts, tokens2.amounts) * 2;
-    totalWeight += 2;
-  }
-  if (tokens1.identifiers.size > 0 || tokens2.identifiers.size > 0) {
-    weightedSum += setJaccard(tokens1.identifiers, tokens2.identifiers) * 2;
-    totalWeight += 2;
-  }
-  if (tokens1.references.size > 0 || tokens2.references.size > 0) {
-    weightedSum += setJaccard(tokens1.references, tokens2.references) * 1;
-    totalWeight += 1;
-  }
-  if (tokens1.routes.size > 0 || tokens2.routes.size > 0) {
-    weightedSum += setJaccard(tokens1.routes, tokens2.routes) * 3;
-    totalWeight += 3;
+  for (const category of categories) {
+    if (category.left.size === 0 && category.right.size === 0) continue;
+
+    const similarity = category.currencyAware
+      ? amountSetJaccard(category.left, category.right)
+      : setJaccard(category.left, category.right);
+
+    weightedSum += similarity * category.weight;
+    totalWeight += category.weight;
+
+    if (category.conflictSensitive) {
+      const conflict = Math.max(0, 1 - 2 * similarity);
+      if (conflict > maxConflict) {
+        maxConflict = conflict;
+      }
+    }
   }
 
-  return totalWeight > 0 ? weightedSum / totalWeight : 1.0;
+  if (totalWeight === 0) return 1.0;
+
+  const weightedAvg = weightedSum / totalWeight;
+  return weightedAvg * (1 - 0.4 * maxConflict);
 }
 
 /**
@@ -926,8 +1258,7 @@ export function computeDiscriminativeScoreFromTokens(
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
  * - 0.5 when only one document has tokens (ambiguous).
- * - Weighted Jaccard of token-set categories otherwise.
- *   Dates 3x, times 2x, amounts 2x, identifiers 2x, references 1x, routes 3x.
+ * - Conflict-sensitive weighted Jaccard across structured token categories otherwise.
  */
 export function computeDiscriminativeScore(text1: string, text2: string): number {
   return computeDiscriminativeScoreFromTokens(

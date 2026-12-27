@@ -9,7 +9,17 @@ const MAX_VALUES_PER_CATEGORY = 4;
 const MAX_DISPLAY_VALUE_LENGTH = 40;
 
 export type MatchExplanationCategory =
-  'date' | 'time' | 'amount' | 'identifier' | 'reference' | 'route';
+  | 'revision'
+  | 'period'
+  | 'date'
+  | 'time'
+  | 'total'
+  | 'amount'
+  | 'rate'
+  | 'quantity'
+  | 'identifier'
+  | 'reference'
+  | 'route';
 
 export interface MatchExplanationShared {
   category: MatchExplanationCategory;
@@ -45,14 +55,29 @@ interface CategoryDefinition {
   label: string;
   tokens: keyof Pick<
     DiscriminativeTokens,
-    'dates' | 'times' | 'amounts' | 'identifiers' | 'references' | 'routes'
+    | 'revisions'
+    | 'periods'
+    | 'dates'
+    | 'times'
+    | 'totals'
+    | 'amounts'
+    | 'rates'
+    | 'quantities'
+    | 'identifiers'
+    | 'references'
+    | 'routes'
   >;
 }
 
 const CATEGORIES: readonly CategoryDefinition[] = [
+  { category: 'revision', label: 'Revisions', tokens: 'revisions' },
+  { category: 'period', label: 'Periods', tokens: 'periods' },
   { category: 'date', label: 'Dates', tokens: 'dates' },
   { category: 'time', label: 'Times', tokens: 'times' },
+  { category: 'total', label: 'Totals', tokens: 'totals' },
   { category: 'amount', label: 'Amounts', tokens: 'amounts' },
+  { category: 'rate', label: 'Rates', tokens: 'rates' },
+  { category: 'quantity', label: 'Quantities', tokens: 'quantities' },
   { category: 'identifier', label: 'Identifiers', tokens: 'identifiers' },
   { category: 'reference', label: 'References', tokens: 'references' },
   { category: 'route', label: 'Routes', tokens: 'routes' },
@@ -135,7 +160,7 @@ export function buildMatchExplanation(
         const primaryCategory = primaryTokens[definition.tokens];
         const comparisonCategory = comparisonTokens[definition.tokens];
         const amountMatch =
-          definition.category === 'amount'
+          definition.category === 'amount' || definition.category === 'total'
             ? partitionAmountMatches(primaryCategory, comparisonCategory)
             : null;
         const commonValues = boundedValues(

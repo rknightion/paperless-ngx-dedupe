@@ -981,4 +981,36 @@ describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
       expect(performance.now() - started).toBeLessThan(5_000);
     }
   });
+
+  it('extracts and normalizes revisions, periods, rates, quantities, and totals without cross-category leakage', () => {
+    const revA = extractDiscriminativeTokens('Policy DRAFT Version 1.0 Rev 3');
+    const revB = extractDiscriminativeTokens('Policy draft v1.0 Revision 3');
+    expect(revA.revisions).toEqual(new Set(['status:draft', 'v1.0', 'rev:3']));
+    expect(revB.revisions).toEqual(revA.revisions);
+
+    const periodA = extractDiscriminativeTokens('Q1 2025 H2 2024 FY 2025 Tax Year 2024');
+    const periodB = extractDiscriminativeTokens(
+      '2025 Q1 2024-H2 Fiscal Year 2025 Assessment Year 2024',
+    );
+    expect(periodA.periods).toEqual(new Set(['2025-q1', '2024-h2', 'fy:2025', 'tax-year:2024']));
+    expect(periodB.periods).toEqual(periodA.periods);
+
+    const rateTokens = extractDiscriminativeTokens('Fee 4,20% APR 22 percent 150 bps');
+    expect(rateTokens.rates).toEqual(new Set(['4.2%', '22%', '150bps']));
+    expect(rateTokens.amounts.size).toBe(0);
+
+    const qtyA = extractDiscriminativeTokens('Plan: 5-seat 30-day 12 months eta 1430 hrs');
+    const qtyB = extractDiscriminativeTokens('Plan: 5 seats 30 days 12-month eta 14:30');
+    expect(qtyA.quantities).toEqual(new Set(['5 seats', '30 days', '12 months']));
+    expect(qtyB.quantities).toEqual(qtyA.quantities);
+    expect(qtyA.times).toEqual(new Set(['14:30']));
+
+    const invoiceTokens = extractDiscriminativeTokens(
+      'Subtotal $2,650.00 Travel $120.00 Grand Total $2,770.00 Closing Balance £500.00',
+    );
+    expect(invoiceTokens.totals).toEqual(new Set(['2770.00 $', '500.00 GBP']));
+    expect(invoiceTokens.amounts).toEqual(
+      new Set(['2650.00 $', '120.00 $', '2770.00 $', '500.00 GBP']),
+    );
+  });
 });
