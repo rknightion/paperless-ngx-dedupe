@@ -63,7 +63,25 @@ audit:
 audit-prod:
     pnpm audit --prod --audit-level=critical
 
-# the local gate: what CI's quality and unit-tests jobs run, except the coverage thresholds (see `just coverage`)
+# run the CI docs check (page kinds, links and docs.toml navigation) using the pin in .github/workflows/ci.yml
+[group('check')]
+[no-exit-message]
+docs-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pin="$(sed -nE "s|^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*['\"]?rknightion/[.]github/[.]github/actions/docs-check@([0-9A-Za-z._-]+).*|\2|p" .github/workflows/ci.yml | head -n1 || true)"
+    if [ -z "$pin" ]; then
+        echo "docs-check: no docs-check pin found in .github/workflows/ci.yml" >&2
+        exit 1
+    fi
+    (
+        cache_dir="${UV_CACHE_DIR:-}"
+        for name in "${!UV_@}"; do unset "$name"; done
+        if [ -n "$cache_dir" ]; then export UV_CACHE_DIR="$cache_dir"; fi
+        exec uv run --no-config --quiet "https://raw.githubusercontent.com/rknightion/.github/${pin}/.github/actions/docs-check/docs_check.py"
+    )
+
+# the local gate: what CI's quality and unit-tests jobs run, except docs-check, audits and coverage thresholds
 [group('check')]
 check: fmt-check lint typecheck test
 
