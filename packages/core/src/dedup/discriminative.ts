@@ -204,6 +204,7 @@ const CURRENCY_CODES = [
 
 // Linear-time numeric building blocks (no nested quantifiers; lookbehinds stop mid-run retries)
 const GROUPED_US_NUM = '[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d{1,4})?';
+const GROUPED_IN_NUM = '[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,4})?';
 const GROUPED_EU_NUM = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d{1,4})?';
 const UNGROUPED_DEC_NUM = '\\d{1,20}[.,]\\d{1,4}';
 const PLAIN_INT_NUM = '\\d{1,20}';
@@ -214,34 +215,36 @@ const NOT_DOTTED_DATE = '(?!\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b)';
 const SUFFIX_NOT_PREFIXING = `(?!\\s*(?::\\s*)?${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
 const SUFFIX_SYM_NOT_PREFIXING = `(?!\\s*${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))`;
 
-const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
+const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_IN_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
 const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
 
 // Single left-to-right money pattern ordered from currency-tagged forms to standalone decimals
 const EXPLICIT_MONEY_PATTERN = new RegExp(
   [
-    // 1. Prefix currency symbol: € 12,50  $1,234.56  £50  (optional trailing ISO code when not starting another amount)
+    // 1. Prefix currency symbol: € 12,50  $1,234.56  ₹1,23,456.78  £50  (optional trailing ISO code when not starting another amount)
     `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b${SUFFIX_SYM_NOT_PREFIXING})?`,
-    // 2. Prefix ISO code: EUR 100.00  GBP 50.00  USD 100  gbp: 6.58
+    // 2. Prefix ISO code: EUR 100.00  GBP 50.00  INR 1,23,456.78  USD 100  gbp: 6.58
     `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
-    // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1.234,56 €
+    // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1,23,456.78 INR  1.234,56 €
     `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 4. Plain integer + suffix ISO code or suffix symbol (only when currency token is not prefixing a following number)
     `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 5. Standalone US/UK comma-grouped decimal: 1,234.56
     `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
-    // 6. Standalone European dot-grouped decimal: 1.234,56
+    // 6. Standalone Indian comma-grouped decimal: 1,23,456.78
+    `(?<![\\d.,-/])(?<inDec>[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}\\.\\d{2})\\b${NUM_END}`,
+    // 7. Standalone European dot-grouped decimal: 1.234,56
     `(?<![\\d.,-/])(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b${NUM_END}`,
-    // 7. Standalone European comma decimal: 49,95
+    // 8. Standalone European comma decimal: 49,95
     `(?<![\\d.,-/])(?<euDec>\\d{1,20},\\d{2})\\b${NUM_END}`,
   ].join('|'),
   'gi',
 );
 
 // Amounts near financial keywords without currency symbols (capture group).
-// Gap uses [^0-9] to avoid eating into the number; supports both US dot and European comma decimals.
+// Gap uses [^0-9] to avoid eating into the number; supports US dot, Indian, and European comma decimals.
 const CONTEXTUAL_MONEY_PATTERN =
-  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
+  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
 
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
@@ -497,7 +500,10 @@ function parseNormalizedNumeric(rawNum: string): string | null {
       fracPart = rawNum.slice(lastDot + 1);
     }
   } else if (lastComma !== -1) {
-    if (/^[1-9]\d{0,2}(?:,\d{3})+$/.test(rawNum)) {
+    if (
+      /^[1-9]\d{0,2}(?:,\d{3})+$/.test(rawNum) ||
+      /^[1-9]\d{0,2}(?:,\d{2})+,\d{3}$/.test(rawNum)
+    ) {
       intPart = rawNum.replace(/,/g, '');
     } else {
       intPart = rawNum.slice(0, lastComma);
@@ -586,7 +592,7 @@ function extractAmounts(text: string): { amounts: Set<string>; spans: Span[] } {
           ? normalizeCurrencyCode(groups.sIntCode)
           : normalizeSymbolCurrency(groups.sIntSym);
     } else {
-      rawNum = groups.usDec ?? groups.euGrpDec ?? groups.euDec;
+      rawNum = groups.usDec ?? groups.inDec ?? groups.euGrpDec ?? groups.euDec;
     }
 
     if (rawNum !== undefined) {

@@ -773,4 +773,45 @@ describe('currency symbols and European comma decimals (#1428)', () => {
       computeDiscriminativeScore('100.00 EUR 01.01.2024', '200.00 EUR 01.01.2024'),
     ).toBeLessThan(1.0);
   });
+
+  it('preserves Indian digit grouping in currency-tagged, standalone, and contextual amounts', () => {
+    expect([...extractDiscriminativeTokens('₹1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,556.78').amounts]).toEqual(['123556.78 INR']);
+    expect([...extractDiscriminativeTokens('₹12,34,567').amounts]).toEqual(['1234567.00 INR']);
+    expect([...extractDiscriminativeTokens('1,23,456.78 INR').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('INR 1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,45,678.90').amounts]).toEqual([
+      '12345678.90 INR',
+    ]);
+    expect([...extractDiscriminativeTokens('balance 1,23,456.78 remaining').amounts]).toEqual([
+      '123456.78',
+    ]);
+    expect([...extractDiscriminativeTokens('total 1,23,456.78').amounts]).toEqual(['123456.78']);
+
+    expect(computeDiscriminativeScore('₹1,23,456.78', '₹1,23,556.78')).toBe(0.0);
+    expect(computeDiscriminativeScore('₹1,23,456.78', '1,23,456.78 INR')).toBe(1.0);
+    expect(computeDiscriminativeScore('₹12,34,567', 'INR 1234567.00')).toBe(1.0);
+
+    // 4-decimal preservation and complete-match enforcement on Indian-grouped numbers
+    expect([...extractDiscriminativeTokens('₹1,23,456.7891').amounts]).toEqual(['123456.7891 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,456.78912').amounts]).toEqual([]);
+    expect([...extractDiscriminativeTokens('₹1,23,456,78').amounts]).toEqual([]);
+
+    // Suffix currency interaction and dotted date following Indian amount
+    expect([...extractDiscriminativeTokens('quantity 1.00 ₹ 1,23,456.78').amounts]).toEqual([
+      '123456.78 INR',
+    ]);
+    const inrWithDate = extractDiscriminativeTokens('1,23,456.78 INR 01.01.2024');
+    expect([...inrWithDate.amounts]).toEqual(['123456.78 INR']);
+    expect(
+      computeDiscriminativeScore('1,23,456.78 INR 01.01.2024', '2,23,456.78 INR 01.01.2024'),
+    ).toBeLessThan(1.0);
+
+    // Adversarial 2-digit comma runs remain linear-time
+    for (const input of ['₹' + '11,'.repeat(40_000) + '1', 'total ' + '11,'.repeat(40_000)]) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  });
 });
