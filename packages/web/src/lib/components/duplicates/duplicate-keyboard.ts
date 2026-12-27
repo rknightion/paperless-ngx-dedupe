@@ -11,6 +11,7 @@ export interface DuplicateShortcutState {
   hasNext: boolean;
   secondaryCount: number;
   canSetPrimary: boolean;
+  selectionLocked?: boolean;
 }
 
 /** Resolve review keys without changing focus, preventing defaults or performing an action. */
@@ -31,6 +32,7 @@ export function resolveDuplicateShortcut(
     return null;
   }
   if (event.key === '?') return 'help';
+  if (state.selectionLocked) return null;
   if (event.key === 'n' && state.pending) return 'not-duplicate';
   if (event.key === 'k' && state.pending) return 'keep-all';
   if (event.key === 'd' && state.pending && state.canDelete) return 'delete';
