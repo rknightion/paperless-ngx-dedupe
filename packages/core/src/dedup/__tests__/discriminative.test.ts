@@ -69,14 +69,14 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts monetary amounts with currency symbols', () => {
     const tokens = extractDiscriminativeTokens('total: $1,234.56 balance: $500.00');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('500.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 $')).toBe(true);
+    expect(tokens.amounts.has('500.00 $')).toBe(true);
   });
 
   it('extracts monetary amounts with currency codes', () => {
     const tokens = extractDiscriminativeTokens('amount 1234.56 usd');
     expect(tokens.amounts.size).toBe(1);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
+    expect(tokens.amounts.has('1234.56 USD')).toBe(true);
   });
 
   it('extracts standalone comma-formatted decimals', () => {
@@ -92,8 +92,8 @@ describe('extractDiscriminativeTokens', () => {
   it('extracts amounts with expanded currency codes', () => {
     const tokens = extractDiscriminativeTokens('total 1234.56 nzd subtotal 789.00 brl');
     expect(tokens.amounts.size).toBe(2);
-    expect(tokens.amounts.has('1234.56')).toBe(true);
-    expect(tokens.amounts.has('789.00')).toBe(true);
+    expect(tokens.amounts.has('1234.56 NZD')).toBe(true);
+    expect(tokens.amounts.has('789.00 BRL')).toBe(true);
   });
 
   it('extracts amounts with asian currency codes', () => {
@@ -568,7 +568,9 @@ it('reads amounts without quadratic scanning of a long digit-and-comma run', () 
   const { amounts } = extractDiscriminativeTokens(
     'paid 1,234.56 usd then 2345.67 eur then 12,345,678.90',
   );
-  expect([...amounts]).toEqual(expect.arrayContaining(['1234.56', '2345.67', '12345678.90']));
+  expect([...amounts]).toEqual(
+    expect.arrayContaining(['1234.56 USD', '2345.67 EUR', '12345678.90']),
+  );
 }, 120_000);
 
 describe('computeDiscriminativeScoreFromTokens', () => {
@@ -661,5 +663,155 @@ describe('canonical date and time normalization', () => {
     expect(extractDiscriminativeTokens('window 25:00 pm 2500h').times).toEqual(
       new Set(['25:00 pm', '2500h']),
     );
+  });
+});
+
+describe('currency symbols and European comma decimals (#1428)', () => {
+  it('parses European comma-decimal amounts alongside US/UK dot-decimal amounts', () => {
+    expect(extractDiscriminativeTokens('1.234,56').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('49,95').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('€ 12,50').amounts.size).toBe(1);
+    expect(extractDiscriminativeTokens('12,50 EUR').amounts.size).toBe(1);
+
+    expect(computeDiscriminativeScore('total 1.234,56', 'total 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('total 49,95', 'total 49.95')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '12,50 EUR')).toBe(1.0);
+    expect(computeDiscriminativeScore('€ 12,50', '€ 12,99')).toBe(0.0);
+  });
+
+  it('rejects differing currencies as non-equal', () => {
+    expect(computeDiscriminativeScore('100.00 USD', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('€100', '£100')).toBe(0.0);
+    expect(computeDiscriminativeScore('USD 100', 'CAD 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('total $100.00', 'total €100.00')).toBe(0.0);
+    expect(computeDiscriminativeScore('total €100,00', 'total £100,00')).toBe(0.0);
+  });
+
+  it('matches the same currency written as symbol vs ISO code', () => {
+    expect(computeDiscriminativeScore('€100,00', 'EUR 100.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('£50', 'GBP 50.00')).toBe(1.0);
+    expect(computeDiscriminativeScore('12,50 EUR', '€ 12.50')).toBe(1.0);
+    expect(computeDiscriminativeScore('1.234,56 €', 'EUR 1,234.56')).toBe(1.0);
+    expect(computeDiscriminativeScore('100 €', '€100,00')).toBe(1.0);
+  });
+
+  it('avoids leaking amounts into references or misreading prefix codes after years', () => {
+    const usdTokens = extractDiscriminativeTokens('total 100.00 USD');
+    expect(usdTokens.amounts).toEqual(new Set(['100.00 USD']));
+    expect(usdTokens.references.size).toBe(0);
+
+    const yearPrefixTokens = extractDiscriminativeTokens('invoice 2024 usd 100');
+    expect(yearPrefixTokens.amounts).toEqual(new Set(['100.00 USD']));
+
+    expect(computeDiscriminativeScore('¥1000', 'JPY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('¥1000', 'CNY 1000')).toBe(1.0);
+    expect(computeDiscriminativeScore('JPY 1000', 'CNY 1000')).toBe(0.0);
+  });
+
+  it('keeps $ ambiguous without falsely conflicting with USD, CAD, or AUD', () => {
+    expect(computeDiscriminativeScore('$100', 'USD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'CAD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100', 'AUD 100')).toBe(1.0);
+    expect(computeDiscriminativeScore('$100.00', '100.00 EUR')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', 'EUR 100')).toBe(0.0);
+    expect(computeDiscriminativeScore('$100', '£100')).toBe(0.0);
+
+    const dollarTokens = extractDiscriminativeTokens('$100');
+    const cadTokens = extractDiscriminativeTokens('CAD 100');
+    const eurTokens = extractDiscriminativeTokens('EUR 100');
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, cadTokens)).toBe(1.0);
+    expect(computeDiscriminativeScoreFromTokens(dollarTokens, eurTokens)).toBe(0.0);
+  });
+
+  it('scans adversarial currency and decimal inputs in linear time', () => {
+    const cases = [
+      '111,'.repeat(40_000),
+      '111.'.repeat(40_000),
+      'total ' + '111,'.repeat(40_000),
+      'eur '.repeat(40_000),
+      '€' + '111,'.repeat(40_000) + '1',
+    ];
+    for (const input of cases) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  });
+
+  it('rejects partial prefix matches on 4-decimal unit prices and handles suffix-adjacent currency', () => {
+    expect([...extractDiscriminativeTokens('£1.2345').amounts]).toEqual(['1.2345 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2346').amounts]).toEqual(['1.2346 GBP']);
+    expect(computeDiscriminativeScore('£1.2345', '£1.2346')).toBe(0.0);
+
+    expect([...extractDiscriminativeTokens('quantity 1.00 € 200.00').amounts]).toEqual([
+      '200.00 EUR',
+    ]);
+    expect(computeDiscriminativeScore('quantity 1.00 € 200.00', 'quantity 1.00 € 300.00')).toBe(
+      0.0,
+    );
+  });
+
+  it('scans a 50,000-char dotted digit run ending in a 1-digit segment in linear time', () => {
+    const input = '111.'.repeat(12_000) + '1';
+    const started = performance.now();
+    const tokens = extractDiscriminativeTokens(input);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(tokens.references.size).toBe(0);
+  });
+
+  it('preserves 3-decimal prices without multiplying by 1000 and handles dotted dates after suffix currencies', () => {
+    expect([...extractDiscriminativeTokens('£1.234').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('£1.2340').amounts]).toEqual(['1.234 GBP']);
+    expect([...extractDiscriminativeTokens('KWD 1.234').amounts]).toEqual(['1.234 KWD']);
+    expect([...extractDiscriminativeTokens('€ 1.000.000').amounts]).toEqual(['1000000.00 EUR']);
+    expect(computeDiscriminativeScore('£1.234', '£1.2340')).toBe(1.0);
+    expect(computeDiscriminativeScore('£1.234', '£1234')).toBe(0.0);
+
+    const eurWithDate = extractDiscriminativeTokens('100.00 EUR 01.01.2024');
+    expect([...eurWithDate.amounts]).toEqual(['100.00 EUR']);
+    expect(
+      computeDiscriminativeScore('100.00 EUR 01.01.2024', '200.00 EUR 01.01.2024'),
+    ).toBeLessThan(1.0);
+  });
+
+  it('preserves Indian digit grouping in currency-tagged, standalone, and contextual amounts', () => {
+    expect([...extractDiscriminativeTokens('₹1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,556.78').amounts]).toEqual(['123556.78 INR']);
+    expect([...extractDiscriminativeTokens('₹12,34,567').amounts]).toEqual(['1234567.00 INR']);
+    expect([...extractDiscriminativeTokens('1,23,456.78 INR').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('INR 1,23,456.78').amounts]).toEqual(['123456.78 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,45,678.90').amounts]).toEqual([
+      '12345678.90 INR',
+    ]);
+    expect([...extractDiscriminativeTokens('balance 1,23,456.78 remaining').amounts]).toEqual([
+      '123456.78',
+    ]);
+    expect([...extractDiscriminativeTokens('total 1,23,456.78').amounts]).toEqual(['123456.78']);
+
+    expect(computeDiscriminativeScore('₹1,23,456.78', '₹1,23,556.78')).toBe(0.0);
+    expect(computeDiscriminativeScore('₹1,23,456.78', '1,23,456.78 INR')).toBe(1.0);
+    expect(computeDiscriminativeScore('₹12,34,567', 'INR 1234567.00')).toBe(1.0);
+
+    // 4-decimal preservation and complete-match enforcement on Indian-grouped numbers
+    expect([...extractDiscriminativeTokens('₹1,23,456.7891').amounts]).toEqual(['123456.7891 INR']);
+    expect([...extractDiscriminativeTokens('₹1,23,456.78912').amounts]).toEqual([]);
+    expect([...extractDiscriminativeTokens('₹1,23,456,78').amounts]).toEqual([]);
+
+    // Suffix currency interaction and dotted date following Indian amount
+    expect([...extractDiscriminativeTokens('quantity 1.00 ₹ 1,23,456.78').amounts]).toEqual([
+      '123456.78 INR',
+    ]);
+    const inrWithDate = extractDiscriminativeTokens('1,23,456.78 INR 01.01.2024');
+    expect([...inrWithDate.amounts]).toEqual(['123456.78 INR']);
+    expect(
+      computeDiscriminativeScore('1,23,456.78 INR 01.01.2024', '2,23,456.78 INR 01.01.2024'),
+    ).toBeLessThan(1.0);
+
+    // Adversarial 2-digit comma runs remain linear-time
+    for (const input of ['₹' + '11,'.repeat(40_000) + '1', 'total ' + '11,'.repeat(40_000)]) {
+      const started = performance.now();
+      extractDiscriminativeTokens(input);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
   });
 });

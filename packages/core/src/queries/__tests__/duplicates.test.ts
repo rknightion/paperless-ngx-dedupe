@@ -983,7 +983,7 @@ describe('getDuplicateGroup', () => {
         expect.objectContaining({
           documentId: 'doc-2',
           shared: expect.arrayContaining([
-            expect.objectContaining({ category: 'amount', values: ['1234.56'] }),
+            expect.objectContaining({ category: 'amount', values: ['1234.56 GBP'] }),
             expect.objectContaining({ category: 'identifier', values: ['inv2024001'] }),
           ]),
           differences: expect.arrayContaining([
@@ -1023,7 +1023,7 @@ describe('getDuplicateGroup', () => {
 
     expect(result?.matchExplanation?.comparisons[0].shared).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ category: 'amount', values: ['25.00'] }),
+        expect.objectContaining({ category: 'amount', values: ['25.00 GBP'] }),
         expect.objectContaining({ category: 'reference', values: ['12345678'] }),
       ]),
     );
