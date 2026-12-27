@@ -39,3 +39,36 @@ export function resolveDuplicateShortcut(
   if (event.key === 'p' && state.canSetPrimary) return 'primary';
   return null;
 }
+
+export type InboxPagingDirection = 'next' | 'previous';
+
+export interface InboxPagingShortcutState {
+  dialogOpen: boolean;
+  selectedCount: number;
+  busy: boolean;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+/** Resolve Left/Right inbox paging only when idle with no selection or open dialog. */
+export function resolveInboxPagingAction(
+  event: ShortcutEventLike,
+  state: InboxPagingShortcutState,
+): InboxPagingDirection | null {
+  if (
+    state.dialogOpen ||
+    state.selectedCount > 0 ||
+    state.busy ||
+    isShortcutModifierBlocked(event)
+  ) {
+    return null;
+  }
+  const target = event.target;
+  const tagName = target?.tagName?.toUpperCase() ?? '';
+  if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName)) {
+    return null;
+  }
+  if (event.key === 'ArrowRight' && state.hasNext) return 'next';
+  if (event.key === 'ArrowLeft' && state.hasPrevious) return 'previous';
+  return null;
+}

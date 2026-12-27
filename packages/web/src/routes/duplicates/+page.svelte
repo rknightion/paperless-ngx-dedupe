@@ -6,12 +6,17 @@
     type UndoDeletionRun,
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
+  import { untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
   import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
   import BulkDeletePreview from '$lib/components/duplicates/BulkDeletePreview.svelte';
+  import {
+    pruneSelectedGroupIds,
+    resolveBatchStatusFeedback,
+  } from '$lib/components/duplicates/duplicate-inbox-state';
   import DuplicateInboxFilters from '$lib/components/duplicates/DuplicateInboxFilters.svelte';
   import DuplicateInboxList from '$lib/components/duplicates/DuplicateInboxList.svelte';
   import { trackCsvExported, trackDuplicatesBulkAction, trackPurgeDeleted } from '$lib/faro-events';
@@ -44,29 +49,46 @@
     };
   });
 
+  let lastUrlSearch = page.url.search;
+
   $effect(() => {
-    void data.groups;
-    void page.url.search;
-    selectedIds = new Set();
-    showDeletePreview = false;
+    const currentSearch = page.url.search;
+    const currentGroups = data.groups;
+    if (currentSearch !== lastUrlSearch) {
+      lastUrlSearch = currentSearch;
+      selectedIds = new Set();
+      showDeletePreview = false;
+      return;
+    }
+    const currentSelected = untrack(() => selectedIds);
+    const nextSelected = pruneSelectedGroupIds(currentSelected, currentGroups);
+    if (nextSelected.size !== currentSelected.size) {
+      selectedIds = nextSelected;
+      if (nextSelected.size === 0) {
+        showDeletePreview = false;
+      }
+    }
   });
 
   async function batchStatus(status: 'false_positive' | 'ignored') {
+    if (isSubmitting || selectedIds.size === 0) return;
+    const requestedIds = [...selectedIds];
     isSubmitting = true;
     actionFeedback = null;
-    trackDuplicatesBulkAction(status, selectedIds.size);
+    trackDuplicatesBulkAction(status, requestedIds.length);
     try {
       const response = await fetch('/api/v1/batch/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupIds: [...selectedIds], status }),
+        body: JSON.stringify({ groupIds: requestedIds, status }),
       });
       const body = await response.json();
       if (!response.ok) {
         actionFeedback = { type: 'error', message: body.error?.message ?? 'Action failed' };
         return;
       }
-      actionFeedback = { type: 'success', message: body.message ?? 'Action completed' };
+      const updated = typeof body.data?.updated === 'number' ? body.data.updated : 0;
+      actionFeedback = resolveBatchStatusFeedback(updated, requestedIds.length);
       selectedIds = new Set();
       await invalidateAll();
     } catch {
@@ -256,6 +278,7 @@
     paginationMode={data.paginationMode}
     nextCursor={data.nextCursor}
     {selectedIds}
+    busy={isSubmitting}
     onselectionchange={(ids) => (selectedIds = ids)}
     onpreview={(group) => (previewGroup = group)}
   />
@@ -295,8 +318,9 @@
       </Button>
       <button
         type="button"
+        disabled={isSubmitting}
         onclick={() => (selectedIds = new Set())}
-        class="text-on-inverse hover:text-on-inverse/80 text-sm underline"
+        class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
       >
         Clear selection
       </button>

@@ -2,6 +2,8 @@
   import { type CompletedDeletionRun } from '@paperless-dedupe/core';
   import ConfidenceLegend from '../ui/ConfidenceLegend.svelte';
   import UndoDeletion from './UndoDeletion.svelte';
+  import { isDuplicateGroupSelectable } from './duplicate-inbox-state';
+  import { resolveInboxPagingAction } from './duplicate-keyboard';
   import { SvelteMap } from 'svelte/reactivity';
   import { browser } from '$app/env';
   import { page } from '$app/state';
@@ -33,6 +35,7 @@
     paginationMode: 'inbox' | 'legacy';
     nextCursor?: string | null;
     selectedIds: Set<string>;
+    busy?: boolean;
     onselectionchange: (ids: Set<string>) => void;
     onpreview: (group: Group) => void;
   }
@@ -46,6 +49,7 @@
     paginationMode,
     nextCursor,
     selectedIds,
+    busy = false,
     onselectionchange,
     onpreview,
   }: Props = $props();
@@ -59,7 +63,10 @@
     groups.some((group) => group.status === 'deleted' && runByGroup.has(group.id)),
   );
 
-  let allSelected = $derived(groups.length > 0 && selectedIds.size === groups.length);
+  const selectableGroups = $derived(groups.filter(isDuplicateGroupSelectable));
+  const allSelected = $derived(
+    selectableGroups.length > 0 && selectableGroups.every((group) => selectedIds.has(group.id)),
+  );
   let cursorPreviousHref = $state('');
   let cursorHistoryReady = $state(false);
   const CURSOR_HISTORY_KEY = 'paperless-dedupe:duplicate-cursor-predecessors';
@@ -133,6 +140,8 @@
   );
 
   function toggle(id: string) {
+    const group = groups.find((entry) => entry.id === id);
+    if (!group || !isDuplicateGroupSelectable(group)) return;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
@@ -141,41 +150,41 @@
   }
 
   function toggleAll() {
-    onselectionchange(allSelected ? new Set() : new Set(groups.map((group) => group.id)));
+    onselectionchange(allSelected ? new Set() : new Set(selectableGroups.map((group) => group.id)));
   }
 
-  function isTyping(target: EventTarget | null): boolean {
-    return (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement ||
-      (target instanceof HTMLElement && target.isContentEditable)
-    );
-  }
+  const effectivePreviousHref = $derived(
+    previousHref || (paginationMode === 'inbox' ? cursorPreviousHref : ''),
+  );
 
   function handleShortcut(event: KeyboardEvent) {
-    if (document.querySelector('dialog[open]')) return;
-    if (
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      isTyping(event.target)
-    ) {
-      return;
-    }
-    if (event.key === 'ArrowRight' && nextHref) {
+    const direction = resolveInboxPagingAction(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        repeat: event.repeat,
+        isComposing: event.isComposing,
+        defaultPrevented: event.defaultPrevented,
+        target: event.target instanceof HTMLElement ? event.target : null,
+      },
+      {
+        dialogOpen: Boolean(document.querySelector('dialog[open]')),
+        selectedCount: selectedIds.size,
+        busy,
+        hasNext: Boolean(nextHref),
+        hasPrevious: Boolean(effectivePreviousHref),
+      },
+    );
+    if (direction === 'next' && nextHref) {
       event.preventDefault();
       rememberCursorPredecessor(nextHref);
       window.location.assign(nextHref);
-    } else if (event.key === 'ArrowLeft') {
-      if (previousHref) {
-        event.preventDefault();
-        window.location.assign(previousHref);
-      } else if (paginationMode === 'inbox' && cursorPreviousHref) {
-        event.preventDefault();
-        window.location.assign(cursorPreviousHref);
-      }
+    } else if (direction === 'previous' && effectivePreviousHref) {
+      event.preventDefault();
+      window.location.assign(effectivePreviousHref);
     }
   }
 
@@ -210,6 +219,7 @@
             <input
               type="checkbox"
               checked={allSelected}
+              disabled={busy || selectableGroups.length === 0}
               onchange={toggleAll}
               aria-label="Select all groups on this page"
             />
@@ -225,7 +235,7 @@
       <tbody>
         {#each groups as group (group.id)}
           {@const run = runByGroup.get(group.id)}
-          {@const selected = selectedIds.has(group.id)}
+          {@const selected = isDuplicateGroupSelectable(group) && selectedIds.has(group.id)}
           <tr
             class="border-soft border-b last:border-b-0 {selected
               ? 'bg-selected'
@@ -236,13 +246,16 @@
                 ? 'shadow-[inset_2px_0_0_var(--color-accent)]'
                 : ''}"
             >
-              <input
-                type="checkbox"
-                checked={selected}
-                onchange={() => toggle(group.id)}
-                onclick={(event) => event.stopPropagation()}
-                aria-label="Select {group.primaryDocumentTitle ?? 'untitled group'}"
-              />
+              {#if isDuplicateGroupSelectable(group)}
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  disabled={busy}
+                  onchange={() => toggle(group.id)}
+                  onclick={(event) => event.stopPropagation()}
+                  aria-label="Select {group.primaryDocumentTitle ?? 'untitled group'}"
+                />
+              {/if}
             </td>
             <td class="text-ink w-full max-w-0 truncate px-3 py-1.5">
               <a

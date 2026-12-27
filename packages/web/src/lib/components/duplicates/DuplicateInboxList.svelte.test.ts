@@ -74,4 +74,34 @@ describe('DuplicateInboxList selection rendering', () => {
       /<input[^>]*disabled[^>]*aria-label="Select all groups on this page"|<input[^>]*aria-label="Select all groups on this page"[^>]*disabled/,
     );
   });
+
+  it('disables row and header selection checkboxes while busy', () => {
+    const { body } = render(DuplicateInboxList, {
+      props: {
+        groups: [
+          {
+            ...baseGroup,
+            id: 'group-pending',
+            primaryDocumentTitle: 'Pending Group',
+            status: 'pending',
+          },
+        ],
+        total: 1,
+        limit: 25,
+        offset: 0,
+        paginationMode: 'inbox',
+        selectedIds: new Set<string>(['group-pending']),
+        busy: true,
+        onselectionchange: () => {},
+        onpreview: () => {},
+      },
+    });
+
+    expect(body).toMatch(
+      /<input[^>]*disabled[^>]*aria-label="Select all groups on this page"|<input[^>]*aria-label="Select all groups on this page"[^>]*disabled/,
+    );
+    expect(body).toMatch(
+      /<input[^>]*disabled[^>]*aria-label="Select Pending Group"|<input[^>]*aria-label="Select Pending Group"[^>]*disabled/,
+    );
+  });
 });
