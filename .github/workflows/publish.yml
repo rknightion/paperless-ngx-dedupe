@@ -32,7 +32,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@3d77032df47706a708540206e0ed9b9fabe2661a # v1.68.1
+    uses: rknightion/.github/.github/workflows/container-publish.yml@4c357ce7cfb8d9b7f6282fd66125ec065daa7458 # v1.69.1
     with:
       release-tag: ${{ inputs.release_tag }}
       checkout-ref: ${{ inputs.checkout-ref }}
