@@ -251,8 +251,20 @@ export async function runAnalysis(
           batchSucceededIds.add(doc.id);
         }
 
+        const versionRebuildIds = !force
+          ? docsNeedingContent.filter((d) => d.processingStatus !== 'pending').map((d) => d.id)
+          : [];
+
         if (pendingSignatures.length > 0 || obsoleteSignatureIds.length > 0) {
           db.transaction((tx) => {
+            // Keep rebuilt/invalidated documents pending until Stage 9 completes so an
+            // interrupted upgrade run retains its reconciliation scope on the next run.
+            if (versionRebuildIds.length > 0) {
+              tx.update(document)
+                .set({ processingStatus: 'pending' })
+                .where(inArray(document.id, versionRebuildIds))
+                .run();
+            }
             if (obsoleteSignatureIds.length > 0) {
               tx.delete(documentSignature)
                 .where(inArray(documentSignature.documentId, obsoleteSignatureIds))
