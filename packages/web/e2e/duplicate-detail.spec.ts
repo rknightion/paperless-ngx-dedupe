@@ -647,6 +647,7 @@ test.describe('Duplicate review shortcuts', () => {
     await expect(page.getByText('2/2', { exact: true })).toBeVisible();
 
     // Trigger a member action error and a group action error on group 2
+    const alerts = page.getByRole('main').getByRole('alert');
     await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/members/*`, (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
     );
@@ -655,22 +656,20 @@ test.describe('Duplicate review shortcuts', () => {
       .getByRole('dialog', { name: 'Remove from Group', exact: true })
       .getByRole('button', { name: 'Remove', exact: true })
       .click();
-    await expect(page.getByRole('main').getByRole('alert')).toContainText(
-      'Failed to remove member',
-    );
+    await expect(alerts).toContainText('Failed to remove member');
 
     await page.route(`**/api/v1/duplicates/${seed.groupIds[1]}/status`, (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
     );
     await page.getByRole('button', { name: 'Not a Duplicate', exact: true }).click();
-    await expect(page.getByRole('main').getByRole('alert')).toContainText(
-      'Failed to update status',
-    );
+    await expect(alerts.filter({ hasText: 'Failed to update status' })).toBeVisible();
+    await expect(alerts.filter({ hasText: 'Failed to remove member' })).toBeVisible();
+    await expect(alerts).toHaveCount(2);
 
     // Skip to group 3 (2 members): errors and prior secondary index must not leak
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
     await expect(page).toHaveURL(`/duplicates/${seed.groupIds[2]}?returnParams=`);
-    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+    await expect(alerts).toHaveCount(0);
     await expect(
       page.getByRole('article', { name: 'Compared Document', exact: true }),
     ).toContainText('Test Document 7');
