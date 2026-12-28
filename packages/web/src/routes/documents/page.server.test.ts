@@ -127,6 +127,22 @@ describe('documents page load', () => {
     expect(mocks.getDataQualityInsights).not.toHaveBeenCalled();
   });
 
+  it('links to the public Paperless URL when one is set', async () => {
+    const result = await load({
+      url: new URL('http://localhost/documents'),
+      locals: {
+        db: {},
+        config: {
+          PAPERLESS_URL: 'http://paperless.internal',
+          PAPERLESS_PUBLIC_URL: 'https://paperless.example.test',
+          AI_ENABLED: true,
+        },
+      },
+    } as never);
+
+    expect(result).toMatchObject({ paperlessUrl: 'https://paperless.example.test' });
+  });
+
   it('rejects unsafe, unknown, offset, and invalid cursor URL state in explicit library mode', async () => {
     for (const suffix of ['unexpected=private-value', 'offset=25', 'cursor=not-a-cursor']) {
       await expect(

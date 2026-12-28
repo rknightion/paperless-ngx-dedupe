@@ -22,6 +22,16 @@ const configSchema = z
   .object({
     DATABASE_URL: z.string().default('./data/paperless-ngx-dedupe.db'),
     PAPERLESS_URL: z.url({ error: 'PAPERLESS_URL must be a valid URL' }),
+    // Only for links opened in the browser; API calls always use PAPERLESS_URL.
+    PAPERLESS_PUBLIC_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .url({
+          protocol: /^https?$/,
+          error: 'PAPERLESS_PUBLIC_URL must be an absolute http or https URL',
+        })
+        .optional(),
+    ),
     PAPERLESS_API_TOKEN: z.string().optional(),
     PAPERLESS_READ_ONLY: z
       .string()
@@ -141,6 +151,13 @@ const configSchema = z
   });
 
 export type AppConfig = z.infer<typeof configSchema>;
+
+/** Base URL for links to Paperless-NGX that the browser follows, without a trailing slash. */
+export function paperlessLinkUrl(
+  config: Pick<AppConfig, 'PAPERLESS_URL' | 'PAPERLESS_PUBLIC_URL'>,
+): string {
+  return (config.PAPERLESS_PUBLIC_URL ?? config.PAPERLESS_URL).replace(/\/+$/, '');
+}
 
 export function parseConfig(env: Record<string, string | undefined>): AppConfig {
   const result = configSchema.safeParse(env);

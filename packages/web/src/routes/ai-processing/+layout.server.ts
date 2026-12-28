@@ -1,4 +1,10 @@
-import { getAiStats, getAiConfig, listJobs, JobType } from '@paperless-dedupe/core';
+import {
+  getAiStats,
+  getAiConfig,
+  listJobs,
+  JobType,
+  paperlessLinkUrl,
+} from '@paperless-dedupe/core';
 import type { LayoutServerLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
 
@@ -15,6 +21,6 @@ export const load: LayoutServerLoad = async ({ locals }) => {
     stats,
     aiConfig,
     activeJob: jobs.find((j) => j.status === 'running' || j.status === 'pending') ?? null,
-    paperlessUrl: locals.config.PAPERLESS_URL.replace(/\/+$/, ''),
+    paperlessUrl: paperlessLinkUrl(locals.config),
   };
 };

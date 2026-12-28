@@ -5,6 +5,7 @@ import {
   getNextDuplicateGroupId,
   getPreviousDuplicateGroupId,
   duplicateInboxQuerySchema,
+  paperlessLinkUrl,
 } from '@paperless-dedupe/core';
 import { createPaperlessMediaUrl } from '$lib/server/paperless-auth';
 import type { PageServerLoad } from './$types';
@@ -69,7 +70,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     nextGroupId,
     previousGroupId,
     mediaByDocumentId,
-    paperlessUrl: locals.config.PAPERLESS_URL,
+    paperlessUrl: paperlessLinkUrl(locals.config),
     weights: {
       jaccard: dedupConfig.confidenceWeightJaccard,
       fuzzy: dedupConfig.confidenceWeightFuzzy,

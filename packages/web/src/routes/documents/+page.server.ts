@@ -1,4 +1,4 @@
-import { getDocumentStats } from '@paperless-dedupe/core';
+import { getDocumentStats, paperlessLinkUrl } from '@paperless-dedupe/core';
 import { getDataQualityInsights } from '@paperless-dedupe/core/queries/data-quality';
 import { listDocumentLibrary } from '@paperless-dedupe/core/queries/documents';
 import { documentLibraryQuerySchema } from '@paperless-dedupe/core/queries/types';
@@ -8,7 +8,7 @@ import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
   const stats = getDocumentStats(locals.db);
-  const paperlessUrl = locals.config.PAPERLESS_URL;
+  const paperlessUrl = paperlessLinkUrl(locals.config);
   const aiEnabled = locals.config.AI_ENABLED;
 
   if (!url.searchParams.has('library')) {
