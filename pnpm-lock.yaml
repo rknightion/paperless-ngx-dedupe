@@ -3101,8 +3101,8 @@ packages:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
-  tar@8.2.2:
-    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   thread-stream@4.2.1:
@@ -3648,7 +3648,7 @@ snapshots:
   '@grafana/faro-bundlers-shared@0.13.3':
     dependencies:
       ansis: 4.6.1
-      tar: 8.2.2
+      tar: 8.2.3
       undici: 8.14.1
 
   '@grafana/faro-core@2.18.0':
@@ -5779,7 +5779,7 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  tar@8.2.2: {}
+  tar@8.2.3: {}
 
   thread-stream@4.2.1:
     dependencies:
