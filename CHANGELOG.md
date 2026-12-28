@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.8.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.7.0...v1.8.0) (2026-12-28)
+
+
+### Features
+
+* add PAPERLESS_PUBLIC_URL for browser links to Paperless-NGX ([#1484](https://github.com/rknightion/paperless-ngx-dedupe/issues/1484)) ([1654713](https://github.com/rknightion/paperless-ngx-dedupe/commit/1654713b0a02de36866a438a8b99904558adeb11))
+
+
+### Miscellaneous
+
+* **deps:** lock file maintenance ([#1476](https://github.com/rknightion/paperless-ngx-dedupe/issues/1476)) ([096f128](https://github.com/rknightion/paperless-ngx-dedupe/commit/096f1280cd44c8153482aadae13c7a969ec58af5))
+* **deps:** lock file maintenance ([#1482](https://github.com/rknightion/paperless-ngx-dedupe/issues/1482)) ([14b8003](https://github.com/rknightion/paperless-ngx-dedupe/commit/14b800387e45d8dc0e2c0ef5c02240d470cc6d96))
+* **deps:** update rknightion/.github action to v1.69.4 ([#1470](https://github.com/rknightion/paperless-ngx-dedupe/issues/1470)) ([fea5a48](https://github.com/rknightion/paperless-ngx-dedupe/commit/fea5a48c48ff367218c6dd92baffe3319d476a4c))
+* **deps:** update rknightion/.github action to v1.69.5 ([#1472](https://github.com/rknightion/paperless-ngx-dedupe/issues/1472)) ([55d86de](https://github.com/rknightion/paperless-ngx-dedupe/commit/55d86deb74b986131af73f6a1685877420a88f20))
+* **deps:** update rknightion/.github action to v1.69.7 ([#1473](https://github.com/rknightion/paperless-ngx-dedupe/issues/1473)) ([92652fe](https://github.com/rknightion/paperless-ngx-dedupe/commit/92652fe3f1b5b1b7a9250d82d3c7157c084e4391))
+
+
+### Documentation
+
+* explain duplicate review and scheduling ([#1474](https://github.com/rknightion/paperless-ngx-dedupe/issues/1474)) ([07194d6](https://github.com/rknightion/paperless-ngx-dedupe/commit/07194d65c58e27a8f6cc3134a38a34d2cb9f1924))
+
+
+### Tests
+
+* **e2e:** derive the comparison fallback from member order ([#1492](https://github.com/rknightion/paperless-ngx-dedupe/issues/1492)) ([5246739](https://github.com/rknightion/paperless-ngx-dedupe/commit/5246739cd4157a02f102f0ef547eb81393e74714))
+
 ## [1.7.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.6.0...v1.7.0) (2026-12-27)
 
 
