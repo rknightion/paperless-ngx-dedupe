@@ -45,7 +45,7 @@ jobs:
       contents: write      # create the RC tag and the GitHub prerelease
       pull-requests: read  # find the open release-please PR
       checks: read         # poll ci-success for this commit
-    uses: rknightion/.github/.github/workflows/auto-rc.yml@61247492823cb231400390e041f7221e23783f04 # v1.69.12
+    uses: rknightion/.github/.github/workflows/auto-rc.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
     with:
       # Under workflow_run, github.sha is the DEFAULT BRANCH HEAD, not the
       # commit CI ran on — it races ahead on rapid pushes. head_sha is the
