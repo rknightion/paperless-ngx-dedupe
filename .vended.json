@@ -30,13 +30,13 @@
     ".github/privacy/identifier-patterns.txt": "85cadcfb81ec1dae95543723e6d6eed80fcbd0a4eed4ce2f9ec32acecd42971f",
     ".github/privacy/sweep": "127d79e73608c30551cf6f9a76dd3e7ee9a721a3043b08bcc3d0d5d99045f6bb",
     ".github/pull_request_template.md": "a458cc1facb3ab840c57679080217cb8f23e6c291af3c76abe81c7553f96b529",
-    ".grafana/Dockerfile": "fb75885e209be2eb96ff6d138bf877df8fd4594979aef5b31ebf44eb1a1ba10c",
+    ".grafana/Dockerfile": "d20e8c53fbd13f504b172b5b26f2d442741414ffc453db83bbaada60a276133e",
     "AGENTS.md": "19d3ec5ffe32b1b68959b4edf519a8fb436f4d6e79592c2547d1980d7110f124",
     "CONTRIBUTING.md": "3836339ee70c24b0385eb67ca7df6e6d70c2d4ae2ca8c5953e29a2baeba670fb",
     "DESIGN.md": "e31e7a05e717e5665330bfffec5b166866b7689a99f1fc917c597242e639c1b6"
   },
   "ref": "main",
   "schema": 1,
-  "sha": "d6892f0c74e34e99acbca04f16ddd379195a7d75",
+  "sha": "5743b024a1bf5b71a7fe4eee41cbd9af54f6cbc0",
   "source": "rknightion/.github"
 }
