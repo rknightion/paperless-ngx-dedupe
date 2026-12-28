@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.8.0...v1.9.0) (2026-12-28)
+
+
+### Features
+
+* show the public Paperless URL on the settings page ([#1493](https://github.com/rknightion/paperless-ngx-dedupe/issues/1493)) ([1b8bb3a](https://github.com/rknightion/paperless-ngx-dedupe/commit/1b8bb3af8fd06f75fed4537374cae96fd8ab1238))
+
 ## [1.8.0](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.7.0...v1.8.0) (2026-12-28)
 
 
