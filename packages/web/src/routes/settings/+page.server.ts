@@ -21,6 +21,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     dedupConfig,
     connection: {
       url: locals.config.PAPERLESS_URL,
+      publicUrl: locals.config.PAPERLESS_PUBLIC_URL,
       apiToken: { configured: Boolean(locals.config.PAPERLESS_API_TOKEN) },
       username: { configured: Boolean(locals.config.PAPERLESS_USERNAME) },
       password: { configured: Boolean(locals.config.PAPERLESS_PASSWORD) },
