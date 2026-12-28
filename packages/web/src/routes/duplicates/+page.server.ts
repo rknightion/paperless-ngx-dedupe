@@ -6,6 +6,7 @@ import {
   paginationSchema,
   duplicateInboxQuerySchema,
   duplicateGroupFiltersSchema,
+  paperlessLinkUrl,
 } from '@paperless-dedupe/core';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
@@ -47,7 +48,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
       queueCounts: page.counts,
       query: page.query,
       filters: page.query,
-      paperlessUrl: locals.config.PAPERLESS_URL,
+      paperlessUrl: paperlessLinkUrl(locals.config),
       deletedGroupCount: page.totalDeleted,
     };
   }
@@ -87,7 +88,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     offset: result.offset,
     paginationMode: 'legacy' as const,
     filters: filtersResult.data,
-    paperlessUrl: locals.config.PAPERLESS_URL,
+    paperlessUrl: paperlessLinkUrl(locals.config),
     deletedGroupCount: stats.deletedGroups,
   };
 };

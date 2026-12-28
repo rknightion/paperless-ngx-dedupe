@@ -427,6 +427,7 @@ const entries: InternalRegistryEntry[] = [
   environmentEntry('PAPERLESS_METRICS_COLLECTORS', 'string', 'observability', false),
   environmentEntry('PAPERLESS_METRICS_ENABLED', 'boolean', 'observability', false, false),
   environmentEntry('PAPERLESS_PASSWORD', 'string', 'paperless', true),
+  environmentEntry('PAPERLESS_PUBLIC_URL', 'string', 'paperless', true),
   environmentEntry('PAPERLESS_URL', 'string', 'paperless', true),
   environmentEntry('PAPERLESS_USERNAME', 'string', 'paperless', true),
   environmentEntry('PORT', 'integer', 'advanced', false, 3000),

@@ -138,7 +138,7 @@ export type {
 } from './review/mutation-plans.js';
 
 // Config
-export { parseConfig } from './config.js';
+export { paperlessLinkUrl, parseConfig } from './config.js';
 
 // Maintenance
 export { pruneExpiredReviewState } from './maintenance/prune.js';
