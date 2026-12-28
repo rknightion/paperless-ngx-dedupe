@@ -708,8 +708,14 @@ test.describe('Duplicate review shortcuts', () => {
       primary.documentId < tracked.documentId ? secondaries[2] : secondaries[0];
     const expectedAfterPromoteCount = primary.documentId < tracked.documentId ? '3/3' : '1/3';
     const expectedAfterRemoveCount = primary.documentId < tracked.documentId ? '2/2' : '1/2';
+    // Secondaries sort by document ID, which is random per seed, so the demoted primary can land on
+    // either side of the untouched secondary once the tracked document is removed.
+    const remaining = [
+      primary,
+      primary.documentId < tracked.documentId ? secondaries[0] : secondaries[2],
+    ].sort((a, b) => (a.documentId < b.documentId ? -1 : 1));
     const expectedAfterRemoveTitle =
-      primary.documentId < tracked.documentId ? secondaries[0].title : secondaries[2].title;
+      primary.documentId < tracked.documentId ? remaining[1].title : remaining[0].title;
 
     await page.goto(`/duplicates/${seed.groupIds[1]}`);
     await expect(page.getByText('Loading file metadata…')).toBeHidden();
