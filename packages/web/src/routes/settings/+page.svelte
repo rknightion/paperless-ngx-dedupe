@@ -778,6 +778,16 @@
         readonly
         class="sm:col-span-2"
       />
+      {#if data.connection.publicUrl}
+        <TextField
+          id="paperless-public-url"
+          label="Public URL"
+          type="url"
+          value={data.connection.publicUrl}
+          readonly
+          class="sm:col-span-2"
+        />
+      {/if}
       <div class="sm:col-span-2">
         <p class="text-muted text-xs">
           Authentication: {data.connection.apiToken.configured ||
