@@ -181,7 +181,10 @@
 </svelte:head>
 
 <div
-  class={['duplicates-page space-y-4', { 'has-bulk-actions': selectedIds.size > 0 }]}
+  class={[
+    'duplicates-page space-y-4',
+    { 'has-bulk-actions': selectedIds.size > 0 || deleteProgress },
+  ]}
   style:--bulk-actions-height={`${bulkActionsHeight}px`}
 >
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -268,6 +271,7 @@
   <DuplicateInboxFilters
     paginationMode={data.paginationMode}
     queue={data.query?.queue ?? 'pending'}
+    busy={isSubmitting}
     onfilterchange={() => {
       selectedIds = new Set();
       showDeletePreview = false;
@@ -288,53 +292,56 @@
     onpreview={(group) => (previewGroup = group)}
   />
 
-  {#if selectedIds.size > 0}
+  {#if selectedIds.size > 0 || deleteProgress}
     <!-- Pinned to the bottom edge of the content region, on the inverse surface. -->
-    <section
+    <div
       class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5 [--focus-ring:var(--color-on-inverse)]"
-      aria-label="Bulk actions"
       bind:offsetHeight={bulkActionsHeight}
     >
-      <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={isSubmitting}
-        onclick={() => batchStatus('false_positive')}
-      >
-        Not Duplicates
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={isSubmitting}
-        onclick={() => batchStatus('ignored')}
-      >
-        Keep All
-      </Button>
-      <Button
-        variant="destructive"
-        size="sm"
-        disabled={readOnly || isSubmitting}
-        title={readOnly ? 'Paperless is read-only' : undefined}
-        onclick={() => (showDeletePreview = true)}
-      >
-        Delete Non-Primary
-      </Button>
-      <button
-        type="button"
-        disabled={isSubmitting}
-        onclick={() => (selectedIds = new Set())}
-        class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        Clear selection
-      </button>
+      {#if selectedIds.size > 0}
+        <section class="flex flex-wrap items-center gap-3" aria-label="Bulk actions">
+          <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isSubmitting}
+            onclick={() => batchStatus('false_positive')}
+          >
+            Not Duplicates
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isSubmitting}
+            onclick={() => batchStatus('ignored')}
+          >
+            Keep All
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={readOnly || isSubmitting}
+            title={readOnly ? 'Paperless is read-only' : undefined}
+            onclick={() => (showDeletePreview = true)}
+          >
+            Delete Non-Primary
+          </Button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onclick={() => (selectedIds = new Set())}
+            class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Clear selection
+          </button>
+        </section>
+      {/if}
       {#if deleteProgress}
         <span class="font-mono text-xs tabular-nums" role="status">
           {deleteProgress.message || `${Math.round(deleteProgress.progress * 100)}%`}
         </span>
       {/if}
-    </section>
+    </div>
   {/if}
 </div>
 

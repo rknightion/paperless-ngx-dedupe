@@ -196,6 +196,7 @@
   }
 
   function changePageSize(event: Event) {
+    if (busy) return;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const params = new URLSearchParams(page.url.searchParams.toString());
     params.set('limit', (event.target as HTMLSelectElement).value);
@@ -348,17 +349,9 @@
       {/if}
     </span>
     <div class="flex items-center gap-2">
-      {#if previousHref}
+      {#if !busy && effectivePreviousHref}
         <a
-          href={previousHref}
-          data-sveltekit-reload
-          class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
-        >
-          Previous
-        </a>
-      {:else if paginationMode === 'inbox' && cursorPreviousHref}
-        <a
-          href={cursorPreviousHref}
+          href={effectivePreviousHref}
           data-sveltekit-reload
           class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
         >
@@ -372,7 +365,7 @@
           Previous
         </button>
       {/if}
-      {#if nextHref}
+      {#if !busy && nextHref}
         <a
           href={nextHref}
           data-sveltekit-reload
@@ -392,6 +385,7 @@
       <label class="sr-only" for="duplicate-page-size">Groups per page</label>
       <select
         id="duplicate-page-size"
+        disabled={busy}
         onchange={changePageSize}
         value={String(limit)}
         class="border-border-hover bg-surface-raised text-ink h-7 rounded-sm border px-2 font-mono text-sm"
