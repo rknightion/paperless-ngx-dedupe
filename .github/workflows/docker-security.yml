@@ -2,6 +2,29 @@ name: Docker Security
 on:
   push:
     branches: [main]
+    paths:
+      - 'Dockerfile*'
+      - '**/Dockerfile*'
+      - '**/*.dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/docker-security.yml'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.mjs'
+      - '**/*.cjs'
+      - '**/*.svelte'
+      - 'package.json'
+      - '**/package.json'
+      - 'package-lock.json'
+      - '**/package-lock.json'
+      - 'pnpm-lock.yaml'
+      - '**/pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - 'docker-entrypoint.sh'
+      - 'packages/**'
   schedule:
     - cron: '30 5 * * 1'
   workflow_dispatch:
