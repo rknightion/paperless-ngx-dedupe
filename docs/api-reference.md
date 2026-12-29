@@ -243,6 +243,9 @@ Optional JSON body:
 { "force": true }
 ```
 
+`force: true` requests a full rebuild. A normal request also rebuilds automatically when the
+last analysis is stale; see [Deduplication settings](configuration.md#deduplication-settings).
+
 Response (202):
 
 ```json
@@ -395,7 +398,9 @@ or:
 Returns the safe mutable config map with `meta.registry`. Read-only keys, including credentials
 and environment-owned connection settings, and unknown keys are rejected with
 `400 VALIDATION_FAILED`. Bodies are strict single-key or batch objects; duplicate JSON keys
-and invalid values are also rejected.
+and invalid values are also rejected. Deduplication updates are validated against the merged
+effective settings, including the band and weight constraints. An invalid batch writes none of
+its settings.
 
 ### POST /api/v1/config/test-connection
 
@@ -442,9 +447,14 @@ Updates dedup config (partial).
 - `confidenceWeightJaccard` + `confidenceWeightFuzzy` must sum to 100
 - `discriminativePenaltyStrength` is independent (0..100)
 
-If weight or penalty keys change, `meta.recalculatedGroups` is included. If any LSH/threshold parameters change in a way that makes the current analysis stale, `meta.analysisStale` is included.
+If a weight or penalty value changes, `meta.recalculatedGroups` counts pending groups whose
+scores changed. If the values are unchanged, it is omitted. `meta.analysisStale` is `true`
+when the current analysis is stale. See [Deduplication settings](configuration.md#deduplication-settings)
+for rebuild behaviour.
 
-Legacy field name `confidenceWeightDiscriminative` is accepted and automatically converted to `discriminativePenaltyStrength`.
+Legacy field name `confidenceWeightDiscriminative` is accepted and converted to
+`discriminativePenaltyStrength` unless the latter is supplied. When the legacy field accompanies
+either base weight, the two base weights are rescaled to sum to 100.
 
 ```json
 {
@@ -1542,7 +1552,7 @@ Successful downloads have private, non-storing cache headers and no `data` envel
 
 ### GET /api/v1/export/config.json
 
-Downloads config backup JSON.
+Downloads config backup JSON with version `1.1`.
 
 ### GET /api/v1/export/decisions.json
 
@@ -1577,7 +1587,7 @@ Use a strict JSON wrapper:
 {
   "mode": "preview",
   "backup": {
-    "version": "1.0",
+    "version": "1.1",
     "exportedAt": "2030-01-01T00:00:00.000Z",
     "appConfig": {},
     "dedupConfig": {}
@@ -1587,9 +1597,11 @@ Use a strict JSON wrapper:
 
 Use an exported backup for real restores. Backup `version` must be a string beginning `1.`;
 `exportedAt` is a string, `appConfig` is a key/value object and `dedupConfig` follows the
-deduplication configuration schema. Preview returns `data`
+deduplication configuration schema. For legacy band migration on import, see
+[Deduplication settings](configuration.md#deduplication-settings). Preview returns `data`
 with normalized `appConfig`, `deprecatedKeys`, `droppedKeys`, and
-`scheduledAiOptIn: { requested, requiresConfirmation }` without applying it.
+`scheduledAiOptIn: { requested, requiresConfirmation }` without applying it. The preview does not
+include the migrated `dedupConfig` values.
 For application, use `mode: "apply"` and optional boolean `confirmScheduledAiOptIn`
 (default false). Apply returns `data` with `appConfigKeys`, `dedupConfigUpdated`,
 `deprecatedKeys`, `droppedKeys`, and `scheduledAiOptIn: { requested, applied, reason }`.

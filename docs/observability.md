@@ -65,6 +65,11 @@ These are OpenTelemetry instrument names. Prometheus replaces separators and may
 suffixes, so inspect the local `/api/v1/metrics` exposition when writing PromQL. Worker counters and
 histograms still require the OTLP pipeline described below; they do not appear in the server scrape.
 
+## Analysis logs
+
+The `Analysis started` log includes `isStale` and the effective `force` value. A stale analysis
+sets `force` to `true` even when the request did not ask for a rebuild.
+
 ## End-to-End Trace Correlation
 
 Frontend and backend traces are automatically correlated when both `OTEL_ENABLED` and `FARO_ENABLED` are set. Faro injects `traceparent` and `tracestate` headers into API requests, which the backend OTel instrumentation picks up to create connected traces.

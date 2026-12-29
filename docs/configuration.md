@@ -264,10 +264,10 @@ ignored. Commas remain part of a tag name. Exclusions do not modify or delete do
 Paperless, and reviewed groups keep their status. Pending groups containing excluded
 documents are reconsidered when analysis runs, including cached signatures.
 
-Changing the effective exclusion list makes analysis stale; run a full rebuild to apply it
-throughout the library. The empty default retains existing analysis hashes. Reordering,
-repeating or changing only the case of names does not require a new rebuild. Analysis
-results include `skipReasons.excludedByTag` in the skipped-document count.
+Changing the effective exclusion list makes analysis stale. The next analysis automatically
+rebuilds it throughout the library. Reordering, repeating or changing only the case of names
+does not make it stale. Analysis results include `skipReasons.excludedByTag` in the
+skipped-document count.
 
 `dedup.primaryStrategy` controls the keeper for newly created groups. The default
 `lowest_id` preserves the lowest Paperless ID. Other choices are `oldest_added`,
@@ -298,6 +298,21 @@ Change these in **Settings** or via `PUT /api/v1/config/dedup`.
 | `similarityThreshold` | `0.75` | 0-1 | Minimum overall similarity to keep a pair |
 | `fuzzySampleSize` | `10000` | 100-100000 | Character sample size for fuzzy compare |
 | `autoAnalyze` | `true` | boolean | Deprecated, has no effect. Use the Analysis schedule in Settings > Automation. |
+
+Stored settings with 256 permutations and 32 bands are migrated once to 42 bands when read.
+Version `1.0` configuration backups with those values are also migrated on import. This can
+change which pairs become candidates. If you need 32 bands, set `numBands` back to `32` after
+the migration and run analysis again. A later explicit choice of 32 bands is preserved, including
+in current configuration backups.
+
+If a stored band count exceeds the permutation count, the effective band count is clamped to
+the permutation count. When lowering `numPermutations`, set a compatible `numBands` in the same
+update if needed; otherwise the update is rejected.
+
+Changing analysis settings or the matching algorithm can make existing results stale. Start
+analysis to rebuild signatures and pending groups with the current settings; this also happens
+for an incremental request. Reviewed groups retain their status. If a stale rebuild is interrupted
+after it starts rebuilding signatures, the next analysis rebuilds again, even if you revert the settings.
 
 ### Confidence Weights
 
@@ -331,7 +346,10 @@ When the discriminative score is high (documents share the same dates, amounts, 
 - **Medium (40-70%):** Recommended for most libraries. Catches template-based false positives while keeping true duplicates intact.
 - **High (80-100%):** Aggressive. Best for libraries with many monthly invoices, bank statements, or train/flight tickets. May over-penalize minor OCR differences in dates or amounts.
 
-When any weight or penalty strength changes, existing group confidence scores are recalculated automatically.
+When you change a weight or penalty strength in Settings or with `PUT /api/v1/config/dedup`,
+pending group confidence scores are recalculated automatically. Reviewed groups are not rescored,
+and pending groups remain pending even if their new score falls below the threshold. Run analysis
+to rebuild the results under the new settings.
 
 ## Example API Updates
 
