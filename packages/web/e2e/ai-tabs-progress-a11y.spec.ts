@@ -90,6 +90,53 @@ function seedProgressJobs(): void {
   }
 }
 
+test.describe('forced colours', () => {
+  test.use({ forcedColors: 'active' });
+
+  test.afterEach(({ clearDB }) => {
+    clearDB();
+  });
+
+  test('progress tracks, amount, and indeterminate indicator stay visible', async ({
+    page,
+    seedDB,
+  }) => {
+    seedDB();
+    seedProgressJobs();
+    await page.goto('/');
+
+    const analysis = page.getByRole('progressbar', { name: 'Analysis progress', exact: true });
+    await expect(analysis).toHaveAttribute('aria-valuenow', '45');
+    await expect(analysis, 'determinate progress track has a visible border').not.toHaveCSS(
+      'border-top-width',
+      '0px',
+    );
+    await expect(analysis.locator('div')).not.toHaveCSS(
+      'background-color',
+      await analysis.evaluate((element) => getComputedStyle(element).backgroundColor),
+    );
+
+    const sync = page.getByRole('progressbar', { name: 'Sync progress', exact: true });
+    await expect(sync).not.toHaveAttribute('aria-valuenow');
+    await expect(sync, 'indeterminate progress track has a visible border').not.toHaveCSS(
+      'border-top-width',
+      '0px',
+    );
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement('span');
+      sample.style.color = 'Highlight';
+      document.body.appendChild(sample);
+      const colour = getComputedStyle(sample).color;
+      sample.remove();
+      return colour;
+    });
+    const fill = await sync
+      .locator('div')
+      .evaluate((element) => getComputedStyle(element).backgroundImage);
+    expect(fill).toContain(highlight);
+  });
+});
+
 test.describe('AI history/cards, Settings tabs, and ProgressBar ARIA semantics', () => {
   test.afterEach(({ clearDB }) => {
     clearDB();
