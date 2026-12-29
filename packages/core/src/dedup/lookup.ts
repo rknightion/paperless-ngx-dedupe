@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { type AppDatabase } from '../db/client.js';
+import { parseTagsJson } from '../queries/helpers.js';
 import { normalizeText } from '../sync/normalize.js';
 import { getDedupConfig } from './config.js';
 import { MinHash } from './minhash.js';
@@ -21,6 +22,7 @@ interface SignatureRow {
   documentId: string;
   paperlessId: number;
   title: string;
+  tagsJson: string | null;
   signature: Buffer;
   numPermutations: number;
 }
@@ -41,22 +43,21 @@ export function findSimilarDocuments(
   const config = getDedupConfig(db);
   const minimum = parsed.minSimilarity ?? config.similarityThreshold;
   let source: Uint32Array;
-  let sourceDocumentId: string | null = null;
+  let sourcePaperlessId: number | null = null;
   if ('paperlessId' in parsed) {
+    sourcePaperlessId = parsed.paperlessId;
     const row = db.$client
       .prepare(
         `
-      SELECT d.id AS documentId, s.minhash_signature AS signature, s.num_permutations AS numPermutations
+      SELECT s.minhash_signature AS signature, s.num_permutations AS numPermutations
       FROM document d JOIN document_signature s ON s.document_id = d.id
       WHERE d.paperless_id = ? AND s.minhash_signature IS NOT NULL
         AND length(s.minhash_signature) = s.num_permutations * 4 AND s.num_permutations > 0
     `,
       )
-      .get(parsed.paperlessId) as
-      Pick<SignatureRow, 'documentId' | 'signature' | 'numPermutations'> | undefined;
+      .get(sourcePaperlessId) as Pick<SignatureRow, 'signature' | 'numPermutations'> | undefined;
     if (!row)
       throw new SimilarDocumentNotFoundError('Analysis has not processed this document yet');
-    sourceDocumentId = row.documentId;
     source = MinHash.deserialize(row.signature, row.numPermutations).signature;
   } else {
     const normalized = normalizeText(parsed.text);
@@ -70,22 +71,35 @@ export function findSimilarDocuments(
     source = signature.signature;
   }
 
+  const excludedTags = new Set(config.excludedTagNames.map((name) => name.toLowerCase()));
   const rows = db.$client
     .prepare(
       `
-    SELECT d.id AS documentId, d.paperless_id AS paperlessId, d.title,
+    SELECT d.id AS documentId, d.paperless_id AS paperlessId, d.title, d.tags_json AS tagsJson,
       s.minhash_signature AS signature, s.num_permutations AS numPermutations
     FROM document_signature s JOIN document d ON d.id = s.document_id
-    WHERE s.num_permutations = ? AND s.minhash_signature IS NOT NULL
+    WHERE s.num_permutations = @numPermutations AND s.minhash_signature IS NOT NULL
       AND length(s.minhash_signature) = s.num_permutations * 4
+      AND (@sourcePaperlessId IS NULL OR (
+        d.paperless_id <> @sourcePaperlessId AND NOT EXISTS (
+          SELECT 1 FROM duplicate_pair_decision p
+          WHERE p.paperless_id_low = min(@sourcePaperlessId, d.paperless_id)
+            AND p.paperless_id_high = max(@sourcePaperlessId, d.paperless_id)
+            AND p.decision = 'not_duplicate'
+        )
+      ))
   `,
     )
-    .iterate(source.length);
+    .iterate({ numPermutations: source.length, sourcePaperlessId });
   const data: SimilarDocumentMatch[] = [];
   let compared = 0;
   for (const value of rows) {
     const row = value as SignatureRow;
-    if (row.documentId === sourceDocumentId) continue;
+    if (
+      excludedTags.size > 0 &&
+      parseTagsJson(row.tagsJson).some((tag) => excludedTags.has(tag.toLowerCase()))
+    )
+      continue;
     const candidate = MinHash.deserialize(row.signature, row.numPermutations).signature;
     const jaccard = MinHash.jaccardFromArrays(source, candidate);
     compared++;
