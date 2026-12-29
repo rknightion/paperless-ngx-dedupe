@@ -69,10 +69,10 @@ export const dedupConfigBaseSchema = z.object({
 
 export const dedupConfigSchema = dedupConfigBaseSchema
   .refine((data) => data.confidenceWeightJaccard + data.confidenceWeightFuzzy === 100, {
-    message: 'Confidence weights must sum to 100',
+    error: 'Confidence weights must sum to 100',
   })
   .refine((data) => data.numBands <= data.numPermutations, {
-    message: 'numBands must not exceed numPermutations',
+    error: 'numBands must not exceed numPermutations',
     path: ['numBands'],
   });
 

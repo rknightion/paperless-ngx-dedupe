@@ -18,7 +18,7 @@ const applyScopeSchema = z.discriminatedUnion('type', [
     resultIds: z.array(z.string().min(1)).min(1).max(50_000),
   }),
   z.object({ type: z.literal('all_pending') }),
-  z.object({ type: z.literal('current_filter'), filters: z.object({}).passthrough() }),
+  z.object({ type: z.literal('current_filter'), filters: z.looseObject({}) }),
 ]);
 
 export const POST: RequestHandler = async ({ request, locals }) => {

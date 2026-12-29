@@ -79,7 +79,7 @@ export const duplicateInboxQuerySchema = z
       minConfidence === undefined || maxConfidence === undefined || minConfidence <= maxConfidence,
     {
       path: ['maxConfidence'],
-      message: 'Maximum confidence must be greater than or equal to minimum confidence',
+      error: 'Maximum confidence must be greater than or equal to minimum confidence',
     },
   );
 
@@ -295,7 +295,7 @@ export const documentLibraryQuerySchema = z
       customFieldValue === undefined || customFieldId !== undefined,
     {
       path: ['customFieldValue'],
-      message: 'A custom field value requires a custom field ID',
+      error: 'A custom field value requires a custom field ID',
     },
   )
   .superRefine((query, context) => {
