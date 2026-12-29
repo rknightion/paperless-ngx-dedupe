@@ -11,6 +11,23 @@ import { textToShingles } from '../shingles.js';
 import { DEFAULT_DEDUP_CONFIG } from '../types.js';
 
 describe('extractDiscriminativeTokens', () => {
+  it.each([
+    ['rechnung nr. ab123', '15. märz 2025', '15. april 2025', 'gesamtbetrag', 'entwurf'],
+    ['facture n° ab123', '15 mars 2025', '15 avril 2025', 'montant dû', 'brouillon'],
+    ['factura nº ab123', '15 de marzo de 2025', '15 de abril de 2025', 'importe total', 'borrador'],
+  ])(
+    'separates recurring bills and recognises revisions: %s',
+    (label, date, next, total, draft) => {
+      const bill = `${label} ${date} ${total}: 500,00 €`;
+      const tokens = extractDiscriminativeTokens(`${draft} ${bill}`);
+      expect(tokens.dates).toEqual(new Set(['2025-03-15']));
+      expect(tokens.identifiers).toContain('ab123');
+      expect(tokens.totals).toContain('500.00 EUR');
+      expect(tokens.revisions).toContain(`status:${draft}`);
+      expect(computeDiscriminativeScore(bill, bill.replace(date, next))).toBeLessThan(0.6);
+    },
+  );
+
   // ── Dates ───────────────────────────────────────────────────────────
 
   it('extracts dates in numeric formats', () => {
