@@ -50,6 +50,9 @@ sequenceDiagram
 
 ### Analysis Pipeline
 
+Documents below `minWords` follow the [exact short-text matching path](how-it-works.md#step-2-shingling)
+instead of the MinHash and LSH stages shown here.
+
 ```mermaid
 sequenceDiagram
     participant UI as Web UI
