@@ -7,6 +7,9 @@ import { paperlessDocumentSchema } from '../../paperless/schemas.js';
 import { document, documentContent, documentSignature } from '../../schema/sqlite/documents.js';
 import { syncState } from '../../schema/sqlite/app.js';
 import { duplicateGroup, duplicateMember } from '../../schema/sqlite/duplicates.js';
+import { runAnalysis } from '../../dedup/analyze.js';
+import { setDedupConfig } from '../../dedup/config.js';
+import { recordPairDecisions } from '../../dedup/pair-decisions.js';
 import { eq } from 'drizzle-orm';
 import type { PaperlessDocument } from '../../paperless/types.js';
 import type { PaperlessClient } from '../../paperless/client.js';
@@ -117,6 +120,84 @@ describe('syncDocuments', () => {
     const handle = createDatabaseWithHandle(':memory:');
     db = handle.db;
     await migrateDatabase(handle.sqlite);
+  });
+
+  describe('short exact duplicates', () => {
+    const content = 'synthetic sample receipt';
+    const sync = (docs: PaperlessDocument[]) =>
+      syncDocuments({ db, client: createSimpleClient(docs) }, { forceFullSync: true });
+    const pendingGroups = () =>
+      db.select().from(duplicateGroup).where(eq(duplicateGroup.status, 'pending')).all();
+    const memberIds = (groupId: string) =>
+      db
+        .select({ paperlessId: document.paperlessId })
+        .from(duplicateMember)
+        .innerJoin(document, eq(document.id, duplicateMember.documentId))
+        .where(eq(duplicateMember.groupId, groupId))
+        .orderBy(document.paperlessId)
+        .all()
+        .map(({ paperlessId }) => paperlessId);
+
+    beforeEach(() => {
+      setDedupConfig(db, { minWords: 10, ngramSize: 2 });
+    });
+
+    it('groups identical normalised text but not near matches or empty text', async () => {
+      await sync(
+        [content, '  SYNTHETIC sample\nreceipt  ', `${content}.`, '', '  \n '].map((text, index) =>
+          makePaperlessDoc(index + 1, { content: text }),
+        ),
+      );
+
+      const result = await runAnalysis(db);
+
+      expect(result.groupsCreated).toBe(1);
+      const [group] = pendingGroups();
+      expect(memberIds(group.id)).toEqual([1, 2]);
+      expect(group.confidenceScore).toBe(1);
+      expect(db.select().from(documentSignature).all()).toEqual([]);
+      expect(result.skipReasons?.noContent).toBe(2);
+    });
+
+    it('finds completed matches and removes stale groups during incremental analysis', async () => {
+      const first = makePaperlessDoc(1, { content });
+      const second = makePaperlessDoc(2, { content });
+      await sync([first]);
+      await runAnalysis(db);
+      await sync([first, second]);
+
+      const matched = await runAnalysis(db);
+
+      expect(matched.isFullRebuild).toBe(false);
+      expect(matched.groupsCreated).toBe(1);
+      expect(memberIds(pendingGroups()[0].id)).toEqual([1, 2]);
+
+      await sync([first, { ...second, content: `${content} amended` }]);
+      const edited = await runAnalysis(db);
+
+      expect(edited.isFullRebuild).toBe(false);
+      expect(edited.groupsRemoved).toBe(1);
+      expect(pendingGroups()).toEqual([]);
+    });
+
+    it('honours excluded tags and remembered pair decisions', async () => {
+      setDedupConfig(db, { excludedTagNames: ['TAG1'] });
+      recordPairDecisions(db, [1, 2], 'manual');
+      await sync([
+        makePaperlessDoc(1, { content, tags: [] }),
+        makePaperlessDoc(2, { content, tags: [] }),
+        makePaperlessDoc(3, { content, tags: [1] }),
+        makePaperlessDoc(4, { content: 'synthetic inventory slip', tags: [] }),
+        makePaperlessDoc(5, { content: 'synthetic inventory slip', tags: [] }),
+      ]);
+
+      const result = await runAnalysis(db, { force: true });
+
+      expect(result.groupsCreated).toBe(1);
+      expect(memberIds(pendingGroups()[0].id)).toEqual([4, 5]);
+      expect(result.pairsSuppressed).toBe(1);
+      expect(result.skipReasons?.excludedByTag).toBe(1);
+    });
   });
 
   it('stores original file name and archive serial number, and back-fills them for unchanged documents', async () => {

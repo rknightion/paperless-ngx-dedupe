@@ -294,7 +294,7 @@ Change these in **Settings** or via `PUT /api/v1/config/dedup`.
 | `numPermutations` | `256` | 16-1024 | MinHash signature length |
 | `numBands` | `42` | 1-100 | LSH bands; must not exceed `numPermutations`; even division uses every signature position |
 | `ngramSize` | `3` | 1-10 | Word shingle size |
-| `minWords` | `20` | 1-1000 | Skip very short docs below this |
+| `minWords` | `20` | 1-1000 | Minimum word count for MinHash; [exact matches](how-it-works.md#step-2-shingling) can still be found below this |
 | `similarityThreshold` | `0.75` | 0-1 | Minimum overall similarity to keep a pair |
 | `fuzzySampleSize` | `10000` | 100-100000 | Character sample size for fuzzy compare |
 | `autoAnalyze` | `true` | boolean | Deprecated, has no effect. Use the Analysis schedule in Settings > Automation. |

@@ -76,11 +76,11 @@ it('marks changed exclusions stale while preserving the current empty-exclusions
     numPermutations: 256,
     similarityThreshold: 0.75,
   });
-  // The move from algorithm 1.9.0 to 1.10.0 invalidates existing analysis even without exclusions.
-  const previousHash = '81f9b9a6ca1b6f9373871d7b00525fb433021578e3762d4b19f0485c8811e3c3';
+  // Exact short-text matching invalidates analysis from 1.10.0 even without exclusions.
+  const previousHash = '11d2f27c913e99d4db63a39bc8585617126a821b50e2a2c3abac7389c4697225';
   saveAnalysisConfigHash(handle.db, previousHash);
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(true);
-  const emptyExclusionsHash = '11d2f27c913e99d4db63a39bc8585617126a821b50e2a2c3abac7389c4697225';
+  const emptyExclusionsHash = '369bf6a6e0034c7c9051b60ef17d168345e96446cc07a3988879bfdb389063a0';
   expect(computeAnalysisConfigHash(config)).toBe(emptyExclusionsHash);
   saveAnalysisConfigHash(handle.db, emptyExclusionsHash);
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(false);

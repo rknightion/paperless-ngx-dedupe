@@ -104,7 +104,7 @@ LOG_LEVEL=debug
 
 - **No actual duplicates:** Your library may not contain duplicate documents.
 - **Threshold too high:** The default `similarityThreshold` of 0.75 requires strong similarity. Try lowering it to 0.5 or 0.6.
-- **Documents too short:** Documents with fewer than `minWords` (default: 20) words are skipped. Check how many documents were analyzed vs. total.
+- **Documents too short:** Below `minWords`, analysis can find [exact matches only](how-it-works.md#step-2-shingling).
 - **Sync incomplete:** Ensure documents have text content. Run sync first if you have not already.
 
 ```bash
@@ -133,9 +133,10 @@ curl -X PUT http://localhost:3000/api/v1/config/dedup \
 
 **Symptom:** `documentsAnalyzed` is much lower than `totalDocuments`.
 
-**Cause:** Documents with fewer than `minWords` words are excluded from analysis. This is intentional -- very short documents produce unreliable MinHash signatures.
+**Cause:** Documents without usable text or with excluded tags can raise the skipped count. Short
+texts without a stored content hash are also skipped when they fall below `minWords`.
 
-If you want to include shorter documents:
+To allow near matches between shorter documents, lower `minWords`:
 
 ```bash
 curl -X PUT http://localhost:3000/api/v1/config/dedup \
@@ -280,7 +281,7 @@ docker compose logs --tail 100 app
 - Lower `numPermutations` (e.g., 128) -- fewer hash computations per document
 - Lower `fuzzySampleSize` (e.g., 2000) -- less text compared per pair
 - Raise `similarityThreshold` -- fewer pairs to score in detail
-- Increase `minWords` -- skip more short documents
+- Increase `minWords` to use MinHash on fewer short documents
 
 ### Reducing false positives in large libraries
 
