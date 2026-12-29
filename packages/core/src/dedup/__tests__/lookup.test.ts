@@ -1,14 +1,50 @@
 import { expect, it } from 'vitest';
-import { createDatabaseWithHandle } from '../../db/client.js';
+import { createDatabaseWithHandle, type AppDatabase } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
-import { document, documentContent } from '../../schema/sqlite/documents.js';
+import { document, documentContent, documentSignature } from '../../schema/sqlite/documents.js';
 import { normalizeText } from '../../sync/normalize.js';
 import { runAnalysis } from '../analyze.js';
+import { setDedupConfig } from '../config.js';
 import {
   SimilarDocumentValidationError,
   SimilarDocumentNotFoundError,
   findSimilarDocuments,
 } from '../lookup.js';
+import { MinHash } from '../minhash.js';
+import { recordPairDecisions } from '../pair-decisions.js';
+import { textToShingles } from '../shingles.js';
+
+const lookupText = 'synthetic document with matching words';
+
+function seedIdenticalSignatures(db: AppDatabase, tagsById: Record<number, string[]> = {}) {
+  const numPermutations = 32;
+  const ngramSize = 2;
+  const minWords = 3;
+  setDedupConfig(db, { numPermutations, numBands: 8, ngramSize, minWords, excludedTagNames: [] });
+  const signature = new MinHash(numPermutations);
+  signature.update(textToShingles(lookupText, ngramSize, minWords)!);
+  for (const paperlessId of [1, 2, 3, 4]) {
+    const documentId = `doc-${paperlessId}`;
+    db.insert(document)
+      .values({
+        id: documentId,
+        paperlessId,
+        title: `Synthetic document ${paperlessId}`,
+        tagsJson: tagsById[paperlessId] ? JSON.stringify(tagsById[paperlessId]) : null,
+        syncedAt: '2026-01-01',
+      })
+      .run();
+    db.insert(documentSignature)
+      .values({
+        documentId,
+        minhashSignature: signature.serialize(),
+        algorithmVersion: 'synthetic',
+        numPermutations,
+        createdAt: '2026-01-01',
+      })
+      .run();
+  }
+}
 
 it('finds an identical stored document first without writing or returning the id source itself', async () => {
   const { db, sqlite } = createDatabaseWithHandle(':memory:');
@@ -81,6 +117,44 @@ it('orders a streamed set by score, applies the requested limit and ignores inco
         (row) => row.paperlessId,
       ),
     ).toEqual([64]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('omits candidates carrying an excluded tag in text and ID lookups', async () => {
+  const { db, sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    await migrateDatabase(sqlite);
+    seedIdenticalSignatures(db, { 2: ['ÄRCHIVE, KEEP'], 3: ['Ärchive, Keep'], 4: ['ärchive'] });
+    setDedupConfig(db, { excludedTagNames: ['ärchive, keep'] });
+
+    for (const input of [{ text: lookupText }, { paperlessId: 2 }]) {
+      const result = findSimilarDocuments(db, { ...input, minSimilarity: 1 });
+      expect(result.data.map((row) => row.paperlessId)).toEqual([1, 4]);
+      expect(result.compared).toBe(2);
+    }
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('omits remembered not-duplicate pairs only in ID lookups', async () => {
+  const { db, sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    await migrateDatabase(sqlite);
+    seedIdenticalSignatures(db);
+    recordPairDecisions(db, [2, 1], 'manual');
+    recordPairDecisions(db, [2, 3], 'manual');
+    recordPairDecisions(db, [1, 4], 'manual');
+
+    expect(findSimilarDocuments(db, { paperlessId: 2, minSimilarity: 1 })).toEqual({
+      data: [{ documentId: 'doc-4', paperlessId: 4, title: 'Synthetic document 4', jaccard: 1 }],
+      compared: 1,
+    });
+    const byText = findSimilarDocuments(db, { text: lookupText, minSimilarity: 1 });
+    expect(byText.data.map((row) => row.paperlessId)).toEqual([1, 2, 3, 4]);
+    expect(byText.compared).toBe(4);
   } finally {
     sqlite.close();
   }
