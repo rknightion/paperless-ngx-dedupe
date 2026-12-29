@@ -17,14 +17,14 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   const stats = getAiStats(locals.db);
   const { review, history, failures, retryableFailures } = getAiTabCounts(locals.db);
   const aiConfig = getAiConfig(locals.db);
-  const jobs = listJobs(locals.db, { type: JobType.AI_PROCESSING, limit: 1 });
+  const [activeJob] = listJobs(locals.db, { type: JobType.AI_PROCESSING, active: true, limit: 1 });
 
   return {
     stats,
     tabCounts: { queue: stats.unprocessed + failures, review, history },
     canRetryFailed: retryableFailures > 0,
     aiConfig,
-    activeJob: jobs.find((j) => j.status === 'running' || j.status === 'pending') ?? null,
+    activeJob: activeJob ?? null,
     paperlessUrl: paperlessLinkUrl(locals.config),
   };
 };
