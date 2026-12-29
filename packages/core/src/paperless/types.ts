@@ -107,13 +107,6 @@ export interface PaginatedResponse<T> {
   results: T[];
 }
 
-export interface ConnectionTestResult {
-  success: boolean;
-  version?: string;
-  documentCount?: number;
-  error?: string;
-}
-
 export interface PaperlessStatus {
   pngxVersion: string | null;
   storageTotal: number;

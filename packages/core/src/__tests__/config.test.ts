@@ -45,6 +45,28 @@ it('accepts proxy access only with a valid trusted CIDR list and header name', (
 });
 
 describe('parseConfig', () => {
+  it('accepts either a Paperless token or a username and password', () => {
+    const url = 'https://paperless.example.test';
+    const token = { PAPERLESS_API_TOKEN: 'synthetic-token' };
+    const basic = {
+      PAPERLESS_USERNAME: 'synthetic-user',
+      PAPERLESS_PASSWORD: 'synthetic-password',
+    };
+    for (const credentials of [token, basic]) {
+      const env = { PAPERLESS_URL: url, ...credentials };
+      expect(parseConfig(env)).toMatchObject(env);
+    }
+  });
+
+  it('rejects missing Paperless authentication or an invalid URL', () => {
+    expect(() => parseConfig({ PAPERLESS_URL: 'https://paperless.example.test' })).toThrow(
+      /At least one authentication method is required/,
+    );
+    expect(() => parseConfig({ ...baseEnv, PAPERLESS_URL: 'not-a-url' })).toThrow(
+      /PAPERLESS_URL must be a valid URL/,
+    );
+  });
+
   it('keeps AI classification configuration independent', () => {
     const config = parseConfig({
       ...baseEnv,

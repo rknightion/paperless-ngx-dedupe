@@ -208,7 +208,6 @@ export type {
   PaperlessDocumentType,
   PaperlessStatistics,
   PaginatedResponse,
-  ConnectionTestResult,
   DocumentUpdate,
 } from './paperless/types.js';
 export {
@@ -217,8 +216,6 @@ export {
   paperlessCorrespondentSchema,
   paperlessDocumentTypeSchema,
   paperlessStatisticsSchema,
-  connectionTestResultSchema,
-  paperlessConfigSchema,
   paginatedResponseSchema,
   toPaperlessConfig,
 } from './paperless/schemas.js';

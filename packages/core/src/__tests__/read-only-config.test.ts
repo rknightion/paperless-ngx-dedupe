@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { toPaperlessConfig, paperlessConfigSchema } from '../paperless/schemas.js';
+import { toPaperlessConfig } from '../paperless/schemas.js';
 import { parseConfig } from '../config.js';
 
 it('keeps Paperless writable by default and enables the environment-owned read-only flag', () => {
@@ -16,11 +16,11 @@ it('keeps Paperless writable by default and enables the environment-owned read-o
   );
 });
 
-it('passes read-only configuration through the app bridge and client schema', () => {
+it('passes read-only configuration through the app bridge', () => {
   const app = parseConfig({
     PAPERLESS_URL: 'https://paperless.example.test',
     PAPERLESS_API_TOKEN: 'synthetic-token',
     PAPERLESS_READ_ONLY: 'true',
   });
-  expect(paperlessConfigSchema.parse(toPaperlessConfig(app)).readOnly).toBe(true);
+  expect(toPaperlessConfig(app).readOnly).toBe(true);
 });

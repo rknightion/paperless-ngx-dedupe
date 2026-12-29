@@ -14,7 +14,6 @@ import type {
   PaperlessStatus,
   PaperlessStoragePath,
   PaperlessRemoteVersion,
-  ConnectionTestResult,
   DocumentUpdate,
 } from './types.js';
 import {
@@ -223,39 +222,6 @@ export class PaperlessClient {
     return this.detectedApiVersion;
   }
 
-  get paperlessVersion(): string | null {
-    return this.detectedPngxVersion;
-  }
-
-  async testConnection(): Promise<ConnectionTestResult> {
-    try {
-      const statsResponse = await this.fetchWithRetry(this.buildUrl('/api/statistics/'));
-      const statsJson = await statsResponse.json();
-      paperlessStatisticsSchema.parse(statsJson);
-
-      const docsResponse = await this.fetchWithRetry(this.buildUrl('/api/documents/?page_size=1'));
-      const docsJson = await docsResponse.json();
-      const paginated = paginatedResponseSchema(paperlessDocumentSchema).parse(docsJson);
-
-      return {
-        success: true,
-        version: this.detectedPngxVersion ?? this.detectedApiVersion ?? 'unknown',
-        documentCount: paginated.count,
-      };
-    } catch (error) {
-      if (error instanceof PaperlessAuthError) {
-        return { success: false, error: 'Authentication failed' };
-      }
-      if (error instanceof PaperlessConnectionError) {
-        return { success: false, error: `Connection failed: ${error.message}` };
-      }
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-
   async diagnoseConnection(): Promise<PaperlessConnectionDiagnostic> {
     try {
       const statsResponse = await this.fetchWithRetry(this.buildUrl('/api/statistics/'));
@@ -364,11 +330,6 @@ export class PaperlessClient {
     );
     const json = await response.json();
     return paperlessDocumentSchema.parse(json);
-  }
-
-  async getDocumentContent(id: number): Promise<string> {
-    const doc = await this.getDocument(id);
-    return doc.content;
   }
 
   async getTags(): Promise<PaperlessTag[]> {
@@ -527,19 +488,6 @@ export class PaperlessClient {
       hasNext = parsed.next !== null;
       page++;
     }
-  }
-
-  async bulkEdit(
-    documentIds: number[],
-    method: string,
-    parameters: Record<string, unknown>,
-  ): Promise<void> {
-    if (this.readOnly) throw new PaperlessReadOnlyError();
-    await this.fetchWithRetry(this.buildUrl('/api/documents/bulk_edit/'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documents: documentIds, method, parameters }),
-    });
   }
 
   private async fetchAllPaginated<T>(path: string, schema: ZodType): Promise<T[]> {

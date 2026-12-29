@@ -80,7 +80,11 @@ describe('PaperlessClient.diagnoseConnection and checkPaperlessReadiness', () =>
     vi.unstubAllGlobals();
   });
 
-  it('returns connected details when Paperless responds cleanly', async () => {
+  it.each([
+    { headers: new Headers({ 'X-Api-Version': '7', 'X-Version': '2.15.0' }), version: '2.15.0' },
+    { headers: new Headers({ 'X-Api-Version': '7' }), version: '7' },
+    { headers: new Headers(), version: 'unknown' },
+  ])('returns connected details with version $version', async ({ headers, version }) => {
     mockFetch
       .mockResolvedValueOnce(
         new Response(
@@ -91,14 +95,7 @@ describe('PaperlessClient.diagnoseConnection and checkPaperlessReadiness', () =>
             document_file_type_count: [],
             character_count: 1000,
           }),
-          {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Api-Version': '7',
-              'X-Version': '2.15.0',
-            },
-          },
+          { status: 200, headers },
         ),
       )
       .mockResolvedValueOnce(
@@ -121,7 +118,7 @@ describe('PaperlessClient.diagnoseConnection and checkPaperlessReadiness', () =>
 
     await expect(client.diagnoseConnection()).resolves.toEqual({
       connected: true,
-      version: '2.15.0',
+      version,
       documentCount: 12,
     });
   });

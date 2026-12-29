@@ -15,7 +15,6 @@ it.each([
   ['createDocumentType', (client: PaperlessClient) => client.createDocumentType('Synthetic type')],
   ['createTag', (client: PaperlessClient) => client.createTag('Synthetic tag')],
   ['deleteDocument', (client: PaperlessClient) => client.deleteDocument(1)],
-  ['bulkEdit', (client: PaperlessClient) => client.bulkEdit([1], 'delete', {})],
 ] as const)(
   'mutating methods throw PaperlessReadOnlyError when readOnly is set: %s',
   async (_name, mutate) => {
@@ -73,7 +72,7 @@ it.each([true, false])(
       token: 'synthetic-token',
       readOnly,
     });
-    expect(await client.getDocumentContent(1)).toBe('Synthetic text');
+    expect(await client.getDocument(1)).toMatchObject({ id: 1, content: 'Synthetic text' });
     expect(await client.getDocumentMetadata(1)).toMatchObject({ id: 1, title: 'Synthetic title' });
     expect(await client.getDocumentMetadata(1, 'files')).toMatchObject({
       originalSize: 12,
@@ -104,6 +103,5 @@ it.each([false, undefined])('keeps mutations enabled when readOnly is %s', async
   expect(await client.createDocumentType('Synthetic value')).toMatchObject({ id: 1 });
   expect(await client.createTag('Synthetic value')).toMatchObject({ id: 1 });
   await client.deleteDocument(1);
-  await client.bulkEdit([1], 'delete', {});
-  expect(requests).toEqual(['PATCH', 'POST', 'POST', 'POST', 'DELETE', 'POST']);
+  expect(requests).toEqual(['PATCH', 'POST', 'POST', 'POST', 'DELETE']);
 });
