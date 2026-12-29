@@ -74,6 +74,7 @@
   let recycleBinBusy = $state(false);
   let deletionUndone = $state(false);
   let deleteButtonRef = $state<HTMLButtonElement | null>(null);
+  let actionBar = $state<HTMLDivElement>();
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let activeGroupId = untrack(() => groupId);
 
@@ -309,6 +310,10 @@
 </script>
 
 <div
+  bind:this={actionBar}
+  tabindex="-1"
+  role="group"
+  aria-label="Duplicate group actions"
   class="border-border flex flex-wrap items-center gap-2 border px-4 py-3 max-md:gap-1.5 max-md:p-2 {status ===
   'pending'
     ? 'bg-surface'
@@ -403,6 +408,7 @@
     !!previewError}
   onconfirm={deleteNonPrimary}
   oncancel={closeDeleteConfirm}
+  fallbackFocus={actionBar}
 >
   <div class="mt-4 space-y-3">
     <Checkbox

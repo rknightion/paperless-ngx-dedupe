@@ -74,6 +74,8 @@
 
   // ── Shared state ──────────────────────────────────────────────────────
   let step = $state(1);
+  let stepHeading = $state<HTMLHeadingElement>();
+  let previousStep = 1;
   let keeperBusy = $state(false);
   let threshold = $state(95);
   let lastReviewedThreshold: number | null = null;
@@ -311,6 +313,12 @@
   }
 
   // ── Effects ───────────────────────────────────────────────────────────
+  $effect(() => {
+    if (step === previousStep || !stepHeading) return;
+    previousStep = step;
+    stepHeading.focus();
+  });
+
   $effect(() => {
     const _t = threshold;
     const timer = setTimeout(() => fetchMatchCount(), 300);
@@ -865,7 +873,9 @@
   <div class="panel">
     <!-- Step 1: Filter -->
     {#if step === 1}
-      <h2 class="text-ink text-lg font-semibold">Set Confidence Threshold</h2>
+      <h2 bind:this={stepHeading} tabindex="-1" class="text-ink text-lg font-semibold">
+        Set Confidence Threshold
+      </h2>
 
       <div class="mt-6 space-y-6">
         <div>
@@ -939,7 +949,9 @@
       <!-- Step 2: Review Groups -->
     {:else if step === 2}
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-ink text-lg font-semibold">Review Matching Groups</h2>
+        <h2 bind:this={stepHeading} tabindex="-1" class="text-ink text-lg font-semibold">
+          Review Matching Groups
+        </h2>
         <div class="flex items-center gap-2">
           <!-- Sort controls -->
           <Select
@@ -1136,7 +1148,9 @@
 
       <!-- Step 3: Select Action -->
     {:else if step === 3}
-      <h2 class="text-ink text-lg font-semibold">Choose Action</h2>
+      <h2 bind:this={stepHeading} tabindex="-1" class="text-ink text-lg font-semibold">
+        Choose Action
+      </h2>
 
       <div class="mt-6 space-y-3">
         <button
@@ -1205,7 +1219,9 @@
 
       <!-- Step 4: Confirm -->
     {:else if step === 4}
-      <h2 class="text-ink text-lg font-semibold">Confirm Action</h2>
+      <h2 bind:this={stepHeading} tabindex="-1" class="text-ink text-lg font-semibold">
+        Confirm Action
+      </h2>
 
       <div class="mt-6 space-y-4">
         <div class="border-soft bg-canvas border px-4 py-3">
@@ -1345,7 +1361,9 @@
 
       <!-- Step 5: Execute -->
     {:else if step === 5}
-      <h2 class="text-ink text-lg font-semibold">Executing...</h2>
+      <h2 bind:this={stepHeading} tabindex="-1" class="text-ink text-lg font-semibold">
+        Executing...
+      </h2>
 
       <div class="mt-6">
         <ProgressBar
@@ -1360,7 +1378,7 @@
       {#if executionResult?.outcome === 'completed' && executionResult.tone !== 'warning'}
         <div class="flex flex-col items-center text-center">
           <CheckCircleIcon class="text-success h-6 w-6" />
-          <h2 class="text-success mt-2 text-lg font-semibold">
+          <h2 bind:this={stepHeading} tabindex="-1" class="text-success mt-2 text-lg font-semibold">
             {executionResult.heading ?? 'Operation Complete'}
           </h2>
           <div
@@ -1382,7 +1400,7 @@
       {:else if executionResult?.outcome === 'completed'}
         <div class="flex flex-col items-center text-center">
           <WarningCircleIcon class="text-warn h-6 w-6" />
-          <h2 class="text-warn mt-2 text-lg font-semibold">
+          <h2 bind:this={stepHeading} tabindex="-1" class="text-warn mt-2 text-lg font-semibold">
             {executionResult.heading ?? 'Completed with Warnings'}
           </h2>
           <div
@@ -1399,7 +1417,9 @@
       {:else if executionResult?.outcome === 'disconnected'}
         <div class="flex flex-col items-center text-center">
           <WarningCircleIcon class="text-warn h-6 w-6" />
-          <h2 class="text-warn mt-2 text-lg font-semibold">Connection Lost</h2>
+          <h2 bind:this={stepHeading} tabindex="-1" class="text-warn mt-2 text-lg font-semibold">
+            Connection Lost
+          </h2>
           <div
             role="status"
             class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
@@ -1412,7 +1432,9 @@
       {:else if executionResult?.outcome === 'cancelled'}
         <div class="flex flex-col items-center text-center">
           <WarningCircleIcon class="text-warn h-6 w-6" />
-          <h2 class="text-warn mt-2 text-lg font-semibold">Operation Cancelled</h2>
+          <h2 bind:this={stepHeading} tabindex="-1" class="text-warn mt-2 text-lg font-semibold">
+            Operation Cancelled
+          </h2>
           <div
             role="status"
             class="border-warn bg-warn-light text-warn mt-4 border px-4 py-3 text-sm"
@@ -1430,7 +1452,9 @@
       {:else}
         <div class="flex flex-col items-center text-center">
           <XCircleIcon class="text-ember h-6 w-6" />
-          <h2 class="text-ember mt-2 text-lg font-semibold">Operation Failed</h2>
+          <h2 bind:this={stepHeading} tabindex="-1" class="text-ember mt-2 text-lg font-semibold">
+            Operation Failed
+          </h2>
           <div
             role="alert"
             class="border-ember bg-ember-light text-ember mt-4 border px-4 py-3 text-sm"

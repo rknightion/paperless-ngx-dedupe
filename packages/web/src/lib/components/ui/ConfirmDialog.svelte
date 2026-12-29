@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { isFocusableElement, trapFocusInContainer } from './modal-focus';
 
   interface Props {
@@ -14,6 +14,8 @@
     variant?: 'accent' | 'ember';
     onconfirm: () => void;
     oncancel: () => void;
+    /** Where to return focus if the original trigger is unavailable. */
+    fallbackFocus?: HTMLElement | null;
     children?: Snippet;
     confirmDisabled?: boolean;
     /** Why the confirm button is disabled, wired to it with aria-describedby. */
@@ -34,6 +36,7 @@
     variant = 'ember',
     onconfirm,
     oncancel,
+    fallbackFocus = null,
     children,
     confirmDisabled = false,
     confirmDisabledReason,
@@ -59,7 +62,10 @@
     restoreFocus = null;
     if (isFocusableElement(target)) {
       target.focus();
+      if (document.activeElement === target) return;
     }
+    const fallback = untrack(() => fallbackFocus);
+    if (isFocusableElement(fallback)) fallback.focus();
   }
 
   function closeAndRestore() {

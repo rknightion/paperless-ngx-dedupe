@@ -198,24 +198,15 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     ).toBeFocused();
   });
 
-  test('duplicate detail recycle-bin prompt is modal, traps focus, keeps parent open on nested Escape, and restores trigger focus on close', async ({
+  test('duplicate detail recycle-bin prompt is modal, traps focus, keeps parent open on nested Escape, and returns focus to the group actions', async ({
     page,
     seedDB,
   }) => {
     const seed = seedDB();
     await page.goto(`/duplicates/${seed.groupIds[0]}`);
 
-    const deleteButton = page.getByRole('button', { name: 'Delete Duplicates', exact: true });
-    await deleteButton.evaluate((el) => {
-      (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-        false;
-      el.addEventListener('focus', () => {
-        (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-          true;
-      });
-    });
-
-    await deleteButton.click();
+    const actions = page.getByRole('group', { name: 'Duplicate group actions' });
+    await actions.getByRole('button', { name: 'Delete Duplicates', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Delete Non-Primary Documents', exact: true })
       .getByRole('button', { name: 'Delete Documents', exact: true })
@@ -254,10 +245,16 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     );
     await expect(emptyButton).toBeFocused();
 
-    // Pressing Escape on the parent closes it, restores focus to the trigger, and navigates back.
-    await deleteButton.evaluate(() => {
-      (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-        false;
+    // The actions held focus when the prompt opened. Record its return before navigation.
+    await actions.evaluate((el) => {
+      el.addEventListener(
+        'focus',
+        () => {
+          (window as unknown as { __restoredToGroupActions?: boolean }).__restoredToGroupActions =
+            true;
+        },
+        { once: true },
+      );
     });
     await page.keyboard.press('Escape');
     await expect(recycleDialog).toBeHidden();
@@ -265,7 +262,7 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     expect(
       await page.evaluate(
         () =>
-          (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger,
+          (window as unknown as { __restoredToGroupActions?: boolean }).__restoredToGroupActions,
       ),
     ).toBe(true);
   });

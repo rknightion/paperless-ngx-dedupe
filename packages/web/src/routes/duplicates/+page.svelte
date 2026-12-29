@@ -343,6 +343,7 @@
   groupIds={[...selectedIds]}
   oncancel={() => (showDeletePreview = false)}
   onsubmitted={deletionSubmitted}
+  fallbackFocus={pageHeading}
 />
 
 <ConfirmDialog
@@ -359,6 +360,7 @@
   variant="ember"
   onconfirm={purgeDeleted}
   oncancel={() => (showPurgeConfirm = false)}
+  fallbackFocus={pageHeading}
 />
 
 {#if showRecycleBinPrompt}
