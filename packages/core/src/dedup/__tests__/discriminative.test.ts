@@ -869,6 +869,22 @@ function scorePairUnderDefaultConfig(text1: string, text2: string) {
 }
 
 describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
+  it('penalises a one-sided revision even with matching invoice details', () => {
+    const text =
+      'invoice ab123 dated 15 january 2025 reference 12345678 total $500.00 for equipment and materials supplied to the main office in accordance with the terms of the agreement';
+    for (const marker of ['revised', 'draft']) {
+      expect(scorePairUnderDefaultConfig(text, `${marker} ${text}`).overall).toBeLessThan(0.75);
+    }
+    expect(computeDiscriminativeScore('draft memo', 'memo')).toBeLessThan(0.5);
+  });
+
+  it('distinguishes a final status from ordinary prose', () => {
+    expect(extractDiscriminativeTokens('please make the final payment today').revisions).toEqual(
+      new Set(),
+    );
+    expect(extractDiscriminativeTokens('status: final').revisions).toContain('status:final');
+  });
+
   it.each([
     {
       name: 'policy versions (DRAFT Version 1.0 vs FINAL Version 2.0)',
