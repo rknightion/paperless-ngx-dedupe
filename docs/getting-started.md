@@ -66,6 +66,9 @@ OCR comparison fails to load, select **Retry OCR text**.
 The **Remove from Group** and **Delete from Paperless** confirmations name the compared document.
 Removing it from the group leaves it in Paperless-NGX. Deleting it moves it to the Paperless-NGX
 recycle bin and removes it from the group; you can restore it while it remains in the recycle bin.
+Deletion is refused if the document is primary in another group that is not deleted. Review its
+group memberships and primary selections before retrying. A concurrent operation can also block
+deletion; wait for it to finish before retrying.
 
 The duplicate list accepts minimum and maximum confidence filters as percentages. Values outside
 `0` to `100` are clamped to that range. If a new minimum exceeds the maximum, or a new maximum
@@ -77,6 +80,10 @@ In direct links to the list or graph, `minConfidence` and `maxConfidence` use va
 parameters and use values in that range; in the review inbox, the minimum must not exceed the maximum.
 In the legacy list, choosing **All** under **Status** keeps you in that list. Deleted groups are
 excluded by default; use the **Deleted** review queue to see them.
+
+To change the number of groups shown, choose a value under **Groups per page** and select
+**Apply**. Applying it returns to the first page and clears selected groups. A group preview's
+**Open Full Detail** link preserves the list context for returning to the inbox.
 
 Changing a filter or switching list mode clears the selected groups. In a group detail view,
 **Previous** and **Skip** move through the review queue without changing the current group. They
@@ -104,6 +111,9 @@ delete dialog on the duplicate list uses the same review and expiry flow.
 If another batch or restore job blocks deletion in the duplicate list or group detail, the dialog
 keeps your reviewed plan. Wait for that job to finish, then retry while the plan remains valid. If
 the plan expires or conflicts with current data, review a fresh preview before deleting.
+While deletion is running from the duplicate list, opening a group detail, similarity graph or bulk
+wizard asks for confirmation. If you leave, deletion continues but its progress and completion are
+no longer shown on the list.
 
 !!! danger "Destructive Action"
     The "Delete Non-Primary Documents" batch operation moves documents to the Paperless-NGX recycle bin. Emptying that bin permanently removes them. Always verify your primary document selections before deleting.
@@ -124,6 +134,7 @@ Modal dialogs keep focus inside until you close them. Escape closes the active d
 is enabled. For example, deletion confirmations cannot be closed while the duplicate list or group
 detail submits the request. In the bulk wizard, focus moves to the heading of each step as you
 navigate, execute or reset it.
+In duplicate detail, focus the OCR text comparison or deletion plan to scroll it with the keyboard.
 
 Charts on the dashboard, Documents page and bulk wizard offer **View data** when data is
 available. On the similarity graph, use **Keyboard graph explorer** to select a document or

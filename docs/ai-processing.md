@@ -165,6 +165,12 @@ Processing runs as a background job with real-time progress via SSE:
 
 Documents without text content are skipped automatically. When re-processing, existing results are overwritten.
 
+The AI processing job panel shows progress and offers **Cancel**. If the job is paused from
+**Jobs**, the panel keeps its progress after a page reload and offers **Resume** or **Cancel**.
+To pause a running job, use **Jobs**. After cancellation, use **Resume** or **Process new** to
+continue processing remaining documents. See [Manage jobs](getting-started.md#manage-jobs) for
+the effect of cancellation.
+
 Single-result reprocess uses a 60000ms client timeout by default and at most two retries. `AI_OPENAI_TIMEOUT_MS` overrides the timeout for both batch and single-result requests.
 
 ## Reviewing Results

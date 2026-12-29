@@ -538,7 +538,9 @@ Text is normalized and signed using the current analysis settings. Only stored s
 same permutation count are compared; missing or malformed signatures are excluded. The request
 streams signatures and keeps only the best requested matches in memory.
 The lookup does not compare candidates with an [excluded tag](configuration.md#deduplication-settings)
-or, in an ID lookup, candidates whose pair with the source was marked as not duplicate.
+or, in an ID lookup, candidates whose pair with the source was marked as not duplicate. An ID
+lookup can still use a source with an excluded tag. Text lookups do not apply pair decisions.
+`compared` counts candidates after these exclusions, before the similarity threshold and limit.
 
 Text too short for the configured minimum word count or n-gram size returns `400 VALIDATION_FAILED`.
 An ID without a usable signature returns `404 NOT_FOUND`; its `error.validationIssues` explains
@@ -1624,10 +1626,14 @@ return `400 VALIDATION_FAILED`. Paperless-NGX is not mutated.
 
 Deletes the document in Paperless-NGX, then removes its local document data and duplicate
 memberships. The numeric path ID must be positive and the document must belong to a local
-duplicate group. No body or query parameters are required.
+duplicate group. A document that is primary in any group whose status is not `deleted` cannot
+be deleted, even if it is secondary in another group. No body or query parameters are required.
 Returns `data: { deleted: true, alreadyMissing: boolean }`; upstream 404 is accepted and sets
 `alreadyMissing` true. Invalid IDs return `400 BAD_REQUEST`; a document not found in a local
-group returns `404 NOT_FOUND`; a conflicting operation lease returns `409 CONFLICT`.
+group returns `404 NOT_FOUND`; a protected primary or a conflicting operation lease returns
+`409 CONFLICT`. Callers that delete individual documents must handle this conflict: review the
+document's group memberships and change any primary selections before retrying, or wait for the
+conflicting operation to finish. No upstream deletion is sent when either conflict occurs.
 Other upstream failures return `502 BAD_GATEWAY`.
 
 ### GET /api/v1/paperless/documents/:paperlessId/preview
