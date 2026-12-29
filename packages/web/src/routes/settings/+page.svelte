@@ -764,12 +764,11 @@
 
   <!-- Paperless-NGX Connection -->
   <div
-    class="panel"
+    class={['panel', { hidden: activeSettingsSection !== 'connection' }]}
     id="connection"
     role="tabpanel"
     aria-labelledby="settings-tab-connection"
     tabindex="0"
-    class:hidden={activeSettingsSection !== 'connection'}
   >
     <h2 class="text-ink text-lg font-semibold">Paperless-NGX Connection</h2>
     <p class="text-muted mt-2 text-sm">Connection settings are managed by environment variables.</p>
@@ -827,7 +826,7 @@
     role="tabpanel"
     aria-labelledby="settings-tab-automation"
     tabindex="0"
-    class:hidden={activeSettingsSection !== 'automation'}
+    class={{ hidden: activeSettingsSection !== 'automation' }}
   >
     <AutomationSettings settings={data.automation} />
     <WebhookSyncSettings settings={data.webhookSync} />
@@ -839,7 +838,7 @@
     role="tabpanel"
     aria-labelledby="settings-tab-dedup"
     tabindex="0"
-    class:hidden={activeSettingsSection !== 'dedup'}
+    class={{ hidden: activeSettingsSection !== 'dedup' }}
   >
     <div class="panel">
       <h2 class="text-ink text-lg font-semibold">Deduplication Parameters</h2>
@@ -1178,12 +1177,11 @@
   <!-- AI Processing Settings -->
   {#if data.aiEnabled}
     <div
-      class="panel"
+      class={['panel', { hidden: activeSettingsSection !== 'ai' }]}
       id="ai-processing"
       role="tabpanel"
       aria-labelledby="settings-tab-ai"
       tabindex="0"
-      class:hidden={activeSettingsSection !== 'ai'}
     >
       <h2 class="text-ink text-lg font-semibold">AI Processing</h2>
 
@@ -1940,7 +1938,7 @@
     role="tabpanel"
     aria-labelledby="settings-tab-system"
     tabindex="0"
-    class:hidden={activeSettingsSection !== 'system'}
+    class={{ hidden: activeSettingsSection !== 'system' }}
   >
     <!-- System Information -->
     <div class="panel" id="system">

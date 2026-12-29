@@ -286,9 +286,9 @@
         </thead>
         <tbody>
           {#each data.jobs as j (j.key)}
-            {@const fraction = Math.min(1, Math.max(0, j.progress ?? 0))}
-            {@const label = jobTypeLabel(j.type)}
-            {@const rowBusy = pendingControl?.key === j.key}
+            {const fraction = $derived(Math.min(1, Math.max(0, j.progress ?? 0)))}
+            {const label = $derived(jobTypeLabel(j.type))}
+            {const rowBusy = $derived(pendingControl?.key === j.key)}
             <tr
               data-job-key={j.key}
               data-job-status={j.status ?? 'pending'}
