@@ -223,6 +223,50 @@ test.describe('Settings Page', () => {
     await expect(panel.getByRole('region', { name: 'Automation schedules' })).toBeVisible();
   });
 
+  test('opens the Automation fragment on direct load and refresh', async ({ page }) => {
+    await page.goto('/settings#automation');
+    const automation = page.getByRole('tab', { name: 'Automation', exact: true });
+    const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+
+    await automation.press('Home');
+    const connection = page.getByRole('tab', { name: 'Connection', exact: true });
+    await expect(connection).toBeFocused();
+    await expect(connection).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeHidden();
+
+    await page.reload();
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+  });
+
+  test('reopens the Automation fragment on forward navigation', async ({ page }) => {
+    await page.goto('/settings');
+    const dedup = page.getByRole('tab', { name: 'Deduplication' });
+    const automation = page.getByRole('tab', { name: 'Automation', exact: true });
+    const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
+    await dedup.click();
+    await page.getByRole('button', { name: 'Show Advanced Settings' }).click();
+    const link = page.getByRole('link', { name: 'Automation', exact: true });
+    await link.click();
+    await expect(page).toHaveURL('/settings#automation');
+
+    await page.goBack();
+    await expect(page).toHaveURL('/settings');
+    await dedup.click();
+    await expect(panel).toBeHidden();
+
+    await page.goForward();
+    await expect(page).toHaveURL('/settings#automation');
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+
+    await dedup.click();
+    await link.press('Enter');
+    await expect(panel).toBeVisible();
+  });
+
   for (const aliasesEnabled of [true, false]) {
     test(`settings accessibility: failed alias save reveals and focuses the field (mapping ${aliasesEnabled ? 'on' : 'off'})`, async ({
       page,
