@@ -199,6 +199,72 @@ test.describe('Settings Page', () => {
     await expect(page.getByRole('heading', { name: 'Paperless-NGX Connection' })).toBeVisible();
   });
 
+  test('settings accessibility: names the Protected tags textbox', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'AI Processing' }).click();
+    await page.getByRole('checkbox', { name: 'Protected tags:' }).check();
+    await expect(page.getByRole('textbox', { name: 'Protected tags', exact: true })).toBeEnabled();
+  });
+
+  test('settings accessibility: the Automation link targets one tab panel', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+    await page.getByRole('button', { name: 'Show Advanced Settings' }).click();
+    await page.getByRole('link', { name: 'Automation', exact: true }).click();
+
+    await expect(page).toHaveURL('/settings#automation');
+    await expect(page.getByRole('tab', { name: 'Automation', exact: true })).toHaveAttribute(
+      'aria-controls',
+      'automation',
+    );
+    await expect(page.locator('#automation')).toHaveCount(1);
+    const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
+    await expect(panel).toHaveAttribute('id', 'automation');
+    await expect(panel.getByRole('region', { name: 'Automation schedules' })).toBeVisible();
+  });
+
+  for (const aliasesEnabled of [true, false]) {
+    test(`settings accessibility: failed alias save reveals and focuses the field (mapping ${aliasesEnabled ? 'on' : 'off'})`, async ({
+      page,
+    }) => {
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing' }).click();
+      const mapping = page.getByRole('checkbox', { name: 'Enable Tag Alias Mapping' });
+      await mapping.check();
+      const disclosure = page.getByRole('button', { name: /Tag Alias Map/ });
+      await disclosure.click();
+      const aliases = page.getByRole('textbox', { name: 'Tag Alias Map' });
+      await aliases.fill('utilities: power-bill');
+      await disclosure.click();
+      if (!aliasesEnabled) await mapping.uncheck();
+      await expect(aliases).toBeHidden();
+
+      await page.getByRole('button', { name: 'Save AI Configuration' }).click();
+
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+      await expect(aliases).toBeFocused();
+      await expect(aliases).toHaveValue('utilities: power-bill');
+      await expect(aliases).toHaveAccessibleDescription(
+        '"utilities" must map to an array of aliases',
+      );
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'must map to an array of aliases' }),
+      ).toBeVisible();
+      if (!aliasesEnabled) await expect(mapping).not.toBeChecked();
+    });
+  }
+
+  test('settings accessibility: announces invalid confidence weights', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Deduplication' }).click();
+    await page.locator('#w-jaccard').fill('0');
+    await page.locator('#w-fuzzy').fill('0');
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Weights must sum to 100' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save Configuration' })).toBeDisabled();
+  });
+
   test('dedup parameters section renders', async ({ page }) => {
     await page.goto('/settings');
     await page.getByRole('tab', { name: 'Deduplication' }).click();
