@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { normalizeText } from '../../sync/normalize.js';
 import {
   extractDiscriminativeTokens,
   computeDiscriminativeScore,
@@ -185,6 +186,16 @@ describe('extractDiscriminativeTokens', () => {
       computeDiscriminativeScore(`${template} invoice no. ab123`, `${template} invoice no. cd456`),
     ).toBe(0);
     expect(extractDiscriminativeTokens('invoice notice42').identifiers).toContain('notice42');
+  });
+
+  it('distinguishes all-letter identifiers after explicit number and ID labels', () => {
+    const policy = (id: string) =>
+      normalizeText(`Policy No. ${id}\n15 January 2025 Total $500.00`).normalizedText;
+    expect(computeDiscriminativeScore(policy('ABCDEF'), policy('GHIJKL'))).toBeLessThan(0.6);
+    const text = normalizeText(
+      'Invoice number: ABCDEF\nCustomer ID: GHIJKL\nInvoice date\nPolicy terms',
+    ).normalizedText;
+    expect(extractDiscriminativeTokens(text).identifiers).toEqual(new Set(['abcdef', 'ghijkl']));
   });
 
   it('accepts all-letter codes after explicit travel labels', () => {
@@ -943,6 +954,17 @@ describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
       expect(scorePairUnderDefaultConfig(text, `${marker} ${text}`).overall).toBeLessThan(0.75);
     }
     expect(computeDiscriminativeScore('draft memo', 'memo')).toBeLessThan(0.5);
+  });
+
+  it('recognises a final heading after a normalised invoice title but not a payment phrase', () => {
+    const invoice = (line: string) =>
+      normalizeText(`Invoice AB123\n${line}\nDated 15 January 2025 Total $500.00`).normalizedText;
+    expect(computeDiscriminativeScore(invoice('FINAL'), invoice(''))).toBeLessThan(0.6);
+    expect(extractDiscriminativeTokens(invoice('Final payment due')).revisions).toEqual(new Set());
+    expect(
+      extractDiscriminativeTokens(normalizeText('Final payment due today').normalizedText)
+        .revisions,
+    ).toEqual(new Set());
   });
 
   it('distinguishes a final status from ordinary prose', () => {
