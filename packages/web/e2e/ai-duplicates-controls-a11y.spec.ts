@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { type Locator } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { DB_PATH, expect, test } from './fixtures/test-app';
 
@@ -47,10 +48,190 @@ function seedSixMemberDuplicateGroup(documentIds: string[]): string {
   return groupId;
 }
 
+function contrastRatio(first: string, second: string): number {
+  function luminance(colour: string): number {
+    const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(colour);
+    if (!channels) throw new Error(`Expected an opaque sRGB colour, got ${colour}`);
+    const [r, g, b] = channels.slice(1).map((channel) => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 test.describe('AI and duplicate control names, labels, and disclosure states', () => {
   test.afterEach(({ clearDB }) => {
     clearDB();
   });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`inverse bulk action focus contrast in ${scheme}`, async ({ page, seedDB }) => {
+      const { documentIds } = seedDB();
+      seedAiPendingResult(documentIds[0]);
+      await page.emulateMedia({ colorScheme: scheme });
+
+      for (const [path, selection, action] of [
+        ['/duplicates', 'Select all groups on this page', 'Clear selection'],
+        ['/ai-processing/review?queue=review', 'Select Test Document 1', 'Reject selected'],
+      ]) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+        await page.getByRole('checkbox', { name: selection, exact: true }).check();
+
+        const button = page.getByRole('button', { name: action, exact: true });
+        await page.keyboard.press('Tab');
+        await button.focus();
+        await expect(button).toBeFocused();
+        const { outline, surface } = await button.evaluate(async (element) => {
+          const style = getComputedStyle(element);
+          // Force a style read before waiting for the focus transition.
+          if (style.outlineStyle !== 'solid' || parseFloat(style.outlineWidth) === 0) {
+            throw new Error('Keyboard focus did not produce an outline');
+          }
+          await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+          let parent = element.parentElement;
+          while (parent) {
+            const background = getComputedStyle(parent).backgroundColor;
+            if (background !== 'rgba(0, 0, 0, 0)') {
+              return { outline: style.outlineColor, surface: background };
+            }
+            parent = parent.parentElement;
+          }
+          throw new Error('Bulk action surface not found');
+        });
+        expect(
+          contrastRatio(outline, surface),
+          `${action} keyboard focus contrast`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`flush controls keep their keyboard outlines inside in ${scheme}`, async ({
+      page,
+      seedDB,
+    }) => {
+      seedDB();
+      await page.emulateMedia({ colorScheme: scheme });
+
+      async function expectInset(control: Locator): Promise<void> {
+        await expect(control).toBeFocused();
+        const { style, width, offset } = await control.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            style: computed.outlineStyle,
+            width: parseFloat(computed.outlineWidth),
+            offset: parseFloat(computed.outlineOffset),
+          };
+        });
+        expect(style).toBe('solid');
+        expect(width).toBeGreaterThan(0);
+        expect(offset + width, `${control} must keep the full outline inside`).toBeLessThanOrEqual(
+          0,
+        );
+      }
+
+      const main = page.getByRole('main');
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+      for (const name of [
+        /^Total Documents/,
+        /^Pending Groups/,
+        /^Pending Analysis/,
+        /^Pending review/,
+        /^Failed/,
+      ]) {
+        await page.keyboard.press('Tab');
+        const link = main.getByRole('link', { name });
+        await link.focus();
+        await expectInset(link);
+      }
+
+      await page.goto('/ai-processing/review');
+      const trigger = main.getByRole('button', { name: 'Choose AI processing scope' });
+      await expect(async () => {
+        await trigger.press('Enter');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+      }).toPass({ timeout: 10_000 });
+      const menu = main.locator('#ai-processing-scope-menu');
+      for (const button of await menu.getByRole('button').all()) {
+        await page.keyboard.press('Tab');
+        await expectInset(button);
+      }
+      await page.keyboard.press('Escape');
+      const queues = main.getByRole('navigation', { name: 'AI review queues' });
+      for (const name of ['Review suggestions', 'Extraction failures', 'Apply audit']) {
+        const link = queues.getByRole('link', { name, exact: true });
+        await link.focus();
+        await expectInset(link);
+      }
+
+      await page.goto('/ai-processing/history');
+      await page.keyboard.press('Tab');
+      for (const name of ['All', 'Applied', 'Partial']) {
+        const button = main.getByRole('button', { name, exact: true });
+        await button.focus();
+        await expectInset(button);
+      }
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`native filter fields have contrasting borders in ${scheme}`, async ({ page, seedDB }) => {
+      seedDB();
+      await page.emulateMedia({ colorScheme: scheme });
+
+      for (const [path, labels] of [
+        [
+          '/duplicates?queue=pending',
+          ['Review queue', 'Correspondent', 'Min confidence', 'Max confidence', 'Groups per page'],
+        ],
+        ['/duplicates?status=all', ['Status', 'Sort by']],
+        [
+          '/ai-processing/queue',
+          ['Search documents', 'Sort documents', 'Correspondent', 'Document type', 'Filter by tag'],
+        ],
+      ] as const) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+        for (const label of labels) {
+          const field = page.getByLabel(label, { exact: true });
+          await expect(field).toBeVisible();
+          const { border, fill, surface } = await field.evaluate((element) => {
+            const style = getComputedStyle(element);
+            if (parseFloat(style.borderTopWidth) === 0) throw new Error('Field has no border');
+            let parent = element.parentElement;
+            while (parent) {
+              const background = getComputedStyle(parent).backgroundColor;
+              if (background !== 'rgba(0, 0, 0, 0)') {
+                return {
+                  border: style.borderTopColor,
+                  fill: style.backgroundColor,
+                  surface: background,
+                };
+              }
+              parent = parent.parentElement;
+            }
+            throw new Error('Form surface not found');
+          });
+          expect(
+            contrastRatio(border, fill),
+            `${label} border against field fill`,
+          ).toBeGreaterThanOrEqual(3);
+          expect(
+            contrastRatio(border, surface),
+            `${label} border against surrounding surface`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+  }
 
   test('AI queue filter bar, select-all toggle, and cost comparison dialog have accessible names and labels', async ({
     page,

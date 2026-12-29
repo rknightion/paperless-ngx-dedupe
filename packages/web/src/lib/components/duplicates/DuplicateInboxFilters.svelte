@@ -102,7 +102,7 @@
           value={queue}
           oninput={(event) =>
             navigate({ queue: (event.target as HTMLSelectElement).value }, 'inbox')}
-          class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
+          class="border-border-hover bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
         >
           <option value="pending">Pending</option>
           <option value="high-confidence">High confidence</option>
@@ -124,7 +124,7 @@
           id="correspondent-filter"
           bind:value={correspondent}
           placeholder="Any correspondent"
-          class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
+          class="border-border-hover bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
         />
       </form>
       {@render ConfidenceInput('min-confidence', 'Min confidence', 'minConfidence')}
@@ -156,7 +156,7 @@
             const value = (event.target as HTMLSelectElement).value;
             navigate({ status: value }, 'legacy');
           }}
-          class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
+          class="border-border-hover bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
         >
           <option value="all">All</option>
           <option value="pending">Pending</option>
@@ -174,7 +174,7 @@
             value={page.url.searchParams.get('sortBy') ?? 'confidence'}
             onchange={(event) =>
               navigate({ sortBy: (event.target as HTMLSelectElement).value }, 'legacy')}
-            class="border-border bg-surface-raised text-ink h-7 min-w-0 flex-1 rounded-sm border px-2 text-sm"
+            class="border-border-hover bg-surface-raised text-ink h-7 min-w-0 flex-1 rounded-sm border px-2 text-sm"
           >
             <option value="confidence">Confidence</option>
             <option value="created_at">Created</option>
@@ -223,7 +223,7 @@
       placeholder={keyName === 'minConfidence' ? '0' : '100'}
       value={confidenceValue(keyName)}
       onchange={(event) => handleConfidenceChange(keyName, event)}
-      class="border-border bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
+      class="border-border-hover bg-surface-raised text-ink mt-1 h-7 w-full rounded-sm border px-2 text-sm"
     />
   </div>
 {/snippet}

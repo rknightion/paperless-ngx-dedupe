@@ -22,7 +22,7 @@
 
 {#if selectedCount > 0}
   <div
-    class="bg-inverse text-on-inverse sticky bottom-0 z-10 mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-2.5"
+    class="bg-inverse text-on-inverse sticky bottom-0 z-10 mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-2.5 [--focus-ring:var(--color-on-inverse)]"
   >
     <span class="font-mono text-xs tabular-nums">{selectedCount} selected across pages</span>
     <span class="text-sm opacity-80">

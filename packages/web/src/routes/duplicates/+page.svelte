@@ -291,7 +291,7 @@
   {#if selectedIds.size > 0}
     <!-- Pinned to the bottom edge of the content region, on the inverse surface. -->
     <section
-      class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5"
+      class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5 [--focus-ring:var(--color-on-inverse)]"
       aria-label="Bulk actions"
       bind:offsetHeight={bulkActionsHeight}
     >

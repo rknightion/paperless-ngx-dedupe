@@ -40,7 +40,7 @@
   );
 
   const aiCell = 'bg-surface px-4 py-3';
-  const aiLinkCell = `${aiCell} text-ink hover:bg-canvas-deep block`;
+  const aiLinkCell = `${aiCell} text-ink hover:bg-canvas-deep block focus-visible:-outline-offset-2`;
 </script>
 
 <section aria-labelledby="outcome-summary-heading" class="space-y-4">

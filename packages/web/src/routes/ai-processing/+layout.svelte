@@ -392,7 +392,7 @@
           <button
             type="button"
             onclick={handleProcessNew}
-            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
+            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm focus-visible:-outline-offset-2"
           >
             <PlayIcon class="h-3.5 w-3.5" aria-hidden="true" /> Process new
           </button>
@@ -400,7 +400,7 @@
             <button
               type="button"
               onclick={handleRetryFailed}
-              class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
+              class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm focus-visible:-outline-offset-2"
             >
               <ArrowsClockwiseIcon class="h-3.5 w-3.5" aria-hidden="true" /> Retry failed
             </button>
@@ -411,7 +411,7 @@
               showProcessMenu = false;
               showDocPicker = true;
             }}
-            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm"
+            class="hover:bg-canvas-deep text-ink flex w-full items-center gap-2 px-4 py-2 text-sm focus-visible:-outline-offset-2"
           >
             <FileTextIcon class="h-3.5 w-3.5" aria-hidden="true" /> Process selected...
           </button>
@@ -422,7 +422,7 @@
               showProcessMenu = false;
               confirmReprocessAll = true;
             }}
-            class="text-ember hover:bg-ember-light flex w-full items-center gap-2 px-4 py-2 text-sm"
+            class="text-ember hover:bg-ember-light flex w-full items-center gap-2 px-4 py-2 text-sm focus-visible:-outline-offset-2"
           >
             <WarningCircleIcon class="h-3.5 w-3.5" aria-hidden="true" /> Re-run entire library
           </button>

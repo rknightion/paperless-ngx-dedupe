@@ -56,3 +56,26 @@
     <span class="text-ink text-base">{label}</span>
   {/if}
 </span>
+
+<style>
+  @media (forced-colors: active) {
+    button {
+      border: 1px solid ButtonText;
+    }
+
+    button > span {
+      forced-color-adjust: none;
+      background-color: ButtonText;
+      margin-left: -1px;
+    }
+
+    button:disabled {
+      border-color: GrayText;
+      opacity: 1;
+    }
+
+    button:disabled > span {
+      background-color: GrayText;
+    }
+  }
+</style>

@@ -149,7 +149,7 @@
               onchange={(e) => {
                 selectedSecondaryIndex = Number((e.target as HTMLSelectElement).value);
               }}
-              class="border-border bg-surface-raised text-ink h-7 max-w-full rounded-sm border px-2 text-sm"
+              class="border-border-hover bg-surface-raised text-ink h-7 max-w-full rounded-sm border px-2 text-sm"
             >
               {#each secondaryMembers as sec, i (sec.documentId)}
                 <option value={i}>{sec.title ?? 'Untitled'}</option>
