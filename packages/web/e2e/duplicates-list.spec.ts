@@ -1202,6 +1202,59 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByRole('status')).not.toContainText('Action completed');
   });
 
+  test('blocks inbox navigation and shows progress during bulk deletion', async ({ page }) => {
+    const finishJob = Promise.withResolvers<void>();
+    await page.route('**/api/v1/batch/delete-non-primary', (route) =>
+      route.fulfill({ status: 202, json: { data: { jobId: 'busy-inbox-delete' } } }),
+    );
+    await page.route('**/api/v1/jobs/busy-inbox-delete/progress', async (route) => {
+      await finishJob.promise;
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'event: complete\ndata: {"status":"cancelled"}\n\n',
+      });
+    });
+
+    try {
+      await page.goto('/duplicates?status=all&limit=1');
+      const pager = page.getByRole('navigation', { name: 'Duplicate pages' });
+      const next = pager.getByText('Next', { exact: true });
+      const size = pager.getByLabel('Groups per page');
+      const filters = page.getByRole('region', { name: 'Duplicate inbox filters' });
+      const status = filters.getByLabel('Status', { exact: true });
+      const modeSwitch = filters.getByText('Use review inbox');
+      await expect(next).toHaveAttribute('href', /offset=1/);
+      await expect(size).toBeEnabled();
+      await expect(status).toBeEnabled();
+
+      await page.getByRole('checkbox', { name: 'Select Test Document 1' }).check();
+      await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+      await page.getByLabel('I reviewed this exact deletion list').check();
+      await page.getByRole('button', { name: 'Delete 1 document' }).click();
+      await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+      const progress = page.getByRole('status').filter({ hasText: 'Starting reviewed deletion' });
+      await expect(progress).toBeVisible();
+      await expect(next).toBeDisabled();
+      await expect(size).toBeDisabled();
+      await expect(status).toBeDisabled();
+      await expect(filters.getByLabel('Min confidence')).toBeDisabled();
+      await expect(filters.getByRole('button', { name: /Sort order/ })).toBeDisabled();
+      await expect(modeSwitch).toBeDisabled();
+      await next.evaluate((element) => (element as HTMLElement).click());
+      await modeSwitch.evaluate((element) => (element as HTMLElement).click());
+      await size.dispatchEvent('change');
+      await status.dispatchEvent('change');
+      await expect(page).toHaveURL('/duplicates?status=all&limit=1');
+      await expect(progress).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Bulk actions' }).getByRole('status'),
+      ).toHaveCount(0);
+    } finally {
+      finishJob.resolve();
+    }
+  });
+
   test('preserves eligible selection after failed or cancelled bulk delete and prunes deleted rows', async ({
     page,
   }) => {

@@ -100,6 +100,25 @@ describe('DuplicateInboxList selection rendering', () => {
     );
   });
 
+  it('offers no pager destinations and disables page size while busy', () => {
+    const { body } = render(DuplicateInboxList, {
+      props: {
+        groups: [],
+        total: 40,
+        limit: 10,
+        offset: 10,
+        paginationMode: 'legacy',
+        selectedIds: new Set<string>(),
+        busy: true,
+        onselectionchange: () => {},
+        onpreview: () => {},
+      },
+    });
+
+    expect(body).not.toContain('data-sveltekit-reload');
+    expect(body.match(/<select\b[^>]*id="duplicate-page-size"[^>]*>/)?.[0]).toContain('disabled');
+  });
+
   it('disables row and header selection checkboxes while busy', () => {
     const { body } = render(DuplicateInboxList, {
       props: {
