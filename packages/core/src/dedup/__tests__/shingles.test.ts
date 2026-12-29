@@ -78,6 +78,20 @@ describe('textToShingles', () => {
     expect(result).not.toBeNull();
   });
 
+  it('preserves English whitespace counts, content hashes and shingles', () => {
+    const raw = '  Oﬃce\tlog: draft-review ! done.  ';
+    const canonical = 'office log: draft-review ! done.';
+    const normalized = normalizeText(raw);
+    expect(normalized).toEqual({
+      normalizedText: canonical,
+      wordCount: 5,
+      contentHash: createHash('sha256').update(canonical).digest('hex'),
+    });
+    expect(textToShingles(normalized.normalizedText, 3, 1)).toEqual(
+      new Set(['office log draft', 'log draft review', 'draft review done'].map(fnv1a32)),
+    );
+  });
+
   it('normalises punctuation and OCR typography for shingling without altering contentHash', () => {
     const rawA =
       'Invoice Total: $1,234.56 (Due Date: 01/15/2024) — Terms & Conditions, Ltd.; Account "A-901", ﬁle reference #1, section one, section two, section three, paid in full.';

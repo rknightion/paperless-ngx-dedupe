@@ -61,7 +61,7 @@ it('excludes tagged documents and cached signatures while removing stale pending
   expect(groups()).toEqual([{ paperless_id: 1 }, { paperless_id: 2 }, { paperless_id: 3 }]);
 });
 
-it('marks changed exclusions stale without invalidating the empty default hash', async () => {
+it('marks changed exclusions stale while preserving the current empty-exclusions hash', async () => {
   const { computeAnalysisConfigHash, saveAnalysisConfigHash, checkAnalysisStaleness } =
     await import('../analysis-hash.js');
   const config = setDedupConfig(handle.db, {
@@ -76,10 +76,13 @@ it('marks changed exclusions stale without invalidating the empty default hash',
     numPermutations: 256,
     similarityThreshold: 0.75,
   });
-  // Reference produced by the pre-exclusion algorithm formula for these fixed settings (algorithm 1.9.0).
+  // The move from algorithm 1.9.0 to 1.10.0 invalidates existing analysis even without exclusions.
   const previousHash = '81f9b9a6ca1b6f9373871d7b00525fb433021578e3762d4b19f0485c8811e3c3';
-  expect(computeAnalysisConfigHash(config)).toBe(previousHash);
   saveAnalysisConfigHash(handle.db, previousHash);
+  expect(checkAnalysisStaleness(handle.db).isStale).toBe(true);
+  const emptyExclusionsHash = '11d2f27c913e99d4db63a39bc8585617126a821b50e2a2c3abac7389c4697225';
+  expect(computeAnalysisConfigHash(config)).toBe(emptyExclusionsHash);
+  saveAnalysisConfigHash(handle.db, emptyExclusionsHash);
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(false);
   setDedupConfig(handle.db, { excludedTagNames: ['Archive, Keep', 'ordinary'] });
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(true);
@@ -90,7 +93,7 @@ it('marks changed exclusions stale without invalidating the empty default hash',
   setDedupConfig(handle.db, { excludedTagNames: ['archive', 'keep,ordinary'] });
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(true);
   setDedupConfig(handle.db, { excludedTagNames: [] });
-  expect(computeAnalysisConfigHash(getDedupConfig(handle.db))).toBe(previousHash);
+  expect(computeAnalysisConfigHash(getDedupConfig(handle.db))).toBe(emptyExclusionsHash);
 });
 
 it('keeps excluded cached documents out of incremental matching and preserves reviewed groups', async () => {

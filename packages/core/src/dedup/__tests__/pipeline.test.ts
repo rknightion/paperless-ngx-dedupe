@@ -5,6 +5,7 @@ import { migrateDatabase } from '../../db/migrate.js';
 import type { AppDatabase } from '../../db/client.js';
 import { document, documentContent, documentSignature } from '../../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../../schema/sqlite/duplicates.js';
+import { appConfig } from '../../schema/sqlite/app.js';
 import { eq } from 'drizzle-orm';
 import { normalizeText } from '../../sync/normalize.js';
 import { setGroupStatus, removeMemberFromGroup } from '../../queries/duplicates.js';
@@ -12,6 +13,7 @@ import { loadSuppressedPairSet, recordPairDecisions } from '../pair-decisions.js
 import { runAnalysis } from '../analyze.js';
 import { checkAnalysisStaleness } from '../analysis-hash.js';
 import { setDedupConfig } from '../config.js';
+import { findSimilarDocuments } from '../lookup.js';
 import { LSHIndex } from '../lsh.js';
 import { MinHash } from '../minhash.js';
 import { textToShingles } from '../shingles.js';
@@ -266,6 +268,80 @@ describe('runAnalysis pipeline', () => {
     expect(primary).toBeDefined();
     const primaryDoc = db.select().from(document).where(eq(document.id, primary!.documentId)).get();
     expect(primaryDoc?.paperlessId).toBe(1);
+  });
+
+  it.each([
+    {
+      language: 'Japanese',
+      text:
+        'この資料は試験用の文書保管手順を説明するために作成した見本です。' +
+        '作業を始める前に、棚の封筒と点検表が揃っていることを確認してください。' +
+        '記録用の紙は青い箱に入れ、湿気を避けて風通しのよい場所に保管します。' +
+        '利用した資料は元の順番に戻し、破損や不足があれば別の用紙に記入します。' +
+        '作業が終わったら窓を閉め、机の上に残った備品を片付けてください。',
+      ocrError: ['記録', '記緑'],
+    },
+    {
+      language: 'Chinese',
+      text:
+        '这份说明是测试用的资料保管流程样本，供整理虚构档案时参考。' +
+        '每次开始作业之前，请先检查架子上的信封与登记表是否齐全。' +
+        '请将用来记录的纸张放入蓝色盒子，并将盒子存放在干燥通风的地方。' +
+        '使用完毕后，应当按照原来的顺序放回资料，如有缺损则在另一张表上注明。' +
+        '结束检查以后，请关闭窗户，把遗留在桌面上的用品放回收纳柜。',
+      ocrError: ['记录', '记绿'],
+    },
+  ])('script-aware deduplication groups exact and OCR copies in $language', async (fixture) => {
+    const raw = fixture.text;
+    const ocr = raw.replace(fixture.ocrError[0], fixture.ocrError[1]);
+    const canonical = raw.normalize('NFKC');
+    const contentHash = createHash('sha256').update(canonical).digest('hex');
+    const now = '2026-01-01T00:00:00.000Z';
+    db.insert(appConfig)
+      .values({ key: 'dedup.normalizationVersion', value: '2', updatedAt: now })
+      .run();
+
+    // The old normaliser counted each unspaced document as one word and analysis skipped it.
+    const exactIds = [1, 2].map((paperlessId) => {
+      const id = seedDocument(db, paperlessId, 'Stored copy', canonical, {
+        processingStatus: 'skipped',
+      });
+      db.update(documentContent)
+        .set({ fullText: raw, contentHash })
+        .where(eq(documentContent.documentId, id))
+        .run();
+      return id;
+    });
+    const ocrId = seedDocument(db, 3, 'New OCR copy', ocr);
+    db.update(documentContent)
+      .set({ fullText: ocr, ...normalizeText(ocr) })
+      .where(eq(documentContent.documentId, ocrId))
+      .run();
+
+    const result = await runAnalysis(db);
+    expect(result.groupsCreated).toBe(1);
+    expect(result.signaturesGenerated).toBe(3);
+    expect(
+      db
+        .select({ id: duplicateMember.documentId })
+        .from(duplicateMember)
+        .all()
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([...exactIds, ocrId].sort());
+
+    for (const id of exactIds) {
+      const row = db.select().from(documentContent).where(eq(documentContent.documentId, id)).get();
+      expect(row?.wordCount).toBeGreaterThan(20);
+      expect(row?.normalizedText).toBe(canonical);
+      expect(row?.contentHash).toBe(contentHash);
+    }
+
+    // Lookup must build the same signature from pasted text that analysis wrote to storage.
+    const lookup = findSimilarDocuments(db, { text: raw });
+    expect(lookup.data.map(({ paperlessId }) => paperlessId)).toEqual([1, 2, 3]);
+    expect(lookup.data.slice(0, 2).map(({ jaccard }) => jaccard)).toEqual([1, 1]);
+    expect(lookup.data[2].jaccard).toBeLessThan(1);
   });
 
   it('should detect three transitively similar documents as one group', async () => {

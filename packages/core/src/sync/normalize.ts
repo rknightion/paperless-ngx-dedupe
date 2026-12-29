@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import { tokenizeWords } from '../text/words.js';
 
-export const NORMALIZATION_VERSION = 2;
+export const NORMALIZATION_VERSION = 3;
 
 export interface NormalizedResult {
   normalizedText: string;
@@ -18,8 +19,7 @@ export function normalizeText(text: string): NormalizedResult {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Word count: split on spaces, filter empty
-  const wordCount = normalizedText === '' ? 0 : normalizedText.split(' ').length;
+  const wordCount = tokenizeWords(normalizedText).length;
 
   // SHA-256 content hash
   const contentHash = createHash('sha256').update(normalizedText).digest('hex');
