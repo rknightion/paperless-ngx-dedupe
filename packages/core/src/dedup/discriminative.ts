@@ -745,7 +745,18 @@ function extractRevisions(text: string): Set<string> {
 
   REVISION_STATUS_PATTERN.lastIndex = 0;
   while ((match = REVISION_STATUS_PATTERN.exec(text)) !== null) {
-    revisions.add(`status:${match[1].toLowerCase()}`);
+    const status = match[1].toLowerCase();
+    // In prose, “final payment” is not a document status. Require a heading or label.
+    if (
+      status === 'final' &&
+      match.index !== 0 &&
+      !/\bstatus\s*:?\s*$/i.test(text.slice(Math.max(0, match.index - 16), match.index)) &&
+      !/^\s+(?:version|v\d)/i.test(
+        text.slice(match.index + status.length, match.index + status.length + 12),
+      )
+    )
+      continue;
+    revisions.add(`status:${status}`);
   }
 
   return revisions;
@@ -1211,7 +1222,7 @@ function amountSetJaccard(a: Set<string>, b: Set<string>): number {
  * Returns:
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
- * - 0.5 when only one document has tokens (ambiguous).
+ * - 0.5 when only one document has tokens, or 0 if those include a revision.
  * - Conflict-sensitive weighted Jaccard otherwise:
  *   revisions 4x, periods 4x, totals 4x, rates 3x, quantities 3x,
  *   dates 3x, routes 3x, times 2x, amounts 2x, identifiers 2x, references 1x,
@@ -1224,17 +1235,24 @@ export function computeDiscriminativeScoreFromTokens(
   // Neither document has discriminative tokens — neutral score
   if (tokens1.total === 0 && tokens2.total === 0) return 1.0;
 
-  // Only one document has tokens — ambiguous
-  if (tokens1.total === 0 || tokens2.total === 0) return 0.5;
+  // Missing OCR fields are ambiguous, but a revision marker is positive evidence.
+  if (tokens1.total === 0 || tokens2.total === 0) {
+    return tokens1.revisions.size || tokens2.revisions.size ? 0 : 0.5;
+  }
 
   const categories: {
     left: Set<string>;
     right: Set<string>;
     weight: number;
     currencyAware?: boolean;
-    conflictSensitive?: boolean;
+    conflictSensitive?: boolean | 'one-sided';
   }[] = [
-    { left: tokens1.revisions, right: tokens2.revisions, weight: 4, conflictSensitive: true },
+    {
+      left: tokens1.revisions,
+      right: tokens2.revisions,
+      weight: 4,
+      conflictSensitive: 'one-sided',
+    },
     { left: tokens1.periods, right: tokens2.periods, weight: 4, conflictSensitive: true },
     {
       left: tokens1.totals,
@@ -1267,7 +1285,10 @@ export function computeDiscriminativeScoreFromTokens(
     weightedSum += similarity * category.weight;
     totalWeight += category.weight;
 
-    if (category.conflictSensitive && category.left.size > 0 && category.right.size > 0) {
+    if (
+      category.conflictSensitive === 'one-sided' ||
+      (category.conflictSensitive && category.left.size > 0 && category.right.size > 0)
+    ) {
       const conflict = Math.max(0, 1 - 2 * similarity);
       if (conflict > maxConflict) {
         maxConflict = conflict;
@@ -1287,7 +1308,7 @@ export function computeDiscriminativeScoreFromTokens(
  * Returns:
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
- * - 0.5 when only one document has tokens (ambiguous).
+ * - 0.5 when only one document has tokens, or 0 if those include a revision.
  * - Conflict-sensitive weighted Jaccard across structured token categories otherwise.
  */
 export function computeDiscriminativeScore(text1: string, text2: string): number {
