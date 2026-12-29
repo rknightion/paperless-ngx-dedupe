@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDatabaseWithHandle } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
+import { setDedupConfig } from '../../dedup/config.js';
 import type { AppDatabase } from '../../db/client.js';
 import {
   getDuplicateGroups,
@@ -1055,6 +1056,37 @@ describe('getDuplicateGroup', () => {
     expect(list.items[0]).not.toHaveProperty('matchExplanation');
     expect(JSON.stringify(list)).not.toContain('1234.56');
   });
+
+  it.each([
+    ['full', getDuplicateGroup],
+    ['light', getDuplicateGroupLight],
+  ] as const)(
+    'uses the configured long OCR sample in the %s match explanation',
+    (_kind, getDetail) => {
+      insertTestData(db);
+      const prefix = 'page text '.repeat(5_550);
+      const suffix = 'page text '.repeat(3_000);
+      for (const [id, date, outOfRangeDate] of [
+        ['doc-1', '15/01/2024', '25/02/2024'],
+        ['doc-2', '16/01/2024', '26/02/2024'],
+      ]) {
+        db.update(documentContent)
+          .set({ normalizedText: `${prefix}date ${date}\n${suffix}date ${outOfRangeDate}` })
+          .where(eq(documentContent.documentId, id))
+          .run();
+      }
+
+      setDedupConfig(db, { fuzzySampleSize: 10_000 });
+      expect(getDetail(db, 'grp-1')?.matchExplanation?.comparisons[0].differences).toEqual([]);
+
+      setDedupConfig(db, { fuzzySampleSize: 80_000 });
+      expect(
+        getDetail(db, 'grp-1')?.matchExplanation?.comparisons[0].differences.find(
+          ({ category }) => category === 'date',
+        ),
+      ).toMatchObject({ primaryValues: ['2024-01-15'], comparisonValues: ['2024-01-16'] });
+    },
+  );
 
   it('builds explanations for the light detail without returning OCR text', () => {
     insertTestData(db);
