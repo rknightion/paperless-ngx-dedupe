@@ -44,6 +44,7 @@
     id: string;
     primaryDocumentTitle: string | null;
     confidenceScore: number;
+    detailHref: string;
   } | null>(null);
 
   $effect(() => {
@@ -302,7 +303,7 @@
     {selectedIds}
     busy={isSubmitting}
     onselectionchange={(ids) => (selectedIds = ids)}
-    onpreview={(group) => (previewGroup = group)}
+    onpreview={(group, detailHref) => (previewGroup = { ...group, detailHref })}
   />
 
   {#if selectedIds.size > 0 || deleteProgress}
@@ -405,6 +406,7 @@
     open
     groupId={previewGroup.id}
     groupTitle={previewGroup.primaryDocumentTitle ?? 'Untitled'}
+    detailHref={previewGroup.detailHref}
     confidenceScore={previewGroup.confidenceScore}
     paperlessUrl={data.paperlessUrl}
     onclose={() => (previewGroup = null)}

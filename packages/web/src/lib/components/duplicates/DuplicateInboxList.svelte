@@ -37,7 +37,7 @@
     selectedIds: Set<string>;
     busy?: boolean;
     onselectionchange: (ids: Set<string>) => void;
-    onpreview: (group: Group) => void;
+    onpreview: (group: Group, detailHref: string) => void;
   }
 
   let {
@@ -287,7 +287,8 @@
                     : 'members'} in {group.primaryDocumentTitle ?? 'untitled group'}"
                   onclick={(event) => {
                     event.stopPropagation();
-                    onpreview(group);
+                    event.currentTarget.focus();
+                    onpreview(group, detailHref(group.id));
                   }}
                   class="text-accent font-mono tabular-nums underline decoration-dotted"
                   title="Preview members"
