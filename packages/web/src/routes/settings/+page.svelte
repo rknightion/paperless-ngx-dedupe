@@ -2,6 +2,7 @@
   import PrimaryStrategySelect from '$lib/components/duplicates/PrimaryStrategySelect.svelte';
   import { tick, untrack } from 'svelte';
   import { refreshAll } from '$app/navigation';
+  import { page } from '$app/state';
   import {
     Button,
     Checkbox,
@@ -73,6 +74,11 @@
   type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'accessibility' | 'system';
   let activeSettingsSection = $state<SettingsSection>('connection');
   let settingsTabsHeight = $state(0);
+  const settingsFragment = $derived(page.url.hash);
+
+  $effect(() => {
+    if (settingsFragment === '#automation') activeSettingsSection = 'automation';
+  });
 
   const initialDedup = untrack(() => data.dedupConfig);
 
