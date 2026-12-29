@@ -1,6 +1,6 @@
 /**
  * Analysis config hash — detects when dedup settings have changed since the
- * last analysis run, so the UI can prompt users to re-run with force rebuild.
+ * last analysis run, so the pipeline and UI know when a rebuild is needed.
  */
 
 import { createHash } from 'node:crypto';
@@ -69,7 +69,12 @@ export function saveAnalysisConfigHash(db: AppDatabase, hash: string): void {
     .run();
 }
 
-/** Read the hash that was stored at the end of the last analysis run. */
+/** Invalidate the completed hash before a stale rebuild overwrites its results. */
+export function clearAnalysisConfigHash(db: AppDatabase): void {
+  db.delete(appConfig).where(eq(appConfig.key, HASH_KEY)).run();
+}
+
+/** Read the hash that was stored at the end of the last analysis run, if still valid. */
 export function getLastAnalysisConfigHash(db: AppDatabase): string | null {
   const row = db
     .select({ value: appConfig.value })
@@ -83,8 +88,10 @@ export function getLastAnalysisConfigHash(db: AppDatabase): string | null {
  * Check whether the current dedup config / algorithm version differs from
  * what was used in the last analysis run.
  */
-export function checkAnalysisStaleness(db: AppDatabase): AnalysisStalenessInfo {
-  const config = getDedupConfig(db);
+export function checkAnalysisStaleness(
+  db: AppDatabase,
+  config = getDedupConfig(db),
+): AnalysisStalenessInfo {
   const currentHash = computeAnalysisConfigHash(config);
   const lastHash = getLastAnalysisConfigHash(db);
 
@@ -92,7 +99,7 @@ export function checkAnalysisStaleness(db: AppDatabase): AnalysisStalenessInfo {
     // No hash stored yet — check if analysis has ever run
     const syncRow = db.select({ lastAnalysisAt: syncState.lastAnalysisAt }).from(syncState).get();
     if (syncRow?.lastAnalysisAt) {
-      // Analysis ran before hash tracking existed — treat as stale
+      // Analysis predates hash tracking or a stale rebuild did not finish.
       return { isStale: true, reason: 'config_changed', currentHash, lastHash };
     }
     // Never analyzed — nothing is stale
