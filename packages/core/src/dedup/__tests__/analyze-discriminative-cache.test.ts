@@ -8,7 +8,7 @@ import { runAnalysis } from '../analyze.js';
 import { setDedupConfig } from '../config.js';
 import { computeSimilarityScore } from '../scoring.js';
 import { extractDiscriminativeTokens } from '../discriminative.js';
-import { sampleText } from '../fuzzy.js';
+import { sampleText, sortFuzzyTokens } from '../fuzzy.js';
 import { ALGORITHM_VERSION } from '../types.js';
 
 let db: AppDatabase;
@@ -187,12 +187,12 @@ describe('runAnalysis discriminative token caching', () => {
         };
         const cachedA = {
           ...rawA,
-          sortedTokens: rawA.normalizedText.split(/\s+/).filter(Boolean).sort().join(' '),
+          sortedTokens: sortFuzzyTokens(rawA.normalizedText),
           discriminativeTokens: extractDiscriminativeTokens(rawA.normalizedText),
         };
         const cachedB = {
           ...rawB,
-          sortedTokens: rawB.normalizedText.split(/\s+/).filter(Boolean).sort().join(' '),
+          sortedTokens: sortFuzzyTokens(rawB.normalizedText),
           discriminativeTokens: extractDiscriminativeTokens(rawB.normalizedText),
         };
         const weights = { jaccard: 60, fuzzy: 40, discriminativePenaltyStrength: 70 };

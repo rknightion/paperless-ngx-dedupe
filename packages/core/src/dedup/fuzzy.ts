@@ -3,24 +3,19 @@
  */
 
 import { distance } from 'fastest-levenshtein';
+import { normalizedWords } from './shingles.js';
 
 export function sampleText(text: string, maxChars = 5000): string {
   return text.slice(0, maxChars);
 }
 
-export function tokenSortRatio(text1: string, text2: string): number {
-  const sorted1 = text1
-    .split(/\s+/)
-    .filter((w) => w.length > 0)
-    .sort()
-    .join(' ');
-  const sorted2 = text2
-    .split(/\s+/)
-    .filter((w) => w.length > 0)
-    .sort()
-    .join(' ');
+/** Prepare a sampled text once for comparison with other candidates. */
+export function sortFuzzyTokens(text: string): string {
+  return normalizedWords(text).sort().join(' ');
+}
 
-  return tokenSortRatioSorted(sorted1, sorted2);
+export function tokenSortRatio(text1: string, text2: string): number {
+  return tokenSortRatioSorted(sortFuzzyTokens(text1), sortFuzzyTokens(text2));
 }
 
 export function tokenSortRatioSorted(sorted1: string, sorted2: string): number {

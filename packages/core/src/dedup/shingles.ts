@@ -15,20 +15,20 @@ export function fnv1a32(str: string): number {
 }
 
 /**
- * Normalise punctuation, symbols, compatibility ligatures, and case for shingling
+ * Normalise punctuation, symbols, compatibility ligatures and case for shingle and fuzzy scoring
  * without altering the stored normalizedText or exact contentHash.
  */
-function normalizeForShingles(text: string): string {
+export function normalizedWords(text: string): string[] {
   return text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ');
+    .replace(/[^\p{L}\p{N}\p{M}\s]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
 }
 
 export function textToShingles(text: string, ngramSize = 3, minWords = 20): Set<number> | null {
-  const words = normalizeForShingles(text)
-    .split(/\s+/)
-    .filter((w) => w.length > 0);
+  const words = normalizedWords(text);
   if (words.length < minWords) {
     return null;
   }

@@ -21,7 +21,7 @@ import {
   extractDiscriminativeTokens,
   MAX_DISCRIMINATIVE_TEXT_CHARS,
 } from './discriminative.js';
-import { sampleText } from './fuzzy.js';
+import { sampleText, sortFuzzyTokens } from './fuzzy.js';
 import { UnionFind } from './union-find.js';
 import { getDedupConfig } from './config.js';
 import { computeAnalysisConfigHash, saveAnalysisConfigHash } from './analysis-hash.js';
@@ -671,7 +671,7 @@ export async function runAnalysis(
           const data = docDataMap.get(row.documentId);
           if (data && row.normalizedText) {
             data.normalizedText = sampleText(row.normalizedText, config.fuzzySampleSize);
-            data.sortedTokens = data.normalizedText.split(/\s+/).filter(Boolean).sort().join(' ');
+            data.sortedTokens = sortFuzzyTokens(data.normalizedText);
             data.discriminativeTokens = extractDiscriminativeTokens(
               sampleText(row.normalizedText, discriminativeSampleSize),
             );
