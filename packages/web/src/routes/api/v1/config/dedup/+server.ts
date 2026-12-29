@@ -6,6 +6,7 @@ import {
   recalculateConfidenceScores,
   checkAnalysisStaleness,
   dedupConfigBaseSchema,
+  type DedupConfig,
 } from '@paperless-dedupe/core';
 import type { RequestHandler } from './$types';
 
@@ -41,10 +42,15 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   }
   const bodyObject: Record<string, unknown> = { ...body };
 
-  // Backward compatibility: convert old SDK field name
-  if ('confidenceWeightDiscriminative' in bodyObject) {
+  // Backward compatibility: convert the old SDK weight to a penalty.
+  const hasLegacyWeight = 'confidenceWeightDiscriminative' in bodyObject;
+  if (hasLegacyWeight) {
     if (!('discriminativePenaltyStrength' in bodyObject)) {
-      const d = Number(bodyObject.confidenceWeightDiscriminative) || 0;
+      const legacyWeight = bodyObject.confidenceWeightDiscriminative;
+      const d =
+        typeof legacyWeight === 'number' || typeof legacyWeight === 'string'
+          ? Number(legacyWeight) || 0
+          : 0;
       bodyObject.discriminativePenaltyStrength = Math.min(100, Math.round((d / 15) * 70));
     }
     delete bodyObject.confidenceWeightDiscriminative;
@@ -62,20 +68,30 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
     });
   }
 
-  const sent = Object.fromEntries(
+  const sent: Partial<DedupConfig> = Object.fromEntries(
     Object.entries(parseResult.data).filter(([key]) => key in bodyObject),
   );
 
-  // Check if weight keys are being changed
   const weightKeys = [
     'confidenceWeightJaccard',
     'confidenceWeightFuzzy',
     'discriminativePenaltyStrength',
   ] as const;
-  const weightsChanged = weightKeys.some((k) => k in sent);
 
+  let previous;
   let config;
   try {
+    previous = getDedupConfig(locals.db);
+    if (
+      hasLegacyWeight &&
+      (sent.confidenceWeightJaccard !== undefined || sent.confidenceWeightFuzzy !== undefined)
+    ) {
+      const jaccard = sent.confidenceWeightJaccard ?? previous.confidenceWeightJaccard;
+      const fuzzy = sent.confidenceWeightFuzzy ?? previous.confidenceWeightFuzzy;
+      const total = jaccard + fuzzy;
+      sent.confidenceWeightJaccard = total > 0 ? Math.round((jaccard / total) * 100) : 60;
+      sent.confidenceWeightFuzzy = 100 - sent.confidenceWeightJaccard;
+    }
     config = setDedupConfig(locals.db, sent);
   } catch {
     return apiError(ErrorCode.VALIDATION_FAILED, {
@@ -85,7 +101,7 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   }
 
   const meta: Record<string, unknown> = {};
-  if (weightsChanged) {
+  if (weightKeys.some((key) => previous[key] !== config[key])) {
     meta.recalculatedGroups = recalculateConfidenceScores(locals.db, config);
   }
 
