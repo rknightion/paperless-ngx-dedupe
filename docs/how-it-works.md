@@ -97,7 +97,7 @@ Each candidate pair from LSH is scored using a **2-weight base score** with a **
 
 1. **Jaccard Similarity** (default weight: 60) -- Set overlap of shingle sets, estimated from MinHash signatures. Measures how much text content the two documents share.
 
-2. **Fuzzy Text Similarity** (default weight: 40) -- Edit-distance-based ratio computed on a character sample of the normalized text (controlled by `fuzzySampleSize`). Catches cases where documents have similar content but different word order or minor variations.
+2. **Fuzzy Text Similarity** (default weight: 40) - An edit-distance ratio on sorted words from a character sample of the normalised text (controlled by `fuzzySampleSize`). Punctuation and symbols are treated as word separators, so differences that leave the sampled words unchanged do not reduce the fuzzy score.
 
 The two weights are normalized (they must sum to 100) to produce a base score:
 
@@ -123,6 +123,12 @@ base = (jaccard × J_weight + fuzzy × F_weight) / (J_weight + F_weight)
       When high-signal categories (revisions, periods, totals, rates, quantities, dates, or identifiers) conflict strongly, conflict-sensitive aggregation prevents shared header metadata or matching line items from diluting the penalty. This separates monthly invoices, bank statements, revised policies, quarterly reports, tax notices, amended contracts, and train/flight tickets.
 
 The matcher recognises month names and common revision, invoice, order and total labels in English, German, French and Spanish. It uses fixed word lists, not translation. Other wording may go unrecognised, so check the highlighted differences before removing a copy.
+
+Signed amounts and accounting parentheses distinguish credits from positive amounts. A value
+without a currency can match the same value with a currency when there is no conflicting currency;
+different currency codes remain distinct. A revision marker present in only one document also
+reduces the discriminative score. Letter-only identifiers require an explicit number, ID or travel
+code label so ordinary field names are not treated as identifiers.
 
 The discriminative score acts as a **multiplicative penalty** on the base score:
 
