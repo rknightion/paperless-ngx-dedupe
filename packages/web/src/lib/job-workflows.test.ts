@@ -447,7 +447,7 @@ describe('workflow terminal outcomes (AC2)', () => {
     });
   });
 
-  it('reports restore success only when the restore job completed', () => {
+  it('reports partial and interrupted restore outcomes separately', () => {
     const completed = resolveRestoreOutcome({
       status: 'completed',
       restored: 2,
@@ -456,7 +456,7 @@ describe('workflow terminal outcomes (AC2)', () => {
     expect(completed).toMatchObject({
       outcome: 'completed',
       ok: true,
-      tone: 'success',
+      tone: 'warning',
       message: 'Restored 2 documents. 1 not restorable.',
     });
 
@@ -469,6 +469,23 @@ describe('workflow terminal outcomes (AC2)', () => {
     const disconnected = restoreDisconnectedOutcome();
     expect(disconnected).toMatchObject({ outcome: 'disconnected', ok: false, tone: 'warning' });
     expect(disconnected.message.toLowerCase()).not.toContain('failed');
+  });
+
+  it('reports success for a full restore', () => {
+    expect(
+      resolveRestoreOutcome({ status: 'completed', restored: 2, notRestorable: 0 }),
+    ).toMatchObject({ outcome: 'completed', ok: true, tone: 'success' });
+  });
+
+  it.each([0, 2])('warns when nothing was restored and %i were not restorable', (notRestorable) => {
+    expect(
+      resolveRestoreOutcome({
+        status: 'completed',
+        restored: 0,
+        alreadyRestored: 0,
+        notRestorable,
+      }),
+    ).toMatchObject({ outcome: 'completed', ok: true, tone: 'warning' });
   });
 
   it('reports already-restored documents separately from missing ones on retried restore', () => {
@@ -496,7 +513,7 @@ describe('workflow terminal outcomes (AC2)', () => {
     expect(alreadyAndMissing).toMatchObject({
       outcome: 'completed',
       ok: true,
-      tone: 'success',
+      tone: 'warning',
     });
     expect(alreadyAndMissing.message).toContain('2 documents already restored');
     expect(alreadyAndMissing.message).toContain('1 not restorable');
@@ -510,7 +527,7 @@ describe('workflow terminal outcomes (AC2)', () => {
     expect(mixedRestore).toMatchObject({
       outcome: 'completed',
       ok: true,
-      tone: 'success',
+      tone: 'warning',
     });
     expect(mixedRestore.message).toContain('Restored 1 document');
     expect(mixedRestore.message).toContain('2 already restored');
