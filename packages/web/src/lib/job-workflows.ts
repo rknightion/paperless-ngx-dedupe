@@ -337,7 +337,7 @@ export function resolveRestoreOutcome(event: JobCompletion): RestoreOutcome {
     return {
       outcome: 'completed',
       ok: true,
-      tone: 'success',
+      tone: missing > 0 || (restored === 0 && alreadyRestored === 0) ? 'warning' : 'success',
       message,
     };
   }

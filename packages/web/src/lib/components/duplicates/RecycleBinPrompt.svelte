@@ -14,10 +14,11 @@
   interface Props {
     onclose?: () => void;
     onbusychange?: (busy: boolean) => void;
+    onrestored?: () => void;
     deletionRun?: UndoDeletionRun | null;
   }
 
-  let { onclose, onbusychange, deletionRun }: Props = $props();
+  let { onclose, onbusychange, onrestored, deletionRun }: Props = $props();
 
   let trashCount = $state<number | null>(null);
   let isLoading = $state(true);
@@ -140,7 +141,10 @@
         run={deletionRun}
         disabled={isEmptying || isRefreshingCount}
         onbusychange={(busy) => (isRestoring = busy)}
-        onrestored={() => void fetchTrashCount()}
+        onrestored={() => {
+          onrestored?.();
+          return fetchTrashCount();
+        }}
       />
     </div>
   {/if}

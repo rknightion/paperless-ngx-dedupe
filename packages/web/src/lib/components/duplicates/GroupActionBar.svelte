@@ -3,6 +3,7 @@
   import {
     deletionDisconnectedOutcome,
     resolveDeletionOutcome,
+    type DeletionOutcome,
     type FeedbackTone,
     type UndoDeletionRun,
   } from '$lib/job-workflows';
@@ -71,6 +72,7 @@
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
   let showRecycleBinPrompt = $state(false);
   let recycleBinBusy = $state(false);
+  let deletionUndone = $state(false);
   let deleteButtonRef = $state<HTMLButtonElement | null>(null);
   let deleteStream: ReturnType<typeof connectJobSSE> | null = null;
   let activeGroupId = untrack(() => groupId);
@@ -88,6 +90,7 @@
       deleteProgress = null;
       showRecycleBinPrompt = false;
       recycleBinBusy = false;
+      deletionUndone = false;
       deletionRun = null;
     }
   });
@@ -126,6 +129,11 @@
   async function closeRecycleBinPrompt() {
     if (recycleBinBusy) return;
     showRecycleBinPrompt = false;
+    if (deletionUndone) {
+      deletionRun = null;
+      feedback = null;
+      return;
+    }
     await tick();
     await goto(returnHref);
   }
@@ -207,6 +215,32 @@
     }
   }
 
+  async function finishDeletion(targetGroupId: string, outcome: DeletionOutcome) {
+    if (groupId !== targetGroupId) return;
+    deleteStream = null;
+    deleteProgress = null;
+    deletionRun = outcome.deletionRun;
+    showRecycleBinPrompt = outcome.openRecycleBinPrompt;
+    if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
+      feedback = {
+        tone: outcome.tone === 'error' ? 'error' : 'warning',
+        message: outcome.message,
+      };
+    }
+    try {
+      if (!outcome.openRecycleBinPrompt) await onaction?.();
+    } catch {
+      if (groupId === targetGroupId) {
+        feedback = {
+          tone: 'error',
+          message: `${outcome.message} Unable to refresh this group. Reload the page to review it.`,
+        };
+      }
+    } finally {
+      if (groupId === targetGroupId) isUpdating = false;
+    }
+  }
+
   async function deleteNonPrimary() {
     if (
       readOnly ||
@@ -225,6 +259,7 @@
     const targetGroupId = groupId;
     const planToken = preview.planToken;
     closeDeleteConfirm();
+    deletionUndone = false;
     isUpdating = true;
     feedback = null;
     try {
@@ -257,31 +292,8 @@
               };
             }
           },
-          onComplete: (event) => {
-            deleteStream = null;
-            if (groupId !== targetGroupId) return;
-            deleteProgress = null;
-            isUpdating = false;
-            const outcome = resolveDeletionOutcome(event);
-            deletionRun = outcome.deletionRun;
-            showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-            if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
-              feedback = {
-                tone: outcome.tone === 'error' ? 'error' : 'warning',
-                message: outcome.message,
-              };
-            }
-          },
-          onDisconnect: () => {
-            deleteStream = null;
-            if (groupId !== targetGroupId) return;
-            deleteProgress = null;
-            isUpdating = false;
-            const outcome = deletionDisconnectedOutcome();
-            deletionRun = outcome.deletionRun;
-            showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-            feedback = { tone: 'warning', message: outcome.message };
-          },
+          onComplete: (event) => void finishDeletion(targetGroupId, resolveDeletionOutcome(event)),
+          onDisconnect: () => void finishDeletion(targetGroupId, deletionDisconnectedOutcome()),
         });
       } else {
         isUpdating = false;
@@ -435,6 +447,7 @@
     <RecycleBinPrompt
       {deletionRun}
       onbusychange={(busy) => (recycleBinBusy = busy)}
+      onrestored={() => (deletionUndone = true)}
       onclose={() => void closeRecycleBinPrompt()}
     />
   </ModalDialog>
