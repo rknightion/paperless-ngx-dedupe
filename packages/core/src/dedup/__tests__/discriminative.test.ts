@@ -127,6 +127,23 @@ describe('extractDiscriminativeTokens', () => {
     expect(tokens.identifiers.has('ua567')).toBe(true);
   });
 
+  it('does not count shared boilerplate as matching identifiers', () => {
+    const template =
+      'invoice date invoice notice order details policy terms booking details tracking information';
+    expect(extractDiscriminativeTokens(template).identifiers).toEqual(new Set());
+    expect(
+      computeDiscriminativeScore(`${template} invoice no. ab123`, `${template} invoice no. cd456`),
+    ).toBe(0);
+    expect(extractDiscriminativeTokens('invoice notice42').identifiers).toContain('notice42');
+  });
+
+  it('accepts all-letter codes after explicit travel labels', () => {
+    expect(
+      extractDiscriminativeTokens('booking ref xkcdab confirmation code: abcdef pnr: ghijkl')
+        .identifiers,
+    ).toEqual(new Set(['xkcdab', 'abcdef', 'ghijkl']));
+  });
+
   it('extracts booking and confirmation codes', () => {
     const tokens = extractDiscriminativeTokens('booking ref xkcd42 confirmation abc123');
     expect(tokens.identifiers.size).toBe(2);
