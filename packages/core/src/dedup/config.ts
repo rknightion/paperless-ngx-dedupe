@@ -1,12 +1,31 @@
-import { eq, like } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import { createLogger } from '../logger.js';
 import { appConfig } from '../schema/sqlite/app.js';
 import { duplicateGroup } from '../schema/sqlite/duplicates.js';
-import type { AppDatabase } from '../db/client.js';
-import { dedupConfigSchema, DEDUP_CONFIG_PREFIX } from './types.js';
-import type { DedupConfig } from './types.js';
+import { type AppDatabase } from '../db/client.js';
+import { dedupConfigSchema, DEDUP_CONFIG_PREFIX, type DedupConfig } from './types.js';
 
 const logger = createLogger('dedup-config');
+const LSH_BANDS_MIGRATION = 'lshBands42Migrated';
+const LEGACY_WEIGHT_KEY = `${DEDUP_CONFIG_PREFIX}confidenceWeightDiscriminative`;
+export const UPGRADED_LSH_BANDS = 42;
+
+/** Identify the stored or backed-up defaults that predate the 42-band configuration. */
+export function hasLegacyLshBands(numPermutations: unknown, numBands: unknown): boolean {
+  return numPermutations === 256 && numBands === 32;
+}
+
+/** Record that this database no longer needs to reinterpret a 32-band setting. */
+export function markLshBandsMigrated(db: Pick<AppDatabase, 'insert'>, updatedAt: string): void {
+  db.insert(appConfig)
+    .values({ key: `${DEDUP_CONFIG_PREFIX}${LSH_BANDS_MIGRATION}`, value: 'true', updatedAt })
+    .onConflictDoNothing({ target: appConfig.key })
+    .run();
+}
+
+function serializeConfigValue(value: unknown): string {
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+}
 
 function parseConfigValue(key: string, value: string): unknown {
   const shortKey = key.replace(DEDUP_CONFIG_PREFIX, '');
@@ -25,7 +44,7 @@ function parseConfigValue(key: string, value: string): unknown {
   return value;
 }
 
-export function getDedupConfig(db: AppDatabase): DedupConfig {
+function readStoredDedupConfig(db: Pick<AppDatabase, 'select'>): Record<string, unknown> {
   const rows = db
     .select()
     .from(appConfig)
@@ -36,6 +55,33 @@ export function getDedupConfig(db: AppDatabase): DedupConfig {
   for (const row of rows) {
     const shortKey = row.key.replace(DEDUP_CONFIG_PREFIX, '');
     raw[shortKey] = parseConfigValue(row.key, row.value);
+  }
+  return raw;
+}
+
+export function getDedupConfig(db: AppDatabase): DedupConfig {
+  let raw = readStoredDedupConfig(db);
+  if (hasLegacyLshBands(raw.numPermutations, raw.numBands) && !(LSH_BANDS_MIGRATION in raw)) {
+    raw = db.transaction(
+      (tx) => {
+        // Recheck with the write lock in case a settings save or import won the race.
+        const stored = readStoredDedupConfig(tx);
+        if (
+          hasLegacyLshBands(stored.numPermutations, stored.numBands) &&
+          !(LSH_BANDS_MIGRATION in stored)
+        ) {
+          const updatedAt = new Date().toISOString();
+          tx.update(appConfig)
+            .set({ value: String(UPGRADED_LSH_BANDS), updatedAt })
+            .where(eq(appConfig.key, `${DEDUP_CONFIG_PREFIX}numBands`))
+            .run();
+          markLshBandsMigrated(tx, updatedAt);
+          stored.numBands = UPGRADED_LSH_BANDS;
+        }
+        return stored;
+      },
+      { behavior: 'immediate' },
+    );
   }
 
   // Migrate 1.1.0 → 1.2.0: convert 3-weight system to 2-weight + penalty
@@ -92,8 +138,28 @@ export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): D
   const now = new Date().toISOString();
 
   db.transaction((tx) => {
+    const legacyWeightRows = tx
+      .select({ key: appConfig.key })
+      .from(appConfig)
+      .where(inArray(appConfig.key, [LEGACY_WEIGHT_KEY, 'dedup.discriminativePenaltyStrength']))
+      .all();
+    const migrateWeights =
+      legacyWeightRows.length === 1 && legacyWeightRows[0].key === LEGACY_WEIGHT_KEY;
     for (const [key, value] of Object.entries(validated)) {
-      const serialized = Array.isArray(value) ? JSON.stringify(value) : String(value);
+      // Persist the converted weights before retiring their legacy source row.
+      const migratedWeight =
+        migrateWeights &&
+        (key === 'confidenceWeightJaccard' ||
+          key === 'confidenceWeightFuzzy' ||
+          key === 'discriminativePenaltyStrength');
+      const serialized = serializeConfigValue(value);
+      const previous = existing[key as keyof DedupConfig];
+      if (
+        !migratedWeight &&
+        (!Object.hasOwn(config, key) || serialized === serializeConfigValue(previous))
+      ) {
+        continue;
+      }
       const prefixedKey = `${DEDUP_CONFIG_PREFIX}${key}`;
       tx.insert(appConfig)
         .values({
@@ -110,10 +176,11 @@ export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): D
         })
         .run();
     }
-    // Clean up stale 1.1.0 key if present
-    tx.delete(appConfig)
-      .where(eq(appConfig.key, `${DEDUP_CONFIG_PREFIX}confidenceWeightDiscriminative`))
-      .run();
+    if (hasLegacyLshBands(validated.numPermutations, validated.numBands)) {
+      markLshBandsMigrated(tx, now);
+    }
+    // Clean up stale 1.1.0 key if present.
+    tx.delete(appConfig).where(eq(appConfig.key, LEGACY_WEIGHT_KEY)).run();
   });
 
   return validated;

@@ -3,7 +3,12 @@ import { z } from 'zod';
 
 import { ConfigValidationError, coerceConfigBatch, getConfigMetadata } from '../config/registry.js';
 import type { AppDatabase } from '../db/client.js';
-import { getDedupConfig } from '../dedup/config.js';
+import {
+  getDedupConfig,
+  hasLegacyLshBands,
+  markLshBandsMigrated,
+  UPGRADED_LSH_BANDS,
+} from '../dedup/config.js';
 import { dedupConfigSchema } from '../dedup/types.js';
 import { getConfig } from '../queries/config.js';
 import { appConfig } from '../schema/sqlite/app.js';
@@ -153,6 +158,7 @@ export interface ConfigImportResult {
 }
 
 function parseImport(data: unknown) {
+  let hasLegacyLshDefaults = false;
   // Inspect original own keys before Zod clones the record. In particular,
   // schema libraries may intentionally discard `__proto__`; silently dropping
   // it would make the import preview an unreliable pollution defence.
@@ -178,6 +184,10 @@ function parseImport(data: unknown) {
       rawDedupConfig !== null &&
       !Array.isArray(rawDedupConfig)
     ) {
+      hasLegacyLshDefaults = hasLegacyLshBands(
+        Object.getOwnPropertyDescriptor(rawDedupConfig, 'numPermutations')?.value,
+        Object.getOwnPropertyDescriptor(rawDedupConfig, 'numBands')?.value,
+      );
       for (const key of Object.keys(rawDedupConfig)) {
         if (!SAFE_IMPORT_KEY_PATTERN.test(key) || !DEDUP_IMPORT_KEYS.has(key)) {
           throw new ConfigValidationError(key, 'unknown_key', `Unknown dedupConfig key "${key}"`);
@@ -186,6 +196,9 @@ function parseImport(data: unknown) {
     }
   }
   const validated = configBackupSchema.parse(data);
+  if (validated.version === '1.0' && hasLegacyLshDefaults) {
+    validated.dedupConfig.numBands = UPGRADED_LSH_BANDS;
+  }
   const mutable: Record<string, unknown> = {};
   const droppedKeys: string[] = [];
   let autoProcessPresent = false;
@@ -258,7 +271,8 @@ export function exportConfig(db: AppDatabase): ConfigBackup {
   );
 
   return {
-    version: '1.0',
+    // A 32-band setting in a new backup is intentional, not an old default.
+    version: '1.1',
     exportedAt: new Date().toISOString(),
     appConfig: appConfigFiltered,
     dedupConfig: getDedupConfig(db),
@@ -335,6 +349,8 @@ export function importConfig(
         })
         .run();
     }
+
+    markLshBandsMigrated(tx, nowIso);
 
     // Retired mutation behavior stays retired even if stale rows predate this
     // import. This deletion is narrow and idempotent.
