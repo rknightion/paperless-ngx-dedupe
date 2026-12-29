@@ -17,19 +17,24 @@ The pipeline works in three broad phases:
 2. **Index** documents using probabilistic data structures (MinHash + LSH) to find candidate pairs without comparing every document to every other
 3. **Score and group** candidates using Jaccard similarity, fuzzy text matching, and a discriminative penalty, then cluster them for review
 
+Short documents follow the exact-match path described below instead of MinHash and LSH.
+
 ```mermaid
 flowchart LR
     A[Sync] --> B[Shingle]
+    A --> G[Exact short-text match]
     B --> C[MinHash]
     C --> D[LSH]
     D --> E[Score]
     E --> F[Cluster]
+    G --> F
     style A fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
     style B fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
     style C fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
     style D fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
     style E fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
     style F fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
+    style G fill:#e8eaf6,stroke:#3f51b5,color:#102e2e
 ```
 
 ## Step 1: Document Sync
@@ -61,9 +66,9 @@ Each document becomes a **set of shingles**. Two documents that share many shing
 J(A, B) = \frac{|A \cap B|}{|A \cup B|}
 \]
 
-Documents with fewer words than `minWords` skip shingling and MinHash because they have too few
-shingles for reliable similarity estimates. Short documents that contain words can still be grouped
-when the stored hashes of their normalised text match. Near matches and blank scans do not qualify.
+Documents with fewer words than `minWords` skip shingling and MinHash. Short documents that contain
+words can still be grouped when the stored hashes of their normalised text match. Near matches and
+blank scans do not qualify. Exact matches receive a similarity score of 1 for each dimension.
 Tag exclusions and remembered pair decisions also apply to these exact matches.
 
 ## Step 3: MinHash Signatures

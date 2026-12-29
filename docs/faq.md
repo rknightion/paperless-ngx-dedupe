@@ -27,11 +27,11 @@ about without a backup. See the warning in [Getting Started](getting-started.md)
 
 ### How does it decide two documents are duplicates?
 
-Documents are shingled into word n-grams, compressed into MinHash signatures, and grouped into
+Eligible documents are shingled into word n-grams, compressed into MinHash signatures, and grouped into
 candidate pairs with Locality-Sensitive Hashing. Candidates are then scored with a weighted
 combination of Jaccard and fuzzy text similarity, reduced by a discriminative penalty for
 pairs that share a template but differ in dates, amounts, or reference numbers. See
-[How It Works](how-it-works.md).
+[How It Works](how-it-works.md), including how shorter documents are matched.
 
 ### How do I tune what counts as a duplicate?
 

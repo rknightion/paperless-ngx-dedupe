@@ -40,7 +40,7 @@ Progress is shown in real-time via a progress bar. The first sync fetches all do
 
 Once sync completes, click **Analyze** to run the deduplication pipeline. This:
 
-- Generates MinHash signatures for each document
+- Generates MinHash signatures for eligible documents and finds [exact short-text matches](how-it-works.md#step-2-shingling)
 - Uses LSH (Locality-Sensitive Hashing) to find candidate pairs
 - Scores candidates using Jaccard and fuzzy text similarity with a discriminative penalty
 - Groups duplicates using union-find clustering
@@ -101,6 +101,9 @@ Before deleting, review the list of primary documents to keep and non-primary do
 including their titles, correspondents and dates. Use the page controls to review large lists.
 If the plan expires, select **Refresh preview** and review it again before confirming. The bulk
 delete dialog on the duplicate list uses the same review and expiry flow.
+If another batch or restore job blocks deletion in the duplicate list or group detail, the dialog
+keeps your reviewed plan. Wait for that job to finish, then retry while the plan remains valid. If
+the plan expires or conflicts with current data, review a fresh preview before deleting.
 
 !!! danger "Destructive Action"
     The "Delete Non-Primary Documents" batch operation moves documents to the Paperless-NGX recycle bin. Emptying that bin permanently removes them. Always verify your primary document selections before deleting.
@@ -117,7 +120,10 @@ when a modal dialog is open. The help button remains available when shortcuts ar
 Use the left and right arrow keys to move between Settings tabs, or Home and End to reach the
 first and last tab. Focus an information button, confidence badge, skipped-job count or wizard
 thumbnail to show its help or enlarged preview; press Escape to dismiss it.
-Modal dialogs keep focus inside until you close them; Escape closes the active dialog.
+Modal dialogs keep focus inside until you close them. Escape closes the active dialog when dismissal
+is enabled. For example, deletion confirmations cannot be closed while the duplicate list or group
+detail submits the request. In the bulk wizard, focus moves to the heading of each step as you
+navigate, execute or reset it.
 
 Charts on the dashboard, Documents page and bulk wizard offer **View data** when data is
 available. On the similarity graph, use **Keyboard graph explorer** to select a document or
