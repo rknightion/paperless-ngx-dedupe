@@ -8,11 +8,11 @@ import { defineConfig } from 'vite';
 const faroApiKey = process.env.FARO_SOURCEMAP_API_KEY;
 
 export default defineConfig({
+  resolve: { alias: { $lib: `${import.meta.dirname}/src/lib` } },
   plugins: [
     tailwindcss(),
     sveltekit({
       preprocess: vitePreprocess(),
-      alias: { $lib: 'src/lib' },
       adapter: adapter({
         precompress: true,
       }),
