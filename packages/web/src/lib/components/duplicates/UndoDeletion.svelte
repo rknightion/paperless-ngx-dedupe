@@ -67,12 +67,15 @@
       stream = connectJobSSE(body.data.jobId, {
         onComplete: async (event) => {
           stream = undefined;
-          busy = false;
           const outcome = resolveRestoreOutcome(event);
           feedback = { tone: outcome.tone, message: outcome.message };
-          if (outcome.ok) {
-            await invalidateAll();
-            await onrestored?.();
+          try {
+            if (outcome.ok) {
+              await invalidateAll();
+              await onrestored?.();
+            }
+          } finally {
+            busy = false;
           }
         },
         onDisconnect: () => {
