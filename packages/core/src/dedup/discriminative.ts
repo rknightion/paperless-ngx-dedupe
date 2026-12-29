@@ -249,22 +249,26 @@ const CONTEXTUAL_MONEY_PATTERN =
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
   // Handles multi-word labels: "invoice number: xyz", "ticket number xyz"
-  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:number|num|nr)?\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:(?:number|num|nr)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Flight numbers: "flight ba1234", "flt ua567"
-  /\b(?:flight|flt)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{2}\d{1,4})\b/g,
+  /\b(?:flight|flt)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{2}\d{1,4})\b/g,
   // Booking/confirmation codes: "booking ref xkcd42", "confirmation: abc123", "pnr: abcdef"
-  /\b(?:booking|confirmation|conf|pnr|reservation|itinerary)\b\s*(?:ref(?:erence)?\s*)?(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{4,10})\b/g,
+  /\b(?:booking|confirmation|conf|pnr|reservation|itinerary)\b\s*(?:(?:ref(?:erence)?|code)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{4,10})\b/g,
   // Policy/claim/case numbers: "policy no. abc-123456", "claim #789012"
-  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Account/customer IDs: "account: 12345678", "customer number 1234567", "customer id abc123"
-  /\b(?:account|acct|customer|member|patient|employee|subscriber)\b\s*(?:number|num|nr|id|no\.?|#|:)\s*:?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:account|acct|customer|member|patient|employee|subscriber)\b\s*(?:(?:number|num|nr|id)\b|no\b\.?|#|:)\s*:?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Gate/seat/zone: "gate b12", "seat 14a", "zone 3"
   /\b(?:gate|seat|zone|boarding\s+group)\b\s*:?\s*([a-z]?\d{1,3}[a-z]?)\b/g,
   // Card last-4 digits: "****1234", "xxxx5678"
   /(?:\*{4}|x{4})\s*(\d{4})\b/g,
   // Tracking/shipment numbers: "tracking: 1z999aa10123456784"
-  /\b(?:tracking|shipment|parcel|consignment|waybill|awb)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{8,30})\b/g,
+  /\b(?:tracking|shipment|parcel|consignment|waybill|awb)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{8,30})\b/g,
 ];
+
+// Letter-only locators need a code label, not merely a word such as “booking”.
+const LETTER_CODE_PATTERN =
+  /\b(?:pnr\b(?:\s+code\b)?|(?:booking|confirmation|conf)\b\s*(?:(?:ref(?:erence)?|code)\b|no\b\.?|(?=[:#])))\s*[:#]?\s*([a-z]{4,10})\b/g;
 
 const REFERENCE_PATTERNS = [
   // 6+ digit sequences (account numbers, statement numbers, reference IDs)
@@ -1018,7 +1022,10 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   const { times, spans: timeSpans } = extractTimesWithSpans(text);
   const { rates, spans: rateSpans } = extractRates(text);
   const { amounts, totals, spans: amountSpans } = extractAmountsAndTotals(text, rateSpans);
-  const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS);
+  const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS).filter((id) =>
+    /\d/.test(id),
+  );
+  rawIdentifiers.push(...extractByCaptureGroups(text, [LETTER_CODE_PATTERN]));
   const references = extractReferences(text, amountSpans);
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
   const revisions = extractRevisions(text);
