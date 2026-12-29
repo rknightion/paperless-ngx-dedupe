@@ -11,6 +11,7 @@
   }
 
   let { groupId, docAId, docBId, docAWordCount, docBWordCount, maxChars = 10000 }: Props = $props();
+  const headingId = $props.id();
 
   type LoadState = 'idle' | 'loading' | 'loaded' | 'error';
 
@@ -96,7 +97,7 @@
 </script>
 
 <div class="panel" bind:this={containerRef}>
-  <h3 class="text-ink mb-3 text-lg font-semibold">OCR Text Comparison</h3>
+  <h3 id={headingId} class="text-ink mb-3 text-lg font-semibold">OCR Text Comparison</h3>
 
   {#if loadState === 'idle'}
     <p class="text-muted text-sm">Scroll down to load text comparison...</p>
@@ -131,13 +132,19 @@
         </button>
       </p>
     {/if}
-    <pre
-      class="bg-canvas border-border max-h-96 overflow-auto border p-4 font-mono text-xs leading-relaxed">{#each diffs as [op, text], i (i)}{#if op === -1}<span
-            class="text-ink bg-[color-mix(in_oklab,var(--color-ember)_12%,var(--color-surface))] line-through before:mr-px before:content-['-'] before:select-none"
-            >{text}</span
-          >{:else if op === 1}<span
-            class="text-ink bg-[color-mix(in_oklab,var(--color-success)_12%,var(--color-surface))] underline before:mr-px before:content-['+'] before:select-none"
-            >{text}</span
-          >{:else}{text}{/if}{/each}</pre>
+    <div
+      role="region"
+      aria-labelledby={headingId}
+      tabindex="0"
+      class="bg-canvas border-border max-h-96 overflow-auto border p-4 font-mono text-xs leading-relaxed"
+    >
+      <pre>{#each diffs as [op, text], i (i)}{#if op === -1}<span
+              class="text-ink bg-[color-mix(in_oklab,var(--color-ember)_12%,var(--color-surface))] line-through before:mr-px before:content-['-'] before:select-none"
+              >{text}</span
+            >{:else if op === 1}<span
+              class="text-ink bg-[color-mix(in_oklab,var(--color-success)_12%,var(--color-surface))] underline before:mr-px before:content-['+'] before:select-none"
+              >{text}</span
+            >{:else}{text}{/if}{/each}</pre>
+    </div>
   {/if}
 </div>
