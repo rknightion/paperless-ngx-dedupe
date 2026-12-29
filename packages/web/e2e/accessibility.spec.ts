@@ -47,6 +47,76 @@ function seedAiResults(documentIds: string[]): void {
   }
 }
 
+test.describe('forced colours', () => {
+  test.use({ forcedColors: 'active' });
+
+  test.afterEach(({ clearDB }) => {
+    clearDB();
+  });
+
+  test('switch and theme selection stay distinct', async ({ page, seedDB }) => {
+    seedDB();
+    await page.goto('/settings');
+    await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+
+    const shortcuts = page.getByRole('switch', { name: 'Single-key shortcuts' });
+    const thumb = shortcuts.locator('span');
+    await expect(shortcuts).toBeChecked();
+    await expect(shortcuts, 'switch track has a visible border').not.toHaveCSS(
+      'border-top-width',
+      '0px',
+    );
+    const initialPosition = await thumb.evaluate((element) => element.getBoundingClientRect().left);
+    await shortcuts.click();
+    await expect(shortcuts).not.toBeChecked();
+    await expect
+      .poll(() => thumb.evaluate((element) => element.getBoundingClientRect().left))
+      .toBeLessThan(initialPosition);
+    await expect(thumb).not.toHaveCSS(
+      'background-color',
+      await shortcuts.evaluate((element) => getComputedStyle(element).backgroundColor),
+    );
+
+    const theme = page.getByRole('radiogroup', { name: 'Colour theme' });
+    const active = theme.getByRole('radio', { checked: true });
+    const inactive = theme.getByRole('radio', { checked: false }).first();
+    await expect(active, 'active theme has a visible border').not.toHaveCSS(
+      'border-top-width',
+      '0px',
+    );
+    await expect(active).not.toHaveCSS(
+      'background-color',
+      await inactive.evaluate((element) => getComputedStyle(element).backgroundColor),
+    );
+  });
+
+  test('OCR diff distinguishes insertions and removals without colour', async ({
+    page,
+    seedDB,
+  }) => {
+    const { groupIds } = seedDB();
+    const groupId = groupIds[0];
+    await page.route(`**/api/v1/duplicates/${groupId}/content?*`, (route) =>
+      route.fulfill({
+        json: {
+          data: { docA: { fullText: 'Invoice type X' }, docB: { fullText: 'Invoice type Y' } },
+        },
+      }),
+    );
+    await page.goto(`/duplicates/${groupId}`);
+    await page.getByRole('heading', { name: 'OCR Text Comparison' }).scrollIntoViewIfNeeded();
+    const diff = page.locator('pre');
+    await expect(diff.getByText('Y', { exact: true })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(diff.getByText('X', { exact: true })).toHaveCSS(
+      'text-decoration-line',
+      'line-through',
+    );
+  });
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`accessibility in ${scheme} mode`, () => {
     test.use({ colorScheme: scheme });
