@@ -95,11 +95,6 @@
   const stats = $derived(data.stats);
   const isResumable = $derived(stats.unprocessed > 0 && stats.totalProcessed > 0);
 
-  // Tab badge counts
-  const queueCount = $derived(stats.unprocessed + stats.failed + stats.skipped);
-  const pendingReviewCount = $derived(stats.pendingReview);
-  const historyCount = $derived(stats.applied + stats.rejected + stats.reverted);
-
   const appliedShare = $derived(
     stats.totalProcessed > 0
       ? `${((stats.applied / stats.totalProcessed) * 100).toFixed(1)}% of processed`
@@ -117,7 +112,7 @@
     {
       href: '/ai-processing/review',
       label: 'Pending review',
-      value: stats.pendingReview.toLocaleString(),
+      value: data.tabCounts.review.toLocaleString(),
       note: 'waiting for review',
     },
     {
@@ -150,21 +145,21 @@
       value: '/ai-processing/queue',
       label: 'Queue',
       href: tabHref('/ai-processing/queue'),
-      count: queueCount,
+      count: data.tabCounts.queue,
       countTone: 'accent' as const,
     },
     {
       value: '/ai-processing/review',
       label: 'Review',
       href: tabHref('/ai-processing/review'),
-      count: pendingReviewCount,
+      count: data.tabCounts.review,
       countTone: 'warn' as const,
     },
     {
       value: '/ai-processing/history',
       label: 'History',
       href: tabHref('/ai-processing/history'),
-      count: historyCount,
+      count: data.tabCounts.history,
       countTone: 'neutral' as const,
     },
     {
@@ -392,7 +387,7 @@
           >
             <PlayIcon class="h-3.5 w-3.5" aria-hidden="true" /> Process new
           </button>
-          {#if stats.failed > 0}
+          {#if data.canRetryFailed}
             <button
               type="button"
               onclick={handleRetryFailed}

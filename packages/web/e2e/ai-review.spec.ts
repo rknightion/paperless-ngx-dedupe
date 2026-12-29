@@ -613,7 +613,7 @@ test.describe('unified AI review inbox', () => {
       route.fulfill({ status: 409, json: {} }),
     );
 
-    await page.goto('/ai-processing/history');
+    await page.goto('/ai-processing/history?status=failed');
     await page.getByRole('button', { name: 'Test Document 7', exact: true }).click();
     const detail = page.getByRole('complementary', { name: 'AI result details' });
     await expect(detail.getByText('Apply Failed', { exact: true })).toBeVisible();
@@ -715,6 +715,14 @@ test.describe('unified AI review inbox', () => {
     db.close();
 
     await page.goto('/ai-processing/history');
+    const allFilter = page.getByRole('button', { name: 'All', exact: true });
+    const failedFilter = page.getByRole('button', { name: 'Failed', exact: true });
+    const conflictRow = page.getByRole('row').filter({ hasText: /Test Document 7|Conflict title/ });
+    await expect(allFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(conflictRow).toHaveCount(0);
+
+    await failedFilter.click();
+    await expect(failedFilter).toHaveAttribute('aria-pressed', 'true');
     const detailResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
     );
@@ -758,6 +766,11 @@ test.describe('unified AI review inbox', () => {
 
     await expect(page.getByText('Applied 1 result')).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'AI result details' })).toHaveCount(0);
+    await expect(failedFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(conflictRow).toHaveCount(0);
+
+    await allFilter.click();
+    await expect(allFilter).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('row').filter({ hasText: 'Conflict title' })).toContainText(
       /Partial/i,
     );
@@ -792,7 +805,7 @@ test.describe('unified AI review inbox', () => {
       });
     });
 
-    await page.goto('/ai-processing/history');
+    await page.goto('/ai-processing/history?status=failed');
     const alerts = page.getByRole('alert');
     await expect(alerts).toHaveText('');
     const liveRegion = await alerts.elementHandle();

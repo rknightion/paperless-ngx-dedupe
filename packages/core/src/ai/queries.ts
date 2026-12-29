@@ -12,6 +12,11 @@ import { aiTagScopeCondition } from './tag-scope.js';
 import {
   aiChangedOnlyCondition,
   aiConfidenceScoreSql,
+  aiHistoryDefaultCondition,
+  aiHistoryOutcomesCondition,
+  aiQueueFailuresCondition,
+  aiRetryableFailureCondition,
+  aiReviewCondition,
   buildAiResultFilterConditions,
   isReviewableAiResult,
   parseAiConfidence,
@@ -463,10 +468,10 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
         : failureRank;
   const conditions = [
     query.queue === 'review'
-      ? sql`(${aiProcessingResult.appliedStatus} = 'pending_review' OR (${aiProcessingResult.appliedStatus} = 'failed' AND ${aiProcessingResult.failureType} = 'review_conflict'))`
+      ? aiReviewCondition
       : query.queue === 'history'
-        ? sql`${aiProcessingResult.appliedStatus} in ('applied', 'partial', 'reverted', 'rejected')`
-        : sql`(${aiProcessingResult.appliedStatus} = 'skipped' OR (${aiProcessingResult.appliedStatus} = 'failed' AND coalesce(${aiProcessingResult.failureType}, '') <> 'review_conflict'))`,
+        ? aiHistoryOutcomesCondition
+        : aiQueueFailuresCondition,
   ];
 
   if (query.search) conditions.push(like(document.title, `%${query.search}%`));
@@ -600,13 +605,21 @@ export function listAiReviewInbox(db: AppDatabase, query: AiInboxQuery): AiInbox
   };
 }
 
+const aiResultViews = {
+  history: aiHistoryDefaultCondition,
+  failures: aiQueueFailuresCondition,
+};
+
 export function getAiResults(
   db: AppDatabase,
-  filters: AiResultFilters = {},
+  filters: AiResultFilters & { view?: keyof typeof aiResultViews } = {},
   limit = 20,
   offset = 0,
 ): { items: AiResultSummary[]; total: number } {
-  const where = buildAiResultFilterConditions(filters);
+  const where = and(
+    buildAiResultFilterConditions(filters),
+    filters.view ? aiResultViews[filters.view] : undefined,
+  );
 
   let orderByClause;
   switch (filters.sort) {
@@ -833,6 +846,22 @@ function isAiInboxControlPath(path: string): boolean {
     return true;
   }
   return path === 'safeFailure.category' || path === 'safeFailure.label';
+}
+
+/** Count results as shown by the default tabs, without changing the raw stats API. */
+export function getAiTabCounts(db: AppDatabase) {
+  return (
+    db
+      .select({
+        review: sql<number>`count(*) filter (where ${aiReviewCondition})`,
+        history: sql<number>`count(*) filter (where ${aiHistoryDefaultCondition})`,
+        failures: sql<number>`count(*) filter (where ${aiQueueFailuresCondition})`,
+        retryableFailures: sql<number>`count(*) filter (where ${aiRetryableFailureCondition})`,
+      })
+      .from(aiProcessingResult)
+      .innerJoin(document, eq(aiProcessingResult.documentId, document.id))
+      .get() ?? { review: 0, history: 0, failures: 0, retryableFailures: 0 }
+  );
 }
 
 export function getAiStats(db: AppDatabase): AiStats {
