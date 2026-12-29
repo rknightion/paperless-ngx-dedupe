@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  appConfig,
   createDatabaseWithHandle,
   duplicateGroup,
   migrateDatabase,
@@ -7,7 +8,8 @@ import {
 } from '@paperless-dedupe/core';
 
 import { GET as downloadDecisions } from '../../export/decisions.json/+server';
-import { PUT } from './+server';
+import { PUT as saveGenericConfig } from '../+server';
+import { GET, PUT } from './+server';
 
 let handle: ReturnType<typeof createDatabaseWithHandle>;
 
@@ -18,13 +20,19 @@ beforeEach(async () => {
 
 afterEach(() => handle.sqlite.close());
 
-async function saveDedupConfig(body: Record<string, unknown>) {
-  const request = new Request('http://localhost/api/v1/config/dedup', {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return PUT({ request, locals: { db: handle.db } } as never);
+function configRequest(path: string, body: Record<string, unknown>) {
+  return {
+    request: new Request(`http://localhost/api/v1/config${path}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    locals: { db: handle.db },
+  } as never;
+}
+
+function saveDedupConfig(body: Record<string, unknown>) {
+  return PUT(configRequest('/dedup', body));
 }
 
 describe('dedup settings score recalculation', () => {
@@ -92,5 +100,105 @@ describe('dedup settings score recalculation', () => {
     expect(rescored).toMatchObject({ status: 'pending', confidenceScore: 0.6 });
     expect(rescored?.updatedAt).not.toBe(decidedAt);
     expect((await response.json()).meta.recalculatedGroups).toBe(1);
+  });
+});
+
+describe('dedup settings merged validation', () => {
+  it.each([
+    { key: 'dedup.numPermutations', value: 16 },
+    { settings: { 'ai.batchSize': 75, 'dedup.numPermutations': 16 } },
+  ])('rejects an invalid band ratio without storing any settings (%j)', async (body) => {
+    const before = handle.db.select().from(appConfig).orderBy(appConfig.key).all();
+    const response = await saveGenericConfig(configRequest('', body));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.validationIssues).toContainEqual(
+      expect.objectContaining({ path: ['numBands'] }),
+    );
+    expect(handle.db.select().from(appConfig).orderBy(appConfig.key).all()).toEqual(before);
+  });
+
+  it('accepts typed mixed settings and keeps a deliberate 256/32 band ratio', async () => {
+    const response = await saveGenericConfig(
+      configRequest('', {
+        settings: {
+          'dedup.numPermutations': '256',
+          'dedup.numBands': 32,
+          'dedup.excludedTagNames': ['synthetic tag'],
+          'dedup.primaryStrategy': 'most_text',
+          'dedup.autoAnalyze': false,
+        },
+      }),
+    );
+    expect(response.status).toBe(200);
+
+    const read = await GET({ locals: { db: handle.db } } as never);
+    expect((await read.json()).data).toMatchObject({
+      numPermutations: 256,
+      numBands: 32,
+      excludedTagNames: ['synthetic tag'],
+      primaryStrategy: 'most_text',
+      autoAnalyze: false,
+    });
+  });
+
+  it('clamps default bands for a stored small permutation count and lets callers repair it', async () => {
+    handle.db
+      .insert(appConfig)
+      .values({
+        key: 'dedup.numPermutations',
+        value: '16',
+        updatedAt: '2024-02-01T10:00:00.000Z',
+      })
+      .run();
+
+    const read = await GET({ locals: { db: handle.db } } as never);
+    expect((await read.json()).data).toMatchObject({ numPermutations: 16, numBands: 16 });
+
+    const save = await saveDedupConfig({ numPermutations: 128, numBands: 16 });
+    expect(save.status).toBe(200);
+    const repaired = await GET({ locals: { db: handle.db } } as never);
+    expect((await repaired.json()).data).toMatchObject({ numPermutations: 128, numBands: 16 });
+  });
+
+  it('rescales legacy three-weight requests and persists the migrated values', async () => {
+    const response = await saveDedupConfig({
+      confidenceWeightJaccard: 50,
+      confidenceWeightFuzzy: 35,
+      confidenceWeightDiscriminative: 15,
+    });
+    expect(response.status).toBe(200);
+    const expected = {
+      confidenceWeightJaccard: 59,
+      confidenceWeightFuzzy: 41,
+      discriminativePenaltyStrength: 70,
+    };
+    expect((await response.json()).data).toMatchObject(expected);
+
+    const read = await GET({ locals: { db: handle.db } } as never);
+    expect((await read.json()).data).toMatchObject(expected);
+  });
+
+  it('keeps the migrated weights when the generic endpoint updates a legacy penalty', async () => {
+    const updatedAt = '2024-02-01T10:00:00.000Z';
+    handle.db
+      .insert(appConfig)
+      .values([
+        { key: 'dedup.confidenceWeightJaccard', value: '50', updatedAt },
+        { key: 'dedup.confidenceWeightFuzzy', value: '35', updatedAt },
+        { key: 'dedup.confidenceWeightDiscriminative', value: '15', updatedAt },
+      ])
+      .run();
+
+    const response = await saveGenericConfig(
+      configRequest('', { key: 'dedup.discriminativePenaltyStrength', value: 55 }),
+    );
+    expect(response.status).toBe(200);
+    const read = await GET({ locals: { db: handle.db } } as never);
+    expect((await read.json()).data).toMatchObject({
+      confidenceWeightJaccard: 59,
+      confidenceWeightFuzzy: 41,
+      discriminativePenaltyStrength: 55,
+    });
   });
 });
