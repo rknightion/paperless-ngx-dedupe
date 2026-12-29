@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
-  invalidateAll: vi.fn(),
+  refreshAll: vi.fn(),
 }));
 
 vi.mock('$app/state', () => ({

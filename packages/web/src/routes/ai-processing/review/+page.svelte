@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { invalidateAll, goto } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { browser } from '$app/env';
   import { Button, Checkbox, ProgressBar, Select, TextField } from '$lib/components';
@@ -149,7 +149,7 @@
       const res = await fetch(`/api/v1/ai/results/${id}/reprocess?mode=inbox`, { method: 'POST' });
       if (res.ok) {
         addToast('success', 'Extraction retried successfully');
-        invalidateAll();
+        refreshAll();
       } else {
         const json = await res.json();
         addToast('error', json.error?.message ?? 'Retry extraction failed');
@@ -174,7 +174,7 @@
       if (res.ok) {
         addToast('success', 'Result rejected');
         removeSelection(id);
-        invalidateAll();
+        refreshAll();
       } else {
         addToast('error', 'Failed to reject result');
       }
@@ -261,14 +261,14 @@
             clearFieldDraft(appliedId);
           }
         }
-        invalidateAll();
+        refreshAll();
       },
       onDisconnect: () => {
         isApplying = false;
         _applyJobId = null;
         applySseConnection = null;
         addToast('warning', copy.disconnectedMessage);
-        invalidateAll();
+        refreshAll();
       },
     });
   }
@@ -293,7 +293,7 @@
           addToast('success', `Applied ${applied} results`);
         }
         selectedIds.clear();
-        invalidateAll();
+        refreshAll();
       } else {
         addToast('error', json.error?.message ?? 'Batch apply failed');
       }
@@ -354,7 +354,7 @@
       if (res.ok) {
         addToast('success', `Rejected ${ids.length} results`);
         selectedIds.clear();
-        invalidateAll();
+        refreshAll();
       } else {
         addToast('error', 'Batch reject failed');
       }

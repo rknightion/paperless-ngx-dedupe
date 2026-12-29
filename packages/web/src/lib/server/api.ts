@@ -1,4 +1,3 @@
-import { json } from '@sveltejs/kit';
 import {
   safeMessageForCode,
   sanitizeCorrelationId,
@@ -44,14 +43,14 @@ const ERROR_STATUS_MAP: Record<ErrorCodeType, number> = {
 };
 
 export function apiSuccess<T>(data: T, meta?: Record<string, unknown>, status = 200) {
-  return json({ data, ...(meta ? { meta } : {}) }, { status });
+  return Response.json({ data, ...(meta ? { meta } : {}) }, { status });
 }
 
 export function apiError(code: ErrorCodeType, context: ApiErrorContext = {}, status?: number) {
   const httpStatus = status ?? ERROR_STATUS_MAP[code] ?? 500;
   const validationIssues = sanitizeValidationIssues(context.validationIssues, context.secrets);
   const correlationId = sanitizeCorrelationId(context.correlationId);
-  return json(
+  return Response.json(
     {
       error: {
         code,

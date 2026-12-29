@@ -1,6 +1,6 @@
 <script lang="ts">
   import constellation from '$lib/theme/constellation.svg';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { activity } from '$lib/activity/ActivityStore.svelte';
   import { ApiRequestError, requestJson } from '$lib/api/client';
   import type { FirstRunChecklistState, PaperlessReadiness } from '@paperless-dedupe/core';
@@ -40,7 +40,7 @@
   const effectiveChecklist = $derived(liveChecklist ?? data.firstRunChecklist);
 
   $effect(() => {
-    // Re-probe whenever page load data refreshes (e.g. after invalidateAll).
+    // Re-probe whenever page load data refreshes (e.g. after refreshAll).
     void data.readiness;
     const controller = new AbortController();
 
@@ -98,7 +98,7 @@
   }
 
   function refreshAfterStart(): void {
-    void invalidateAll().catch(() => undefined);
+    void refreshAll().catch(() => undefined);
   }
 
   async function startSync(): Promise<void> {

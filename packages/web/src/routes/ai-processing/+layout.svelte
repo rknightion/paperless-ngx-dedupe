@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, setContext } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { Button, ProgressBar, ConfirmDialog, Tabs } from '$lib/components';
   import AiToastContainer from '$lib/components/ai/AiToastContainer.svelte';
@@ -186,7 +186,7 @@
         const now = Date.now();
         if (now - lastInvalidateTime > INVALIDATE_INTERVAL_MS) {
           lastInvalidateTime = now;
-          invalidateAll();
+          refreshAll();
         }
       },
       onConnectionStateChange: (state) => {
@@ -211,7 +211,7 @@
         jobMessage = outcome.message;
         showResumeHint = outcome.showResumeHint;
 
-        invalidateAll();
+        refreshAll();
       },
       onDisconnect: () => {
         isProcessing = false;
@@ -220,7 +220,7 @@
         sseConnection = null;
         jobError = null;
         connectionWarning = AI_PROCESSING_DISCONNECTED_MESSAGE;
-        invalidateAll();
+        refreshAll();
       },
     });
   }

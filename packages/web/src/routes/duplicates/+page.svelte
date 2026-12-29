@@ -7,7 +7,7 @@
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { untrack } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
@@ -93,7 +93,7 @@
       const updated = typeof body.data?.updated === 'number' ? body.data.updated : 0;
       actionFeedback = resolveBatchStatusFeedback(updated, requestedIds.length);
       selectedIds = new Set();
-      await invalidateAll();
+      await refreshAll();
     } catch {
       actionFeedback = { type: 'error', message: 'Request failed' };
     } finally {
@@ -138,7 +138,7 @@
         if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
           actionFeedback = { type: outcome.tone, message: outcome.message };
         }
-        await invalidateAll();
+        await refreshAll();
       },
       onDisconnect: () => {
         deleteStream = null;
@@ -172,7 +172,7 @@
           type: 'error',
           message: (staleCount ? issue.message : body.error?.message) ?? 'Purge failed',
         };
-        if (staleCount) await invalidateAll();
+        if (staleCount) await refreshAll();
         return;
       }
       trackPurgeDeleted(body.data.purged);
@@ -180,7 +180,7 @@
         type: 'success',
         message: `Purged ${body.data.purged} deleted group(s) from the database.`,
       };
-      await invalidateAll();
+      await refreshAll();
     } catch {
       actionFeedback = { type: 'error', message: 'Request failed' };
     } finally {

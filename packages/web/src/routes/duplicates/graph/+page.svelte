@@ -210,7 +210,7 @@
         params.delete(key);
       }
     }
-    goto(`?${params.toString()}`, { replaceState: true });
+    goto(`?${params.toString()}`, { replace: true });
   }
 
   function handleMinConfidence(e: Event) {

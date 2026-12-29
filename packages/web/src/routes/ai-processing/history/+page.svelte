@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { Button, Select, SearchInput } from '$lib/components';
   import ModalDialog from '$lib/components/ui/ModalDialog.svelte';
@@ -228,13 +228,13 @@
             const outcome = resolveAiMutationOutcome('revert', done);
             addToast(outcome.toastType, outcome.message);
             closeDetail();
-            invalidateAll();
+            refreshAll();
           },
           onDisconnect: () => {
             isReverting = false;
             revertSseConnection = null;
             addToast('warning', copy.disconnectedMessage);
-            invalidateAll();
+            refreshAll();
           },
         });
       } else {
@@ -287,13 +287,13 @@
             if (activeResultId === id) {
               closeDetail();
             }
-            invalidateAll();
+            refreshAll();
           },
           onDisconnect: () => {
             isRetryingApply = false;
             retryApplySseConnection = null;
             addToast('warning', copy.disconnectedMessage);
-            invalidateAll();
+            refreshAll();
           },
         });
       } else {
@@ -313,7 +313,7 @@
       if (res.ok) {
         addToast('success', 'Extraction retried successfully');
         closeDetail();
-        invalidateAll();
+        refreshAll();
       } else if (res.status === 409) {
         addToast('error', 'Revert this result before reprocessing it');
       } else {

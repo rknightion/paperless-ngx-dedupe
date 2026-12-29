@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { Button, ConfirmDialog, Select, StatusBadge } from '$lib/components';
   import { runJobControlRequest, type JobControlAction } from '$lib/job-workflows';
   import type { JobHistoryItem } from '@paperless-dedupe/core';
@@ -57,7 +57,7 @@
       params.delete(key);
     }
     params.delete('cursor');
-    goto(`?${params.toString()}`, { replaceState: true });
+    goto(`?${params.toString()}`, { replace: true });
   }
 
   const nextPageHref = $derived.by(() => {
@@ -148,7 +148,7 @@
           message: controlSuccessMessage(action, jobTypeLabel(item.type)),
         };
       }
-      await invalidateAll();
+      await refreshAll();
     } finally {
       pendingControl = null;
     }
@@ -170,7 +170,7 @@
       if (!res.ok) throw new Error('Failed to clear history');
       const body = await res.json();
       feedback = { type: 'success', message: `Cleared ${body.data.deleted} jobs` };
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       feedback = { type: 'error', message: err instanceof Error ? err.message : 'Unknown error' };
     } finally {

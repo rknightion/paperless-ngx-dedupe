@@ -15,7 +15,7 @@ const processBodySchema = z.object({
         type: z.literal('selected_document_ids'),
         documentIds: z.array(z.string().min(1)).min(1).max(50_000),
       }),
-      z.object({ type: z.literal('current_filter'), filters: z.object({}).passthrough() }),
+      z.object({ type: z.literal('current_filter'), filters: z.looseObject({}) }),
     ])
     .optional(),
   reprocess: z.boolean().optional(),

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { requestJson } from '$lib/api/client';
   import Button from '$lib/components/ui/Button.svelte';
   import { type FirstRunChecklistState } from '@paperless-dedupe/core';
@@ -33,7 +33,7 @@
         'dismiss first-run checklist',
       );
       dismissedHere = true;
-      void invalidateAll().catch(() => undefined);
+      void refreshAll().catch(() => undefined);
     } catch {
       dismissError = 'The checklist could not be dismissed. Please try again.';
     } finally {

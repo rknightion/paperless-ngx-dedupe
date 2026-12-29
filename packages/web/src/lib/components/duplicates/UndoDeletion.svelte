@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { page } from '$app/state';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { Button, ConfirmDialog } from '$lib/components';
   import {
     resolveRestoreOutcome,
@@ -71,7 +71,7 @@
           feedback = { tone: outcome.tone, message: outcome.message };
           try {
             if (outcome.ok) {
-              await invalidateAll();
+              await refreshAll();
               await onrestored?.();
             }
           } finally {
