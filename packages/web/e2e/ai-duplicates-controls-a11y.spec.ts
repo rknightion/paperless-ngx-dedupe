@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { type Locator } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { DB_PATH, expect, test } from './fixtures/test-app';
 
@@ -107,6 +108,76 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
           contrastRatio(outline, surface),
           `${action} keyboard focus contrast`,
         ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`flush controls keep their keyboard outlines inside in ${scheme}`, async ({
+      page,
+      seedDB,
+    }) => {
+      seedDB();
+      await page.emulateMedia({ colorScheme: scheme });
+
+      async function expectInset(control: Locator): Promise<void> {
+        await expect(control).toBeFocused();
+        const { style, width, offset } = await control.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            style: computed.outlineStyle,
+            width: parseFloat(computed.outlineWidth),
+            offset: parseFloat(computed.outlineOffset),
+          };
+        });
+        expect(style).toBe('solid');
+        expect(width).toBeGreaterThan(0);
+        expect(offset + width, `${control} must keep the full outline inside`).toBeLessThanOrEqual(
+          0,
+        );
+      }
+
+      const main = page.getByRole('main');
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+      for (const name of [
+        /^Total Documents/,
+        /^Pending Groups/,
+        /^Pending Analysis/,
+        /^Pending review/,
+        /^Failed/,
+      ]) {
+        await page.keyboard.press('Tab');
+        const link = main.getByRole('link', { name });
+        await link.focus();
+        await expectInset(link);
+      }
+
+      await page.goto('/ai-processing/review');
+      const trigger = main.getByRole('button', { name: 'Choose AI processing scope' });
+      await expect(async () => {
+        await trigger.press('Enter');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+      }).toPass({ timeout: 10_000 });
+      const menu = main.locator('#ai-processing-scope-menu');
+      for (const button of await menu.getByRole('button').all()) {
+        await page.keyboard.press('Tab');
+        await expectInset(button);
+      }
+      await page.keyboard.press('Escape');
+      const queues = main.getByRole('navigation', { name: 'AI review queues' });
+      for (const name of ['Review suggestions', 'Extraction failures', 'Apply audit']) {
+        const link = queues.getByRole('link', { name, exact: true });
+        await link.focus();
+        await expectInset(link);
+      }
+
+      await page.goto('/ai-processing/history');
+      await page.keyboard.press('Tab');
+      for (const name of ['All', 'Applied', 'Partial']) {
+        const button = main.getByRole('button', { name, exact: true });
+        await button.focus();
+        await expectInset(button);
       }
     });
   }
