@@ -5,6 +5,7 @@ import {
   deleteDocumentLocally,
   incrementUsageStats,
   removeDocumentFromAllGroups,
+  duplicateGroup,
   duplicateMember,
   OperationConflictError,
   withDuplicateMutationLeaseAsync,
@@ -25,27 +26,37 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     });
   }
 
-  const duplicateMemberMatch = locals.db
-    .select({ id: duplicateMember.id, localId: document.id })
-    .from(duplicateMember)
-    .innerJoin(document, eq(duplicateMember.documentId, document.id))
-    .where(eq(document.paperlessId, paperlessId))
-    .get();
-
-  if (!duplicateMemberMatch) {
-    return apiError(ErrorCode.NOT_FOUND, {
-      operation: 'delete_paperless_duplicate_document',
-      retryable: false,
-    });
-  }
-
-  const config = locals.config;
-  const baseUrl = config.PAPERLESS_URL.replace(/\/+$/, '');
-  const url = `${baseUrl}/api/documents/${paperlessId}/`;
-
   try {
     return await withDuplicateMutationLeaseAsync(locals.db, async () => {
-      const upstream = await fetch(url, {
+      const memberships = locals.db
+        .select({
+          localId: document.id,
+          isPrimary: duplicateMember.isPrimary,
+          status: duplicateGroup.status,
+        })
+        .from(duplicateMember)
+        .innerJoin(document, eq(duplicateMember.documentId, document.id))
+        .innerJoin(duplicateGroup, eq(duplicateMember.groupId, duplicateGroup.id))
+        .where(eq(document.paperlessId, paperlessId))
+        .all();
+
+      const [membership] = memberships;
+      if (!membership) {
+        return apiError(ErrorCode.NOT_FOUND, {
+          operation: 'delete_paperless_duplicate_document',
+          retryable: false,
+        });
+      }
+      if (memberships.some(({ isPrimary, status }) => isPrimary && status !== 'deleted')) {
+        return apiError(ErrorCode.CONFLICT, {
+          operation: 'delete_paperless_duplicate_document',
+          retryable: false,
+        });
+      }
+
+      const config = locals.config;
+      const baseUrl = config.PAPERLESS_URL.replace(/\/+$/, '');
+      const upstream = await fetch(`${baseUrl}/api/documents/${paperlessId}/`, {
         method: 'DELETE',
         headers: buildPaperlessAuthHeaders(config),
         signal: AbortSignal.timeout(15000),
@@ -59,8 +70,8 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
         });
       }
 
-      removeDocumentFromAllGroups(locals.db, duplicateMemberMatch.localId);
-      deleteDocumentLocally(locals.db, duplicateMemberMatch.localId);
+      removeDocumentFromAllGroups(locals.db, membership.localId);
+      deleteDocumentLocally(locals.db, membership.localId);
       if (!alreadyMissing) incrementUsageStats(locals.db, { documentsDeleted: 1 });
 
       return apiSuccess({ deleted: true, alreadyMissing });

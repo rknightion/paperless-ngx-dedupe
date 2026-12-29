@@ -450,7 +450,13 @@
         Refresh preview
       </Button>
     {:else if preview}
-      <div class="max-h-[45vh] overflow-y-auto pr-1">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the plan.) -->
+      <div
+        role="region"
+        aria-label="Deletion plan"
+        tabindex="0"
+        class="max-h-[45vh] overflow-y-auto pr-1"
+      >
         <DeletionPlanList
           {preview}
           expired={previewExpired}

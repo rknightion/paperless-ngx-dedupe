@@ -329,20 +329,13 @@
   >
 </svelte:head>
 
-<div
-  data-comparison-review
-  class="comparison-review flex flex-col gap-3 md:gap-6 md:[reading-flow:flex-visual]"
->
+<div data-comparison-review class="comparison-review flex flex-col gap-3 md:gap-6">
   <header class="space-y-3 md:space-y-6">
     {@render groupHeading()}
   </header>
 
-  <div class="comparison-content space-y-4 md:order-1 md:space-y-6">
-    {@render reviewContent()}
-  </div>
-
-  <!-- Action bar -->
-  <div bind:this={actionBar}>
+  <!-- Keep the action bar below the scrollable comparison on narrow screens. -->
+  <div bind:this={actionBar} class="max-md:order-last">
     {#key data.group.id}
       <GroupActionBar
         groupId={data.group.id}
@@ -355,6 +348,10 @@
         {returnUrl}
       />
     {/key}
+  </div>
+
+  <div class="comparison-content space-y-4 md:space-y-6">
+    {@render reviewContent()}
   </div>
 </div>
 

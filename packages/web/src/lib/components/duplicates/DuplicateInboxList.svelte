@@ -37,7 +37,7 @@
     selectedIds: Set<string>;
     busy?: boolean;
     onselectionchange: (ids: Set<string>) => void;
-    onpreview: (group: Group) => void;
+    onpreview: (group: Group, detailHref: string) => void;
   }
 
   let {
@@ -71,6 +71,8 @@
   );
   let cursorPreviousHref = $state('');
   let cursorHistoryReady = $state(false);
+  let pendingPageSize = $state<string | null>(null);
+  const pageSizeChanged = $derived(pendingPageSize !== null && pendingPageSize !== String(limit));
   const CURSOR_HISTORY_KEY = 'paperless-dedupe:duplicate-cursor-predecessors';
 
   function currentRelativeUrl(): string {
@@ -111,6 +113,7 @@
   $effect(() => {
     if (!browser) return;
     void page.url;
+    pendingPageSize = null;
     cursorPreviousHref = readCursorHistory()[currentRelativeUrl()] ?? '';
     cursorHistoryReady = true;
   });
@@ -195,11 +198,11 @@
     }
   }
 
-  function changePageSize(event: Event) {
-    if (busy) return;
+  function applyPageSize() {
+    if (busy || !pageSizeChanged || pendingPageSize === null) return;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const params = new URLSearchParams(page.url.searchParams.toString());
-    params.set('limit', (event.target as HTMLSelectElement).value);
+    params.set('limit', pendingPageSize);
     if (paginationMode === 'inbox') params.set('queue', params.get('queue') ?? 'pending');
     params.delete('cursor');
     params.delete('offset');
@@ -284,7 +287,8 @@
                     : 'members'} in {group.primaryDocumentTitle ?? 'untitled group'}"
                   onclick={(event) => {
                     event.stopPropagation();
-                    onpreview(group);
+                    event.currentTarget.focus();
+                    onpreview(group, detailHref(group.id));
                   }}
                   class="text-accent font-mono tabular-nums underline decoration-dotted"
                   title="Preview members"
@@ -386,14 +390,23 @@
       <select
         id="duplicate-page-size"
         disabled={busy}
-        onchange={changePageSize}
-        value={String(limit)}
+        onchange={(event) => (pendingPageSize = event.currentTarget.value)}
+        value={pendingPageSize ?? String(limit)}
         class="border-border-hover bg-surface-raised text-ink h-7 rounded-sm border px-2 font-mono text-sm"
       >
         <option value="10">10</option>
         <option value="25">25</option>
         <option value="50">50</option>
       </select>
+      <button
+        type="button"
+        aria-label="Apply page size"
+        disabled={busy || !pageSizeChanged}
+        onclick={applyPageSize}
+        class="border-border-hover text-ink-light hover:bg-canvas-deep disabled:text-disabled h-7 rounded-sm border px-2.5 text-sm font-medium disabled:cursor-not-allowed"
+      >
+        Apply
+      </button>
     </div>
   </nav>
   {#if paginationMode === 'inbox' && cursorHistoryReady && page.url.searchParams.has('cursor') && !cursorPreviousHref}
