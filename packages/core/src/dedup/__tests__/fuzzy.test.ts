@@ -2,6 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { tokenSortRatio, tokenSortRatioSorted, sampleText } from '../fuzzy.js';
 
 describe('tokenSortRatio', () => {
+  it('ignores punctuation noise before sorting words', () => {
+    expect(tokenSortRatio('invoice: office-supplies, paid!', 'paid office supplies invoice')).toBe(
+      1,
+    );
+  });
+
   it('returns 1.0 for identical strings', () => {
     expect(tokenSortRatio('hello world', 'hello world')).toBe(1.0);
   });

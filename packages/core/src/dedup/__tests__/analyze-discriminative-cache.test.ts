@@ -45,6 +45,15 @@ function seedDocument(db: AppDatabase, paperlessId: number, title: string, text:
 }
 
 describe('runAnalysis discriminative token caching', () => {
+  it('stores a perfect fuzzy score for punctuation-only differences', async () => {
+    const text =
+      'invoice for office supplies paid in full by bank transfer with delivery to the main warehouse as agreed under our standard terms and conditions';
+    seedDocument(db, 1, 'Invoice', text);
+    seedDocument(db, 2, 'Scan', text.replaceAll(' ', ', '));
+    await runAnalysis(db, { force: true });
+    expect(db.select().from(duplicateGroup).get()?.fuzzyTextRatio).toBe(1);
+  });
+
   it('extracts discriminative tokens at most once per document across accepted and rejected pairs', async () => {
     setDedupConfig(db, {
       numPermutations: 256,
