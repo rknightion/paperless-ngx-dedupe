@@ -32,7 +32,8 @@
   let isSubmitting = $state(false);
   let actionFeedback = $state<{ type: FeedbackTone; message: string } | null>(null);
   let showDeletePreview = $state(false);
-  let showPurgeConfirm = $state(false);
+  let purgeConfirmedCount = $state<number | null>(null);
+  const purgeDisplayCount = $derived(purgeConfirmedCount ?? data.deletedGroupCount);
   let showRecycleBinPrompt = $state(false);
   let recycleBinBusy = $state(false);
   let pageHeading = $state<HTMLHeadingElement | null>(null);
@@ -152,14 +153,26 @@
   }
 
   async function purgeDeleted() {
-    showPurgeConfirm = false;
+    const expectedCount = purgeConfirmedCount;
+    if (expectedCount === null) return;
+    purgeConfirmedCount = null;
     isSubmitting = true;
     actionFeedback = null;
     try {
-      const response = await fetch('/api/v1/batch/purge-deleted', { method: 'POST' });
+      const response = await fetch('/api/v1/batch/purge-deleted', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedCount }),
+      });
       const body = await response.json();
       if (!response.ok) {
-        actionFeedback = { type: 'error', message: body.error?.message ?? 'Purge failed' };
+        const issue = body.error?.validationIssues?.[0];
+        const staleCount = response.status === 409 && issue?.path?.[0] === 'expectedCount';
+        actionFeedback = {
+          type: 'error',
+          message: (staleCount ? issue.message : body.error?.message) ?? 'Purge failed',
+        };
+        if (staleCount) await invalidateAll();
         return;
       }
       trackPurgeDeleted(body.data.purged);
@@ -214,7 +227,7 @@
           fullWidth
           disabled={isSubmitting}
           class="text-ember"
-          onclick={() => (showPurgeConfirm = true)}
+          onclick={() => (purgeConfirmedCount = data.deletedGroupCount)}
         >
           Purge All {data.deletedGroupCount} Deleted
         </Button>
@@ -354,19 +367,16 @@
 />
 
 <ConfirmDialog
-  open={showPurgeConfirm}
-  title="Purge All {data.deletedGroupCount} Deleted {data.deletedGroupCount === 1
-    ? 'Group'
-    : 'Groups'}"
-  message="This permanently removes all {data.deletedGroupCount} deleted group {data.deletedGroupCount ===
-  1
+  open={purgeConfirmedCount !== null}
+  title="Purge All {purgeDisplayCount} Deleted {purgeDisplayCount === 1 ? 'Group' : 'Groups'}"
+  message="This permanently removes all {purgeDisplayCount} deleted group {purgeDisplayCount === 1
     ? 'record'
     : 'records'} across all filters from this app."
   detail="Paperless-NGX documents are not affected."
   confirmLabel="Purge All"
   variant="ember"
   onconfirm={purgeDeleted}
-  oncancel={() => (showPurgeConfirm = false)}
+  oncancel={() => (purgeConfirmedCount = null)}
   fallbackFocus={pageHeading}
 />
 

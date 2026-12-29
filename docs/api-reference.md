@@ -1530,7 +1530,10 @@ restoring a deleted document does not revert additions to the keeper.
 
 ### POST /api/v1/batch/purge-deleted
 
-Purges all duplicate groups with `deleted` status from the database. No request body required.
+Purges all duplicate groups with `deleted` status from the database. No request body is required.
+To protect a reviewed count, send `{ "expectedCount": 12 }` with the count you confirmed. If it
+has changed, nothing is purged and `409 CONFLICT` reports the current count in the `expectedCount`
+validation issue. Review that count before trying again.
 
 Returns the count of purged groups.
 
