@@ -122,6 +122,8 @@ base = (jaccard × J_weight + fuzzy × F_weight) / (J_weight + F_weight)
 
       When high-signal categories (revisions, periods, totals, rates, quantities, dates, or identifiers) conflict strongly, conflict-sensitive aggregation prevents shared header metadata or matching line items from diluting the penalty. This separates monthly invoices, bank statements, revised policies, quarterly reports, tax notices, amended contracts, and train/flight tickets.
 
+The matcher recognises month names and common revision, invoice, order and total labels in English, German, French and Spanish. It uses fixed word lists, not translation. Other wording may go unrecognised, so check the highlighted differences before removing a copy.
+
 The discriminative score acts as a **multiplicative penalty** on the base score:
 
 ```text

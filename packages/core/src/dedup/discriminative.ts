@@ -18,21 +18,41 @@ export const MAX_DISCRIMINATIVE_TEXT_CHARS = 50_000;
 
 // ── Regex patterns (operate on lowercased, whitespace-collapsed text) ───
 
-const MONTH_NAMES =
-  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+// Build both recognition and canonical month numbers from the same bounded vocabulary.
+const MONTH_MAP = new Map<string, string>();
+[
+  'jan january januar janvier enero',
+  'feb february februar février febrero',
+  'mar march märz mars marzo',
+  'apr april avril abril',
+  'may mai mayo',
+  'jun june juni juin junio',
+  'jul july juli juillet julio',
+  'aug august août agosto',
+  'sep sept september septembre septiembre',
+  'oct october oktober octobre octubre',
+  'nov november novembre noviembre',
+  'dec december dezember décembre diciembre',
+].forEach((names, index) => {
+  for (const name of names.split(' ')) MONTH_MAP.set(name, pad2(index + 1));
+});
+const MONTH_NAMES = `(?:${[...MONTH_MAP.keys()].join('|')})`;
 
 const DATE_PATTERNS = [
   // DD/MM/YYYY, MM/DD/YYYY, DD-MM-YY, etc.
   /\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b/g,
   // DD Mon YYYY, DD-Mon-YYYY, DD.Mon.YYYY (e.g. "22-nov-2024", "15 aug 2019", "30-apr-2016")
-  new RegExp(`\\b\\d{1,2}[\\s/\\-.]+${MONTH_NAMES}[\\s/\\-.,]*\\d{2,4}\\b`, 'g'),
+  new RegExp(`\\b\\d{1,2}[\\s/\\-.]+(?:de )?${MONTH_NAMES}(?: de)?[\\s/\\-.,]*\\d{2,4}\\b`, 'g'),
   // Month DD, YYYY or Month DD YYYY (e.g. "january 15, 2024"); require comma or whitespace before year
   // so "15 aug 2019" and "march 2025" are not misparsed as day 20 + 2-digit year.
   new RegExp(`\\b${MONTH_NAMES}\\s+\\d{1,2}(?:,\\s*|\\s+)\\d{2,4}\\b`, 'g'),
   // ISO format: YYYY-MM-DD or YYYY/MM/DD
   /\b\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}\b/g,
   // Month YYYY without day (e.g. "march 2025"), skipping DD Mon YYYY matches
-  new RegExp(`(?<!\\b\\d{1,2}[\\s/\\-.]+)\\b${MONTH_NAMES}[\\s,]+(?:19|20)\\d{2}\\b`, 'g'),
+  new RegExp(
+    `(?<!\\b\\d{1,2}[\\s/\\-.]+(?:de )?)\\b${MONTH_NAMES}(?: de)?[\\s,]+(?:19|20)\\d{2}\\b`,
+    'g',
+  ),
 ];
 
 const TIME_PATTERNS = [
@@ -43,33 +63,6 @@ const TIME_PATTERNS = [
   // Military/aviation: 0830h, 1430 hrs
   /\b\d{4}\s*(?:h|hrs?)\b/g,
 ];
-
-const MONTH_MAP: Record<string, string> = {
-  jan: '01',
-  january: '01',
-  feb: '02',
-  february: '02',
-  mar: '03',
-  march: '03',
-  apr: '04',
-  april: '04',
-  may: '05',
-  jun: '06',
-  june: '06',
-  jul: '07',
-  july: '07',
-  aug: '08',
-  august: '08',
-  sep: '09',
-  sept: '09',
-  september: '09',
-  oct: '10',
-  october: '10',
-  nov: '11',
-  november: '11',
-  dec: '12',
-  december: '12',
-};
 
 const ISO_DATE_RE = /^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/;
 const DD_MON_YYYY_RE = new RegExp(`^(\\d{1,2})[\\s/\\-.]+(${MONTH_NAMES})[\\s/\\-.,]*(\\d{2,4})$`);
@@ -247,12 +240,14 @@ const EXPLICIT_MONEY_PATTERN = new RegExp(
 // Amounts near financial keywords without currency symbols (capture group).
 // Gap uses [^0-9] to avoid eating into the number; supports US dot, Indian, and European comma decimals.
 const CONTEXTUAL_MONEY_PATTERN =
-  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,/−-])((?:[-−]\s{0,2})?(?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
+  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment|gesamtbetrag|gesamtsumme|rechnungsbetrag|summe|montant|solde|importe|saldo)\b[^0-9]{0,30}?(?<![\d.,/−-])((?:[-−]\s{0,2})?(?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
 
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
   // Handles multi-word labels: "invoice number: xyz", "ticket number xyz"
   /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:(?:number|num|nr)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  // Invoice and order labels, including Rechnungsnummer and numéro de facture.
+  /\b(?:rechnung(?:snummer|s-nr)?|bestellung|bestellnummer|(?:numéro de )?(?:facture|commande)|(?:número de )?(?:factura|pedido))\b\s*(?:(?:nr|numéro|número|no)\b\.?|n[º°])?\s*[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Flight numbers: "flight ba1234", "flt ua567"
   /\b(?:flight|flt)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{2}\d{1,4})\b/g,
   // Booking/confirmation codes: "booking ref xkcd42", "confirmation: abc123", "pnr: abcdef"
@@ -305,7 +300,7 @@ const REVISION_REV_PATTERN =
 const REVISION_AMENDMENT_PATTERN =
   /\b(?:amendment|addendum)\s{1,3}(?:no\.?\s{1,2}|#\s{0,2})?(\d{1,3}|[a-z])\b/gi;
 const REVISION_STATUS_PATTERN =
-  /\b(draft|final|amended|revised|superseded|preliminary|provisional|obsolete|redline)\b/gi;
+  /(?<![\p{L}\p{N}_])(draft|final|amended|revised|superseded|preliminary|provisional|obsolete|redline|entwurf|endgültig|überarbeitet|geändert|brouillon|définiti(?:f|ve)|révisée?|modifiée?|borrador|definitiv[oa]|revisad[oa]|modificad[oa])(?![\p{L}\p{N}_])/giu;
 
 const PERIOD_PATTERN = new RegExp(
   [
@@ -376,7 +371,7 @@ const QUANTITY_UNIT_MAP: Record<string, string> = {
 };
 
 const SUMMARY_TOTAL_LABEL_RE =
-  /\b(?:grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|quoted\s+price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
+  /\b(?:gesamtbetrag|gesamtsumme|rechnungsbetrag|summe|montant\s+(?:dû|total|à payer)|total\s+ttc|net\s+à\s+payer|importe\s+total|total\s+a\s+pagar|saldo\s+pendiente|grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|quoted\s+price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
 
 // ── Token extraction ────────────────────────────────────────────────────
 
@@ -439,7 +434,7 @@ function parseIsoDate(lower: string): string | null {
  * keeping a zero-padded positional fallback for locale-ambiguous numeric dates.
  */
 function normalizeDate(token: string): string {
-  const lower = token.trim().toLowerCase();
+  const lower = token.trim().toLowerCase().replace(/ de /g, ' ');
 
   const isoDate = parseIsoDate(lower);
   if (isoDate) return isoDate;
@@ -447,7 +442,7 @@ function normalizeDate(token: string): string {
   const ddMonMatch = DD_MON_YYYY_RE.exec(lower);
   if (ddMonMatch) {
     const day = Number.parseInt(ddMonMatch[1], 10);
-    const month = MONTH_MAP[ddMonMatch[2]];
+    const month = MONTH_MAP.get(ddMonMatch[2]);
     const year = expandYear(ddMonMatch[3]);
     if (month && year !== null && day >= 1 && day <= 31) {
       return `${year}-${month}-${pad2(day)}`;
@@ -457,7 +452,7 @@ function normalizeDate(token: string): string {
 
   const monDdMatch = MON_DD_YYYY_RE.exec(lower);
   if (monDdMatch) {
-    const month = MONTH_MAP[monDdMatch[1]];
+    const month = MONTH_MAP.get(monDdMatch[1]);
     const day = Number.parseInt(monDdMatch[2], 10);
     const year = expandYear(monDdMatch[3]);
     if (month && year !== null && day >= 1 && day <= 31) {
@@ -468,7 +463,7 @@ function normalizeDate(token: string): string {
 
   const monYearMatch = MON_YYYY_RE.exec(lower);
   if (monYearMatch) {
-    const month = MONTH_MAP[monYearMatch[1]];
+    const month = MONTH_MAP.get(monYearMatch[1]);
     if (month) {
       return `${monYearMatch[2]}-${month}`;
     }
