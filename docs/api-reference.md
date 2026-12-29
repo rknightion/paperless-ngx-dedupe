@@ -537,6 +537,8 @@ IDs breaking ties. An ID lookup excludes itself and uses its stored signature's 
 Text is normalized and signed using the current analysis settings. Only stored signatures with the
 same permutation count are compared; missing or malformed signatures are excluded. The request
 streams signatures and keeps only the best requested matches in memory.
+The lookup does not compare candidates with an [excluded tag](configuration.md#deduplication-settings)
+or, in an ID lookup, candidates whose pair with the source was marked as not duplicate.
 
 Text too short for the configured minimum word count or n-gram size returns `400 VALIDATION_FAILED`.
 An ID without a usable signature returns `404 NOT_FOUND`; its `error.validationIssues` explains
