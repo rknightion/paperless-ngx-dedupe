@@ -20,6 +20,7 @@
     type WizardGroupSummary,
   } from './wizard-helpers';
   import DeletionPlanList from '$lib/components/duplicates/DeletionPlanList.svelte';
+  import { resolveBatchStatusFeedback } from '$lib/components/duplicates/duplicate-inbox-state';
   import ConfidenceLegend from '$lib/components/ui/ConfidenceLegend.svelte';
   import KeeperSelection from '$lib/components/duplicates/KeeperSelection.svelte';
   import UndoDeletion from '$lib/components/duplicates/UndoDeletion.svelte';
@@ -676,19 +677,43 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ groupIds, status: selectedAction }),
         });
-        if (!res.ok) throw new Error('Request failed');
-        const json = await res.json();
-        processed += json.data?.updated ?? groupIds.length;
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          const message = extractApiErrorMessage(body, `Request failed (HTTP ${res.status}).`);
+          const hint = isRetryableJobConflict(res.status, body?.error)
+            ? ' Wait for the other operation to finish, then try again.'
+            : '';
+          throw new Error(`${message}${hint}`);
+        }
+        const updated = body?.data?.updated;
+        if (
+          typeof updated !== 'number' ||
+          !Number.isInteger(updated) ||
+          updated < 0 ||
+          updated > groupIds.length
+        ) {
+          throw new Error('The server did not report a valid updated group count.');
+        }
+        processed += updated;
         executionProgress = (start + groupIds.length) / allGroupIds.length;
         executionMessage = `${processed} groups processed...`;
       }
-      executionResult = { outcome: 'completed', success: true, processed, errors: [] };
-    } catch {
+      const feedback = resolveBatchStatusFeedback(processed, allGroupIds.length);
+      executionResult = {
+        outcome: 'completed',
+        success: feedback.type === 'success',
+        tone: feedback.type,
+        ...(feedback.type === 'warning' ? { summary: feedback.message } : {}),
+        processed,
+        errors: [],
+      };
+    } catch (caught) {
       executionResult = {
         outcome: 'failed',
         success: false,
         processed,
         errors: [
+          caught instanceof Error ? caught.message : 'Request failed.',
           `${processed} groups processed before the request failed. No further groups were submitted.`,
         ],
       };
