@@ -328,6 +328,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>AI History - Paperless NGX Dedupe</title>
+</svelte:head>
+
 <div class="space-y-4">
   <!-- Filters -->
   <div class="flex flex-col gap-3 sm:flex-row sm:items-center">

@@ -357,10 +357,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>AI Processing - Paperless NGX Dedupe</title>
-</svelte:head>
-
 <div class="space-y-4">
   <!-- Header -->
   <header class="border-border flex flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3">

@@ -190,6 +190,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>AI Queue - Paperless NGX Dedupe</title>
+</svelte:head>
+
 <div class="space-y-6">
   <!-- Unprocessed Documents Section -->
   <section class="space-y-3">

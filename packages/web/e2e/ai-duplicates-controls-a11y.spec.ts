@@ -444,6 +444,26 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
     await expect(entitiesList).toBeHidden();
   });
 
+  test('AI route accessibility: names each view on arrival and navigation', async ({
+    page,
+    seedDB,
+  }) => {
+    seedDB();
+    await page.goto('/ai-processing/queue');
+    await expect(page).toHaveTitle('AI Queue - Paperless NGX Dedupe');
+
+    const views = page.getByRole('navigation', { name: 'AI processing sections' });
+    for (const [link, title] of [
+      [/^Review\b/, 'AI Review'],
+      [/^History\b/, 'AI History'],
+      [/^Custom fields$/, 'AI Custom Fields'],
+      [/^Queue\b/, 'AI Queue'],
+    ] as const) {
+      await views.getByRole('link', { name: link }).click();
+      await expect(page).toHaveTitle(`${title} - Paperless NGX Dedupe`);
+    }
+  });
+
   test('Duplicate group preview modal exposes close name, pressed member selection, and labeled member select', async ({
     page,
     seedDB,
@@ -454,7 +474,12 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
     // Open preview for the 3-member ignored group (<= 4 secondary buttons)
     await page.goto('/duplicates?queue=ignored');
     const threeMemberRow = page.getByRole('row').filter({ hasText: 'Test Document 3' });
-    await threeMemberRow.getByTitle('Preview members').click();
+    const previewThree = threeMemberRow.getByRole('button', {
+      name: 'Preview 3 members in Test Document 3',
+      exact: true,
+    });
+    await expect(previewThree).toHaveAttribute('type', 'button');
+    await previewThree.click();
 
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
@@ -479,11 +504,9 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
 
     // Open preview for the 6-member pending group (> 4 secondary members -> labeled <select>)
     await page.goto('/duplicates?queue=pending');
-    const sixMemberRow = page
-      .getByRole('row')
-      .filter({ hasText: 'Test Document 1' })
-      .filter({ has: page.getByRole('button', { name: '6' }) });
-    await sixMemberRow.getByTitle('Preview members').click();
+    await page
+      .getByRole('button', { name: 'Preview 6 members in Test Document 1', exact: true })
+      .click();
 
     await expect(modal).toBeVisible();
     const memberSelect = modal.getByLabel('Comparison document', { exact: true });

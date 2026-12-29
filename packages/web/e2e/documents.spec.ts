@@ -163,6 +163,33 @@ test.describe('Documents Page', () => {
     expect(overflow).toBe(false);
   });
 
+  test('library accessibility: keeps column context on narrow rows', async ({ page }) => {
+    await page.goto('/documents?library=true&tag=finance');
+    const table = page.getByRole('table', { name: 'Document library' });
+    const row = table.getByRole('row').filter({
+      has: page.getByRole('link', { name: 'Open Test Document 6 in Paperless', exact: true }),
+    });
+    const labels = ['Document', 'Classification', 'OCR', 'Duplicate review', 'AI review', 'Added'];
+
+    for (const width of [320, 768, 1280]) {
+      await page.setViewportSize({ width, height: 820 });
+      for (const name of labels) {
+        await expect(table.getByRole('columnheader', { name, exact: true })).toBeAttached();
+        const inlineLabel = row.getByText(`${name}:`, { exact: true });
+        if (width < 1024) await expect(inlineLabel).toBeVisible();
+        else await expect(inlineLabel).toBeHidden();
+      }
+      await expect(row.getByRole('rowheader')).toContainText('Test Document 6');
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        )
+        .toBe(0);
+    }
+  });
+
   test('library communicates empty and loading states', async ({ page }) => {
     await page.goto('/documents?library=true&text=no-such-document');
     await expect(page.getByText('No documents match these filters.')).toBeVisible();

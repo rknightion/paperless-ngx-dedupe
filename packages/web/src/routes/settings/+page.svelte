@@ -151,6 +151,7 @@
   let aiTagAliasMap = $state(initialAiConfig?.tagAliasMap ?? '');
   let isDefaultTagAliasMap = $state(untrack(() => data.isDefaultTagAliasMap) ?? true);
   let showTagAliases = $state(false);
+  let tagAliasField = $state<HTMLTextAreaElement>();
   let tagAliasValidationError = $state<string | null>(null);
   let isRevertingTagAliases = $state(false);
   let showRevertResetTagAliases = $state(false);
@@ -476,6 +477,9 @@
       const validation = validateTagAliasYaml(aiTagAliasMap);
       if (!validation.valid) {
         tagAliasValidationError = validation.error ?? 'Invalid YAML';
+        showTagAliases = true;
+        await tick();
+        tagAliasField?.focus();
         isSavingAi = false;
         return;
       }
@@ -1140,7 +1144,9 @@
           {isSavingDedup ? 'Saving...' : 'Save Configuration'}
         </Button>
         {#if !weightsValid}
-          <span id="dedup-weights-error" class="text-ember text-sm">Weights must sum to 100</span>
+          <span id="dedup-weights-error" role="alert" class="text-ember text-sm">
+            Weights must sum to 100
+          </span>
         {/if}
       </div>
       {#if dedupSaveStatus}
@@ -1293,6 +1299,7 @@
             Protected tags:
           </label>
           <TextField
+            ariaLabel="Protected tags"
             bind:value={aiProtectedTagsInput}
             disabled={!aiProtectedTagsEnabled}
             placeholder="email, inbox"
@@ -1511,7 +1518,7 @@
           included in the system prompt to normalise tag suggestions.
         </p>
 
-        {#if aiTagAliasesEnabled}
+        {#if aiTagAliasesEnabled || tagAliasValidationError}
           <div class="mt-3">
             <!-- Native button: text-link disclosure toggle; Button has no link variant. -->
             <button
@@ -1591,13 +1598,16 @@
                   aria-label="Tag Alias Map"
                   aria-invalid={tagAliasValidationError ? 'true' : undefined}
                   aria-describedby={tagAliasValidationError ? 'tag-alias-error' : undefined}
+                  bind:this={tagAliasField}
                   bind:value={aiTagAliasMap}
                   rows="16"
                   class="bg-surface-raised text-ink w-full rounded-sm border px-3 py-2 font-mono text-xs leading-relaxed {tagAliasValidationError
                     ? 'border-ember'
                     : 'border-border-hover'}"></textarea>
                 {#if tagAliasValidationError}
-                  <p id="tag-alias-error" class="text-ember text-xs">{tagAliasValidationError}</p>
+                  <p id="tag-alias-error" role="alert" class="text-ember text-xs">
+                    {tagAliasValidationError}
+                  </p>
                 {/if}
               </div>
             {/if}

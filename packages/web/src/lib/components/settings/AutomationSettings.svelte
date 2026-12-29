@@ -252,7 +252,7 @@
   }
 </script>
 
-<section class="panel" id="automation" aria-label="Automation schedules">
+<section class="panel" id="automation-schedules" aria-label="Automation schedules">
   <div>
     <h2 class="text-ink text-lg font-semibold">Safe automation</h2>
     <p class="text-muted mt-1 text-sm">
