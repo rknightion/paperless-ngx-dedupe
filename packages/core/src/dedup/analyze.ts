@@ -24,7 +24,11 @@ import {
 import { sampleText, sortFuzzyTokens } from './fuzzy.js';
 import { UnionFind } from './union-find.js';
 import { getDedupConfig } from './config.js';
-import { computeAnalysisConfigHash, saveAnalysisConfigHash } from './analysis-hash.js';
+import {
+  checkAnalysisStaleness,
+  clearAnalysisConfigHash,
+  saveAnalysisConfigHash,
+} from './analysis-hash.js';
 import { ALGORITHM_VERSION } from './types.js';
 import { withSpan } from '../telemetry/spans.js';
 import { withPyroscopeLabels } from '../telemetry/pyroscope.js';
@@ -179,8 +183,14 @@ export async function runAnalysis(
   return withPyroscopeLabels({ operation: 'analysis' }, async () => {
     const logger = createLogger('analysis');
     const startTime = Date.now();
-    const force = options?.force ?? false;
     const onProgress = options?.onProgress;
+
+    // Stage 1: Load config
+    await onProgress?.(0.0, 'Loading configuration...');
+    const config = getDedupConfig(db);
+    const { isStale, currentHash } = checkAnalysisStaleness(db, config);
+    const force = options?.force === true || isStale;
+    logger.info({ config, force, isStale }, 'Analysis started');
 
     const result: AnalysisResult = {
       totalDocuments: 0,
@@ -198,11 +208,6 @@ export async function runAnalysis(
       groupsRemoved: 0,
       durationMs: 0,
     };
-
-    // Stage 1: Load config
-    await onProgress?.(0.0, 'Loading configuration...');
-    const config = getDedupConfig(db);
-    logger.info({ config, force }, 'Analysis started');
 
     await backfillNormalizationIfNeeded(db, logger, onProgress);
 
@@ -277,6 +282,20 @@ export async function runAnalysis(
     );
 
     // Stage 3: Generate MinHash signatures
+    if (isStale) {
+      // A cancelled rebuild must still look stale if settings are changed back afterwards.
+      clearAnalysisConfigHash(db);
+      // Excluded documents will not be rebuilt. Discard their old signatures before
+      // a later tag edit makes them eligible for incremental reuse again.
+      const excludedIds = [...excludedDocIds];
+      for (let i = 0; i < excludedIds.length; i += SQL_VARIABLE_LIMIT) {
+        db.delete(documentSignature)
+          .where(
+            inArray(documentSignature.documentId, excludedIds.slice(i, i + SQL_VARIABLE_LIMIT)),
+          )
+          .run();
+      }
+    }
     let sigGenerated = 0;
     let sigReused = 0;
 
@@ -1149,7 +1168,7 @@ export async function runAnalysis(
       .run();
 
     // Persist config hash so stale-analysis detection works on next page load
-    saveAnalysisConfigHash(db, computeAnalysisConfigHash(config));
+    saveAnalysisConfigHash(db, currentHash);
 
     // Stage 10: Return result
     result.durationMs = Date.now() - startTime;

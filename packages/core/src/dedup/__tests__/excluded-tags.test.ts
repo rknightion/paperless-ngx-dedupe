@@ -94,6 +94,7 @@ it('marks changed exclusions stale without invalidating the empty default hash',
 });
 
 it('keeps excluded cached documents out of incremental matching and preserves reviewed groups', async () => {
+  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
   const text = Array.from({ length: 100 }, (_, i) => `syntheticword${i}`).join(' ');
   for (const id of [1, 2]) {
     handle.db
@@ -102,7 +103,7 @@ it('keeps excluded cached documents out of incremental matching and preserves re
         id: `doc-${id}`,
         paperlessId: id,
         title: 'Synthetic duplicate',
-        tagsJson: JSON.stringify(id === 1 ? ['skip'] : []),
+        tagsJson: '[]',
         syncedAt: '2024-01-01',
       })
       .run();
@@ -112,7 +113,7 @@ it('keeps excluded cached documents out of incremental matching and preserves re
       .run();
   }
   await runAnalysis(handle.db, { force: true });
-  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
+  handle.sqlite.prepare('UPDATE document SET tags_json=? WHERE paperless_id=1').run('["skip"]');
   handle.sqlite
     .prepare("UPDATE document SET processing_status='pending' WHERE paperless_id=2")
     .run();
@@ -146,6 +147,7 @@ it('preserves exclusion arrays through configuration backup import', async () =>
 });
 
 it('preserves the remaining pair when one member of a 3-member pending group gets an excluded tag during incremental analysis', async () => {
+  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
   const text = Array.from({ length: 100 }, (_, i) => `syntheticword${i}`).join(' ');
   for (const id of [1, 2, 3]) {
     handle.db
@@ -154,7 +156,7 @@ it('preserves the remaining pair when one member of a 3-member pending group get
         id: `doc-${id}`,
         paperlessId: id,
         title: 'Synthetic duplicate',
-        tagsJson: JSON.stringify(id === 1 ? ['skip'] : ['ordinary']),
+        tagsJson: '["ordinary"]',
         syncedAt: '2024-01-01',
       })
       .run();
@@ -179,9 +181,10 @@ it('preserves the remaining pair when one member of a 3-member pending group get
   ]);
 
   // Exclude doc-1 while doc-2 and doc-3 stay completed with valid cached signatures.
-  setDedupConfig(handle.db, { excludedTagNames: ['SKIP'] });
+  handle.sqlite.prepare('UPDATE document SET tags_json=? WHERE paperless_id=1').run('["skip"]');
   const result = await runAnalysis(handle.db);
   expect(result).toMatchObject({
+    isFullRebuild: false,
     groupsRemoved: 1,
     groupsCreated: 1,
     skipReasons: { excludedByTag: 1 },

@@ -10,6 +10,7 @@ import { normalizeText } from '../../sync/normalize.js';
 import { setGroupStatus, removeMemberFromGroup } from '../../queries/duplicates.js';
 import { loadSuppressedPairSet, recordPairDecisions } from '../pair-decisions.js';
 import { runAnalysis } from '../analyze.js';
+import { checkAnalysisStaleness } from '../analysis-hash.js';
 import { setDedupConfig } from '../config.js';
 import { LSHIndex } from '../lsh.js';
 import { MinHash } from '../minhash.js';
@@ -422,6 +423,117 @@ describe('runAnalysis pipeline', () => {
     const result2 = await runAnalysis(db);
     expect(result2.signaturesGenerated).toBe(1); // only the new one
     expect(result2.signaturesReused).toBe(0); // docs 1 and 2 are 'completed', not in pending set
+  });
+
+  it.each([
+    { setting: 'ngramSize', next: { ngramSize: 5 }, status: 'ignored' },
+    { setting: 'numPermutations', next: { numPermutations: 128 }, status: 'false_positive' },
+  ] as const)(
+    'rebuilds signatures after a $setting change on an incremental request',
+    async ({ next, status }) => {
+      const base = { ngramSize: 3, numPermutations: 256, numBands: 16, minWords: 12 };
+      setDedupConfig(db, { ...base, excludedTagNames: ['skip'] });
+      const reviewedText = generateText('synthetic invoice payment monthly services', 12);
+      const newMatchText = generateText('fictional astronomy telescope observation schedule', 12);
+      const reviewedIds = [1, 2].map((id) => seedDocument(db, id, 'Invoice', reviewedText));
+      const oldMatchId = seedDocument(db, 3, 'Observation', newMatchText);
+      const excludedText = generateText('alternate mineral composition laboratory notes', 12);
+      const excludedId = seedDocument(db, 4, 'To exclude', excludedText);
+
+      expect((await runAnalysis(db)).isFullRebuild).toBe(false);
+      const reviewedGroup = db.select().from(duplicateGroup).get()!;
+      expect(setGroupStatus(db, reviewedGroup.id, status)).toBe(true);
+      const newMatchId = seedDocument(db, 5, 'Observation copy', newMatchText);
+      db.update(document).set({ tagsJson: '["skip"]' }).where(eq(document.id, excludedId)).run();
+      setDedupConfig(db, next);
+      expect(checkAnalysisStaleness(db).isStale).toBe(true);
+
+      const rebuilt = await runAnalysis(db, { force: false });
+      expect(rebuilt.isFullRebuild, 'changed settings require a full rebuild').toBe(true);
+      expect(rebuilt.signaturesGenerated).toBe(4);
+      expect(rebuilt.signaturesReused).toBe(0);
+
+      const { ngramSize, numPermutations, minWords } = { ...base, ...next };
+      const expectedSignatures = [
+        ...reviewedIds.map((id) => [id, reviewedText] as const),
+        [oldMatchId, newMatchText] as const,
+        [newMatchId, newMatchText] as const,
+      ].map(([id, text]) => {
+        const minhash = new MinHash(numPermutations);
+        minhash.update(textToShingles(text, ngramSize, minWords)!);
+        return { documentId: id, numPermutations, minhashSignature: minhash.serialize() };
+      });
+      expect(
+        db
+          .select({
+            documentId: documentSignature.documentId,
+            numPermutations: documentSignature.numPermutations,
+            minhashSignature: documentSignature.minhashSignature,
+          })
+          .from(documentSignature)
+          .all(),
+      ).toEqual(expect.arrayContaining(expectedSignatures));
+      expect(
+        db
+          .select()
+          .from(documentSignature)
+          .where(eq(documentSignature.documentId, excludedId))
+          .get(),
+      ).toBeUndefined();
+
+      expect(
+        db.select().from(duplicateGroup).where(eq(duplicateGroup.id, reviewedGroup.id)).get()
+          ?.status,
+      ).toBe(status);
+      const pendingGroups = db
+        .select()
+        .from(duplicateGroup)
+        .where(eq(duplicateGroup.status, 'pending'))
+        .all();
+      expect(pendingGroups).toHaveLength(1);
+      const members = db
+        .select()
+        .from(duplicateMember)
+        .where(eq(duplicateMember.groupId, pendingGroups[0].id))
+        .all();
+      expect(members.map((member) => member.documentId).sort()).toEqual(
+        [oldMatchId, newMatchId].sort(),
+      );
+      expect(checkAnalysisStaleness(db).isStale).toBe(false);
+    },
+  );
+
+  it('rebuilds signatures again when settings are reverted after an interrupted rebuild', async () => {
+    const base = { ngramSize: 3, numPermutations: 64, numBands: 16, minWords: 12 };
+    setDedupConfig(db, base);
+    const text = generateText('synthetic invoice payment monthly services', 12);
+    seedDocument(db, 1, 'Invoice', text);
+    await runAnalysis(db);
+    const originalSignature = db.select().from(documentSignature).get()?.minhashSignature;
+
+    seedDocument(db, 2, 'Invoice copy', text);
+    setDedupConfig(db, { ngramSize: 5 });
+    await expect(
+      runAnalysis(db, {
+        onProgress: async (_progress, message) => {
+          if (message?.startsWith('Processing signatures:'))
+            throw new Error('Stop after a signature batch');
+        },
+      }),
+    ).rejects.toThrow('Stop after a signature batch');
+    expect(checkAnalysisStaleness(db).isStale).toBe(true);
+
+    setDedupConfig(db, { ngramSize: base.ngramSize });
+    expect(checkAnalysisStaleness(db).isStale).toBe(true);
+    expect((await runAnalysis(db)).isFullRebuild).toBe(true);
+    expect(
+      db
+        .select({ signature: documentSignature.minhashSignature })
+        .from(documentSignature)
+        .all()
+        .map((row) => row.signature),
+    ).toEqual([originalSignature, originalSignature]);
+    expect(checkAnalysisStaleness(db).isStale).toBe(false);
   });
 
   it('should preserve existing groups during incremental analysis with new docs', async () => {
