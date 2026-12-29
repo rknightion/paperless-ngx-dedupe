@@ -386,7 +386,7 @@
               </div>
               <ul class="space-y-1.5" aria-label="Graph documents">
                 {#each visibleNodes as node (node.id)}
-                  {@const isSelected = selectedNode?.id === node.id}
+                  {const isSelected = $derived(selectedNode?.id === node.id)}
                   <li>
                     <button
                       type="button"
@@ -450,12 +450,13 @@
               </div>
               <ul class="space-y-1.5" aria-label="Graph connections">
                 {#each visibleEdges as edge (`${edge.groupId}:${edge.source}:${edge.target}`)}
-                  {@const sourceTitle = nodeMap.get(edge.source)?.title ?? 'Unknown'}
-                  {@const targetTitle = nodeMap.get(edge.target)?.title ?? 'Unknown'}
-                  {@const isSelected =
+                  {const sourceTitle = $derived(nodeMap.get(edge.source)?.title ?? 'Unknown')}
+                  {const targetTitle = $derived(nodeMap.get(edge.target)?.title ?? 'Unknown')}
+                  {const isSelected = $derived(
                     selectedEdge?.groupId === edge.groupId &&
-                    selectedEdge?.source === edge.source &&
-                    selectedEdge?.target === edge.target}
+                      selectedEdge?.source === edge.source &&
+                      selectedEdge?.target === edge.target,
+                  )}
                   <li>
                     <button
                       type="button"

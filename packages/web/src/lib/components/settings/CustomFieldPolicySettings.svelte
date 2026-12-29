@@ -109,7 +109,7 @@
         <p class="text-muted text-xs">No supported Paperless custom fields are available.</p>
       {/if}
       {#each selections as selection (selection.fieldId)}
-        {@const field = fieldFor(selection.fieldId)}
+        {const field = $derived(fieldFor(selection.fieldId))}
         {#if field}
           <div class="border-soft border-b pb-3 last:border-0 last:pb-0">
             <label class="text-ink flex items-start gap-2 text-sm">

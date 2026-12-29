@@ -89,7 +89,7 @@
 {#if isNavigation}
   <nav class="border-border flex flex-wrap border-b {className}" aria-label={ariaLabel}>
     {#each tabs as tab (tab.value)}
-      {@const isActive = tab.value === active}
+      {const isActive = $derived(tab.value === active)}
       <a href={tab.href} aria-current={isActive ? 'page' : undefined} class={tabClass(isActive)}>
         {tab.label}
         {#if tab.count}
@@ -106,7 +106,7 @@
     aria-label={ariaLabel}
   >
     {#each tabs as tab, index (tab.value)}
-      {@const isActive = tab.value === active}
+      {const isActive = $derived(tab.value === active)}
       <button
         type="button"
         role="tab"

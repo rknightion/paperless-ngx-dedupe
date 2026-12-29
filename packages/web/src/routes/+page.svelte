@@ -231,8 +231,8 @@
         {#if currentActivity.length > 0}
           <ul class="divide-border divide-y">
             {#each currentActivity as job (job.id)}
-              {@const word = jobStatusWord(job)}
-              {@const percent = jobProgressPercent(job.progress)}
+              {const word = $derived(jobStatusWord(job))}
+              {const percent = $derived(jobProgressPercent(job.progress))}
               <li class="px-4 py-3" data-testid={`dashboard-activity-${job.id}`}>
                 <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span class="status-word {word.tone} uppercase">{word.shape} {word.label}</span>

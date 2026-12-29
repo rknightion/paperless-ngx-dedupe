@@ -158,14 +158,13 @@
         </thead>
         <tbody role="rowgroup" class="max-lg:block">
           {#each items as item (item.id)}
-            {@const duplicateHref = duplicatesHref(item)}
-            {@const groupLabel = `${item.duplicateGroupCount} ${item.duplicateGroupCount === 1 ? 'group' : 'groups'}`}
-            {@const aiLabel = item.aiStatus?.replaceAll('_', ' ') ?? 'Unprocessed'}
-            {@const aiHref = aiReviewHref(
-              item.id,
-              item.aiStatus,
-              returnTarget(),
-              item.aiFailureType,
+            {const duplicateHref = $derived(duplicatesHref(item))}
+            {const groupLabel = $derived(
+              `${item.duplicateGroupCount} ${item.duplicateGroupCount === 1 ? 'group' : 'groups'}`,
+            )}
+            {const aiLabel = $derived(item.aiStatus?.replaceAll('_', ' ') ?? 'Unprocessed')}
+            {const aiHref = $derived(
+              aiReviewHref(item.id, item.aiStatus, returnTarget(), item.aiFailureType),
             )}
             <tr
               role="row"

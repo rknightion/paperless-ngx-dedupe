@@ -245,8 +245,10 @@
       </thead>
       <tbody>
         {#each groups as group (group.id)}
-          {@const run = runByGroup.get(group.id)}
-          {@const selected = isDuplicateGroupSelectable(group) && selectedIds.has(group.id)}
+          {const run = $derived(runByGroup.get(group.id))}
+          {const selected = $derived(
+            isDuplicateGroupSelectable(group) && selectedIds.has(group.id),
+          )}
           <tr
             class="border-soft border-b last:border-b-0 {selected
               ? 'bg-selected'

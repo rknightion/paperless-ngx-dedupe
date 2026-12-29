@@ -196,7 +196,7 @@
       >
         <div class="text-sidebar-active px-3 pb-1 text-xs font-semibold">Views</div>
         {#each items as item (item.href)}
-          {@const active = isActive(item.href, page.url.pathname)}
+          {const active = $derived(isActive(item.href, page.url.pathname))}
           <a
             href={item.href}
             aria-current={active ? 'page' : undefined}

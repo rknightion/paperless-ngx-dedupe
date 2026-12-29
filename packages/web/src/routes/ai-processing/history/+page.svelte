@@ -340,7 +340,7 @@
       class="border-border bg-surface flex flex-wrap items-center overflow-hidden rounded-sm border"
     >
       {#each statusFilters as sf (sf.label)}
-        {@const isActive = sf.value === data.status || (sf.value === null && !data.status)}
+        {const isActive = $derived(sf.value === data.status || (sf.value === null && !data.status))}
         <!-- Segmented filter: one bordered group, selected fill on the active segment. -->
         <button
           onclick={() => handleStatusFilter(sf.value)}
@@ -414,7 +414,7 @@
             </thead>
             <tbody>
               {#each data.results as result (result.id)}
-                {@const isActive = activeResultId === result.id}
+                {const isActive = $derived(activeResultId === result.id)}
                 <tr
                   class="border-border cursor-pointer border-b transition-colors {isActive
                     ? 'bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'

@@ -197,8 +197,10 @@
           <tbody>
             {#each documents as doc (doc.id)}
               <tr
-                class="border-border hover:bg-canvas-deep cursor-pointer border-b transition-colors"
-                class:bg-selected={selectedIds.has(doc.id)}
+                class={[
+                  'border-border hover:bg-canvas-deep cursor-pointer border-b transition-colors',
+                  { 'bg-selected': selectedIds.has(doc.id) },
+                ]}
                 onclick={() => toggleDocument(doc.id)}
               >
                 <td class="px-4 py-3">

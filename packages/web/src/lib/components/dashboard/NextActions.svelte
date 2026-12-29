@@ -32,7 +32,7 @@
       <ol class="divide-border divide-y">
         <!-- One primary action for the region: the highest-priority row is primary. -->
         {#each orderedActions as action, index (action.id)}
-          {@const variant = index === 0 ? 'primary' : 'secondary'}
+          {const variant = $derived(index === 0 ? 'primary' : 'secondary')}
           <li
             class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
             data-testid="next-action"
