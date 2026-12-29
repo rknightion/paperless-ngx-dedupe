@@ -2,6 +2,25 @@ name: CodeQL
 on:
   push:
     branches: [main]
+    paths:
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.mjs'
+      - '**/*.cjs'
+      - '**/*.svelte'
+      - 'package.json'
+      - '**/package.json'
+      - 'package-lock.json'
+      - '**/package-lock.json'
+      - 'pnpm-lock.yaml'
+      - '**/pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/action.yml'
+      - '**/action.yaml'
   schedule:
     - cron: '7 2 * * 4'
 permissions: {}
