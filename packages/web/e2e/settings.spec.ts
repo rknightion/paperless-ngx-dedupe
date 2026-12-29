@@ -116,11 +116,42 @@ test.describe('Settings Page', () => {
 
       await page.locator('#ai-model').fill('   ');
       await page.getByRole('button', { name: 'Save AI Configuration' }).click();
-      await expect(page.getByText('Model ID is required')).toBeVisible();
+      const modelError = page.locator('#ai-model-error');
+      await expect(modelError).toBeVisible();
+      await expect(modelError).toHaveText('Model ID is required');
     } finally {
       await request.put('/api/v1/ai/config', { data: original });
     }
   });
+
+  for (const action of ['Save AI Configuration', 'Test AI Connection']) {
+    test(`announces a missing Model ID on ${action}`, async ({ page }) => {
+      const actionRequests: string[] = [];
+      await page.route('**/api/v1/ai/**', async (route) => {
+        if (route.request().method() === 'GET') return route.continue();
+        actionRequests.push(route.request().url());
+        return route.abort();
+      });
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing' }).click();
+      const model = page.getByRole('textbox', { name: 'Model ID', exact: true });
+      const button = page.getByRole('button', { name: action, exact: true });
+      const alert = page.getByRole('alert').filter({ hasText: 'Model ID is required' });
+
+      await model.fill('   ');
+      await expect(alert).toHaveCount(0);
+      await button.click();
+      await expect(model).toHaveAttribute('aria-invalid', 'true');
+      await expect(model).toHaveAccessibleDescription(/Model ID is required/);
+      await expect(alert).toHaveCount(1);
+      await expect(button).toBeFocused();
+
+      await model.fill('synthetic-model');
+      await expect(model).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(alert).toHaveCount(0);
+      expect(actionRequests).toEqual([]);
+    });
+  }
 
   test('AI connection test announces success and redacted failure category in live region', async ({
     page,
