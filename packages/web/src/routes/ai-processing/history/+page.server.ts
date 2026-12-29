@@ -14,11 +14,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   );
   const offset = Math.max(parseInt(url.searchParams.get('offset') ?? '0', 10) || 0, 0);
 
-  // History shows applied, partial, rejected, and reverted statuses
   const historyStatuses = ['applied', 'partial', 'rejected', 'reverted', 'failed', 'skipped'];
   const activeStatus = status && historyStatuses.includes(status) ? status : undefined;
 
-  const results = getAiResults(locals.db, { status: activeStatus, search, sort }, limit, offset);
+  // The explicit Failed filter still exposes all failures for diagnosis and retry.
+  const results = getAiResults(
+    locals.db,
+    { status: activeStatus, view: activeStatus ? undefined : 'history', search, sort },
+    limit,
+    offset,
+  );
 
   return {
     results: results.items.map(projectAiHistoryResult),

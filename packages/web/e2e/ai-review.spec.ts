@@ -613,7 +613,7 @@ test.describe('unified AI review inbox', () => {
       route.fulfill({ status: 409, json: {} }),
     );
 
-    await page.goto('/ai-processing/history');
+    await page.goto('/ai-processing/history?status=failed');
     await page.getByRole('button', { name: 'Test Document 7', exact: true }).click();
     const detail = page.getByRole('complementary', { name: 'AI result details' });
     await expect(detail.getByText('Apply Failed', { exact: true })).toBeVisible();
@@ -714,7 +714,7 @@ test.describe('unified AI review inbox', () => {
     ).run();
     db.close();
 
-    await page.goto('/ai-processing/history');
+    await page.goto('/ai-processing/history?status=failed');
     const detailResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/ai/results/ai-review-conflict'),
     );
@@ -792,7 +792,7 @@ test.describe('unified AI review inbox', () => {
       });
     });
 
-    await page.goto('/ai-processing/history');
+    await page.goto('/ai-processing/history?status=failed');
     const alerts = page.getByRole('alert');
     await expect(alerts).toHaveText('');
     const liveRegion = await alerts.elementHandle();

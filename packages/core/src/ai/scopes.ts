@@ -1,4 +1,4 @@
-import { eq, and, or, isNull, ne } from 'drizzle-orm';
+import { and, or, isNull, ne } from 'drizzle-orm';
 import { aiProcessingResult } from '../schema/sqlite/ai-processing.js';
 import type { AppDatabase } from '../db/client.js';
 import {
@@ -7,6 +7,7 @@ import {
   getDocumentIdsByAiFilter,
 } from './queries.js';
 import type { AiResultFilters } from './queries.js';
+import { aiQueueFailedCondition } from './result-filters.js';
 
 // ── Process Scopes ──
 
@@ -32,7 +33,7 @@ export function getFailedDocumentIds(db: AppDatabase): string[] {
     .from(aiProcessingResult)
     .where(
       and(
-        eq(aiProcessingResult.appliedStatus, 'failed'),
+        aiQueueFailedCondition,
         or(
           isNull(aiProcessingResult.failureType),
           ne(aiProcessingResult.failureType, 'no_suggestions'),

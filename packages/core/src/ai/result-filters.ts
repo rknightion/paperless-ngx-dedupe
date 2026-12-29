@@ -50,6 +50,17 @@ export const aiConfidenceScoreSql = sql<number>`CASE
   ) / 4.0
 END`;
 
+const { appliedStatus, failureType } = aiProcessingResult;
+const reviewConflict = 'review_conflict';
+
+export const aiReviewCondition = sql`(${appliedStatus} = 'pending_review' OR (${appliedStatus} = 'failed' AND ${failureType} = ${reviewConflict}))`;
+/** A failed result that belongs to Queue rather than Review, including legacy failures. */
+export const aiQueueFailedCondition = sql`(${appliedStatus} = 'failed' AND coalesce(${failureType}, '') <> ${reviewConflict})`;
+export const aiQueueFailuresCondition = sql`(${appliedStatus} = 'skipped' OR ${aiQueueFailedCondition})`;
+export const aiHistoryOutcomesCondition = sql`${appliedStatus} in ('applied', 'partial', 'reverted', 'rejected')`;
+/** The main History tab includes failures and skips as well as completed review outcomes. */
+export const aiHistoryDefaultCondition = sql`(${aiHistoryOutcomesCondition} OR ${aiQueueFailuresCondition})`;
+
 export const aiChangedOnlyCondition = sql`(${aiProcessingResult.suggestedTitle} IS NOT ${aiProcessingResult.currentTitle} OR ${aiProcessingResult.suggestedCorrespondent} IS NOT ${aiProcessingResult.currentCorrespondent} OR ${aiProcessingResult.suggestedDocumentType} IS NOT ${aiProcessingResult.currentDocumentType} OR ${aiProcessingResult.suggestedTagsJson} IS NOT ${aiProcessingResult.currentTagsJson} OR (${aiProcessingResult.suggestedCreated} IS NOT NULL AND ${aiProcessingResult.suggestedCreated} IS NOT ${aiProcessingResult.currentCreated}) OR json_array_length(coalesce(nullif(${aiProcessingResult.suggestedCustomFieldsJson}, ''), '[]')) > 0)`;
 
 export function parseAiConfidence(json: string | null): AiConfidenceScores | null {
@@ -105,7 +116,7 @@ export function isReviewableAiResult({
 }): boolean {
   return (
     appliedStatus === 'pending_review' ||
-    (appliedStatus === 'failed' && failureType === 'review_conflict')
+    (appliedStatus === 'failed' && failureType === reviewConflict)
   );
 }
 
