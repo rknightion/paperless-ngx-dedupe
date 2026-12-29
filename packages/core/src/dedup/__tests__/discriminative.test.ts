@@ -70,6 +70,39 @@ describe('extractDiscriminativeTokens', () => {
 
   // ── Amounts ─────────────────────────────────────────────────────────
 
+  it('keeps signs and accounting parentheses in both amount and total tokens', () => {
+    for (const [amount, token] of [
+      ['-$500.00', '-500.00 $'],
+      ['$-500.00', '-500.00 $'],
+      ['(£500.00)', '-500.00 GBP'],
+      ['-USD 500', '-500.00 USD'],
+      ['EUR -500,00', '-500.00 EUR'],
+      ['−500,00 €', '-500.00 EUR'],
+      ['-500.00', '-500.00'],
+      ['(500.00)', '-500.00'],
+      ['(£500.00 estimate)', '500.00 GBP'],
+    ]) {
+      const tokens = extractDiscriminativeTokens(`total: ${amount}`);
+      expect(tokens.amounts, amount).toEqual(new Set([token]));
+      if (!amount.includes('estimate')) expect(tokens.totals, amount).toEqual(tokens.amounts);
+    }
+  });
+
+  it('separates credits from invoices and credits of different values', () => {
+    const text =
+      'ab123 dated 15 january 2025 reference 12345678 for equipment and materials supplied to the main office in accordance with the terms of the agreement total';
+    expect(
+      scorePairUnderDefaultConfig(`invoice ${text} $500.00`, `credit note ${text} -$500.00`)
+        .overall,
+    ).toBeLessThan(0.75);
+    expect(
+      scorePairUnderDefaultConfig(
+        `credit note ${text} -1.234,56 €`,
+        `credit note ${text} -1.484,56 €`,
+      ).overall,
+    ).toBeLessThan(0.75);
+  });
+
   it('extracts monetary amounts with currency symbols', () => {
     const tokens = extractDiscriminativeTokens('total: $1,234.56 balance: $500.00');
     expect(tokens.amounts.size).toBe(2);
