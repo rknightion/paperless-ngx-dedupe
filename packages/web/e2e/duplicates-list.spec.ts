@@ -355,7 +355,7 @@ test.describe('Duplicates List Page', () => {
     await expect(rows.locator('td:nth-child(5)')).toHaveText(['pending', 'pending']);
   });
 
-  test('default inbox page size change stays in the pending inbox', async ({ page }) => {
+  test('page size applies explicitly and stays in the default pending inbox', async ({ page }) => {
     seedCursorInbox();
     await page.goto('/duplicates');
 
@@ -365,14 +365,23 @@ test.describe('Duplicates List Page', () => {
     const firstCheckbox = rows.first().locator('input[type="checkbox"]');
     await firstCheckbox.check();
     await expect(page.getByText('1 selected')).toBeVisible();
-    await firstCheckbox.uncheck();
+
+    const size = page.getByLabel('Groups per page');
+    const apply = page.getByRole('button', { name: 'Apply page size' });
+    await size.focus();
+    await size.selectOption('10');
+    await expect(page, 'Choosing a size does not navigate').toHaveURL('/duplicates');
+    await expect(firstCheckbox).toBeChecked();
+    await expect(size).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(apply).toBeFocused();
 
     await Promise.all([
       page.waitForURL(
         (url) =>
           url.searchParams.get('queue') === 'pending' && url.searchParams.get('limit') === '10',
       ),
-      page.locator('select').last().selectOption('10'),
+      page.keyboard.press('Enter'),
     ]);
 
     await expect(page).toHaveURL((url) => {
@@ -383,13 +392,14 @@ test.describe('Duplicates List Page', () => {
       return true;
     });
     await expect(rows).not.toHaveCount(0);
+    await expect(firstCheckbox).not.toBeChecked();
     await expect(page.getByText('Cursor Ignored')).toHaveCount(0);
     const statuses = await rows.locator('td:nth-child(5)').allTextContents();
     expect(statuses.length).toBeGreaterThan(0);
     expect(statuses.every((status) => status === 'pending')).toBe(true);
   });
 
-  test('legacy page size change stays legacy and preserves its filters', async ({ page }) => {
+  test('page size applies explicitly and preserves legacy filters', async ({ page }) => {
     seedCursorInbox();
     await page.goto(
       '/duplicates?minConfidence=0.97&status=pending&sortBy=confidence&sortOrder=desc&limit=2&offset=2',
@@ -399,6 +409,9 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByText('1 selected')).toBeVisible();
     await firstCheckbox.uncheck();
 
+    const beforeApply = page.url();
+    await page.getByLabel('Groups per page').selectOption('25');
+    await expect(page, 'Choosing a size does not navigate').toHaveURL(beforeApply);
     await Promise.all([
       page.waitForURL(
         (url) =>
@@ -406,7 +419,7 @@ test.describe('Duplicates List Page', () => {
           url.searchParams.get('status') === 'pending' &&
           url.searchParams.get('limit') === '25',
       ),
-      page.locator('select').last().selectOption('25'),
+      page.getByRole('button', { name: 'Apply page size' }).click(),
     ]);
 
     await expect(page).toHaveURL((url) => {
