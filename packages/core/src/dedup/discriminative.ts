@@ -245,7 +245,7 @@ const CONTEXTUAL_MONEY_PATTERN =
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
   // Handles multi-word labels: "invoice number: xyz", "ticket number xyz"
-  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:(?:number|num|nr)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:(?:number|num|nr|id|no)\b\.?\s*)?[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Invoice and order labels, including Rechnungsnummer and numéro de facture.
   /\b(?:rechnung(?:snummer|s-nr)?|bestellung|bestellnummer|(?:numéro de )?(?:facture|commande)|(?:número de )?(?:factura|pedido))\b\s*(?:(?:nr|numéro|número|no)\b\.?|n[º°])?\s*[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Flight numbers: "flight ba1234", "flt ua567"
@@ -253,7 +253,7 @@ const IDENTIFIER_PATTERNS = [
   // Booking/confirmation codes: "booking ref xkcd42", "confirmation: abc123", "pnr: abcdef"
   /\b(?:booking|confirmation|conf|pnr|reservation|itinerary)\b\s*(?:(?:ref(?:erence)?|code)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{4,10})\b/g,
   // Policy/claim/case numbers: "policy no. abc-123456", "claim #789012"
-  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:(?:number|num|nr|id|no)\b\.?\s*)?[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Account/customer IDs: "account: 12345678", "customer number 1234567", "customer id abc123"
   /\b(?:account|acct|customer|member|patient|employee|subscriber)\b\s*(?:(?:number|num|nr|id)\b|no\b\.?|#|:)\s*:?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Gate/seat/zone: "gate b12", "seat 14a", "zone 3"
@@ -388,21 +388,23 @@ function extractByPatterns(text: string, patterns: RegExp[]): string[] {
   return tokens;
 }
 
-/**
- * Extract tokens using capturing groups — returns the first captured group
- * from each match rather than the full match. Falls back to full match if
- * no capturing group is present.
- */
-function extractByCaptureGroups(text: string, patterns: RegExp[]): string[] {
-  const tokens: string[] = [];
-  for (const pattern of patterns) {
+function extractIdentifiers(text: string): Set<string> {
+  const identifiers = new Set<string>();
+  for (const pattern of [...IDENTIFIER_PATTERNS, LETTER_CODE_PATTERN]) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(text)) !== null) {
-      tokens.push(match[1] ?? match[0]);
+      const value = match[1];
+      // Bare field names also introduce prose such as “invoice date”. Only an
+      // explicit number, ID or travel code label justifies a letter-only value.
+      if (!/\d/.test(value) && pattern !== LETTER_CODE_PATTERN) {
+        const label = match[0].slice(0, -value.length);
+        if (!/\b(?:number|num|nr|id|no)\b\.?\s*[:#]?\s*$/.test(label)) continue;
+      }
+      identifiers.add(normalizeIdentifier(value));
     }
   }
-  return tokens;
+  return identifiers;
 }
 
 function pad2(value: number): string {
@@ -748,16 +750,24 @@ function extractRevisions(text: string): Set<string> {
   REVISION_STATUS_PATTERN.lastIndex = 0;
   while ((match = REVISION_STATUS_PATTERN.exec(text)) !== null) {
     const status = match[1].toLowerCase();
-    // In prose, “final payment” is not a document status. Require a heading or label.
-    if (
-      status === 'final' &&
-      match.index !== 0 &&
-      !/\bstatus\s*:?\s*$/i.test(text.slice(Math.max(0, match.index - 16), match.index)) &&
-      !/^\s+(?:version|v\d)/i.test(
-        text.slice(match.index + status.length, match.index + status.length + 12),
+    if (status === 'final') {
+      // Normalisation flattens a title and the following heading onto one line.
+      const before = text.slice(Math.max(0, match.index - 64), match.index);
+      const after = text.slice(match.index + status.length, match.index + status.length + 24);
+      const labelled = /\bstatus\s*:?\s*$/i.test(before) || /^\s+(?:version\b|v\d)/i.test(after);
+      const heading =
+        match.index === 0 ||
+        (match.index <= 64 &&
+          /^(?:invoice|policy|report|statement|quote|contract|agreement|order|credit note)\b(?:\s+(?:(?:no\.?|number|id)\s+)?#?[a-z0-9./-]*\d[a-z0-9./-]*)?\s*[:–-]?\s*$/i.test(
+            before,
+          ));
+      if (
+        !labelled &&
+        (!heading ||
+          /^\s+(?:payment|instalment|installment|balance|amount|notice|decision)\b/i.test(after))
       )
-    )
-      continue;
+        continue;
+    }
     revisions.add(`status:${status}`);
   }
 
@@ -1024,10 +1034,7 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   const { times, spans: timeSpans } = extractTimesWithSpans(text);
   const { rates, spans: rateSpans } = extractRates(text);
   const { amounts, totals, spans: amountSpans } = extractAmountsAndTotals(text, rateSpans);
-  const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS).filter((id) =>
-    /\d/.test(id),
-  );
-  rawIdentifiers.push(...extractByCaptureGroups(text, [LETTER_CODE_PATTERN]));
+  const identifiers = extractIdentifiers(text);
   const references = extractReferences(text, amountSpans);
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
   const revisions = extractRevisions(text);
@@ -1035,7 +1042,6 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   const quantities = extractQuantities(text, timeSpans, rateSpans);
 
   const dates = new Set(rawDates.map(normalizeDate).filter((t) => t.length > 0));
-  const identifiers = new Set(rawIdentifiers.map(normalizeIdentifier).filter((t) => t.length > 0));
   const routes = new Set(rawRoutes);
 
   return {
