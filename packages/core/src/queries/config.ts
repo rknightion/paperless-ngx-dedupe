@@ -1,7 +1,12 @@
-import type { AppDatabase } from '../db/client.js';
+import { type AppDatabase } from '../db/client.js';
 import { CONFIG_REGISTRY, coerceConfigBatch } from '../config/registry.js';
-import { getDedupConfig } from '../dedup/config.js';
-import { dedupConfigSchema } from '../dedup/types.js';
+import {
+  hasLegacyLshBands,
+  markLshBandsMigrated,
+  parseDedupConfigValue,
+  readDedupConfigState,
+} from '../dedup/config.js';
+import { DEDUP_CONFIG_PREFIX, dedupConfigSchema } from '../dedup/types.js';
 import { appConfig } from '../schema/sqlite/app.js';
 import { assertCustomFieldPolicyInvariant } from '../ai/custom-field-policy.js';
 
@@ -97,31 +102,50 @@ export function setConfigBatch(db: AppDatabase, settings: Record<string, unknown
   // Coerce and validate the complete input before opening the transaction. A
   // bad final key must never leave earlier keys partially applied.
   const persistableSettings = coerceConfigBatch(filteredSettings);
-  if (Object.keys(persistableSettings).some((key) => key.startsWith('dedup.confidenceWeight'))) {
-    const current = getDedupConfig(db);
-    dedupConfigSchema.parse({
-      ...current,
-      ...Object.fromEntries(
-        Object.entries(persistableSettings)
-          .filter(
-            ([key]) =>
-              key === 'dedup.confidenceWeightJaccard' || key === 'dedup.confidenceWeightFuzzy',
-          )
-          .map(([key, value]) => [key.slice('dedup.'.length), Number(value)]),
-      ),
-    });
-  }
+  const dedupSettings = Object.entries(persistableSettings).filter(([key]) =>
+    key.startsWith(DEDUP_CONFIG_PREFIX),
+  );
   const now = new Date().toISOString();
-  db.transaction((tx) => {
-    for (const [key, value] of Object.entries(persistableSettings)) {
-      tx.insert(appConfig)
-        .values({ key, value, updatedAt: now })
-        .onConflictDoUpdate({
-          target: appConfig.key,
-          set: { value, updatedAt: now },
-        })
-        .run();
-    }
-    assertCustomFieldPolicyInvariant(tx as unknown as AppDatabase);
-  });
+  db.transaction(
+    (tx) => {
+      if (dedupSettings.length > 0) {
+        // Keep on-read migrations in the same transaction as cross-field validation.
+        const { config, migrateWeights } = readDedupConfigState(db);
+        const patch = Object.fromEntries(
+          dedupSettings.map(([key, value]) => [
+            key.slice(DEDUP_CONFIG_PREFIX.length),
+            parseDedupConfigValue(key, value),
+          ]),
+        );
+        const merged = dedupConfigSchema.parse({ ...config, ...patch });
+        if (
+          ('numBands' in patch || 'numPermutations' in patch) &&
+          hasLegacyLshBands(merged.numPermutations, merged.numBands)
+        ) {
+          markLshBandsMigrated(tx, now);
+        }
+        const weightKeys = [
+          'confidenceWeightJaccard',
+          'confidenceWeightFuzzy',
+          'discriminativePenaltyStrength',
+        ] as const;
+        if (migrateWeights && weightKeys.some((key) => key in patch)) {
+          // Writing the modern penalty must not strand the old, unscaled weights.
+          for (const key of weightKeys)
+            persistableSettings[`${DEDUP_CONFIG_PREFIX}${key}`] = String(merged[key]);
+        }
+      }
+      for (const [key, value] of Object.entries(persistableSettings)) {
+        tx.insert(appConfig)
+          .values({ key, value, updatedAt: now })
+          .onConflictDoUpdate({
+            target: appConfig.key,
+            set: { value, updatedAt: now },
+          })
+          .run();
+      }
+      assertCustomFieldPolicyInvariant(tx as unknown as AppDatabase);
+    },
+    { behavior: dedupSettings.length > 0 ? 'immediate' : 'deferred' },
+  );
 }

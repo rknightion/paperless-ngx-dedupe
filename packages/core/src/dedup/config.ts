@@ -1,9 +1,14 @@
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { createLogger } from '../logger.js';
 import { appConfig } from '../schema/sqlite/app.js';
 import { duplicateGroup } from '../schema/sqlite/duplicates.js';
 import { type AppDatabase } from '../db/client.js';
-import { dedupConfigSchema, DEDUP_CONFIG_PREFIX, type DedupConfig } from './types.js';
+import {
+  dedupConfigSchema,
+  DEDUP_CONFIG_PREFIX,
+  DEFAULT_DEDUP_CONFIG,
+  type DedupConfig,
+} from './types.js';
 
 const logger = createLogger('dedup-config');
 const LSH_BANDS_MIGRATION = 'lshBands42Migrated';
@@ -27,7 +32,8 @@ function serializeConfigValue(value: unknown): string {
   return Array.isArray(value) ? JSON.stringify(value) : String(value);
 }
 
-function parseConfigValue(key: string, value: string): unknown {
+/** Decode a dedup setting in its persisted representation. */
+export function parseDedupConfigValue(key: string, value: string): unknown {
   const shortKey = key.replace(DEDUP_CONFIG_PREFIX, '');
   if (shortKey === 'excludedTagNames') return JSON.parse(value);
   if (shortKey === 'autoAnalyze') {
@@ -54,12 +60,13 @@ function readStoredDedupConfig(db: Pick<AppDatabase, 'select'>): Record<string, 
   const raw: Record<string, unknown> = {};
   for (const row of rows) {
     const shortKey = row.key.replace(DEDUP_CONFIG_PREFIX, '');
-    raw[shortKey] = parseConfigValue(row.key, row.value);
+    raw[shortKey] = parseDedupConfigValue(row.key, row.value);
   }
   return raw;
 }
 
-export function getDedupConfig(db: AppDatabase): DedupConfig {
+/** Read effective settings and identify migrations that affect subsequent writes. */
+export function readDedupConfigState(db: AppDatabase) {
   let raw = readStoredDedupConfig(db);
   if (hasLegacyLshBands(raw.numPermutations, raw.numBands) && !(LSH_BANDS_MIGRATION in raw)) {
     raw = db.transaction(
@@ -85,7 +92,9 @@ export function getDedupConfig(db: AppDatabase): DedupConfig {
   }
 
   // Migrate 1.1.0 → 1.2.0: convert 3-weight system to 2-weight + penalty
-  if ('confidenceWeightDiscriminative' in raw && !('discriminativePenaltyStrength' in raw)) {
+  const migrateWeights =
+    'confidenceWeightDiscriminative' in raw && !('discriminativePenaltyStrength' in raw);
+  if (migrateWeights) {
     const j = raw.confidenceWeightJaccard as number;
     const f = raw.confidenceWeightFuzzy as number;
     const d = raw.confidenceWeightDiscriminative as number;
@@ -115,36 +124,32 @@ export function getDedupConfig(db: AppDatabase): DedupConfig {
     raw.discriminativePenaltyStrength = 70;
   }
 
-  if (
-    typeof raw.numBands === 'number' &&
-    typeof raw.numPermutations === 'number' &&
-    raw.numBands > raw.numPermutations
-  ) {
-    logger.warn(
-      { numBands: raw.numBands, numPermutations: raw.numPermutations },
-      'Clamping stored numBands to numPermutations',
-    );
-    raw.numBands = raw.numPermutations;
+  const numBands = raw.numBands ?? DEFAULT_DEDUP_CONFIG.numBands;
+  const numPermutations = raw.numPermutations ?? DEFAULT_DEDUP_CONFIG.numPermutations;
+  const bandsWereClamped =
+    typeof numBands === 'number' &&
+    typeof numPermutations === 'number' &&
+    numBands > numPermutations;
+  if (bandsWereClamped) {
+    logger.warn({ numBands, numPermutations }, 'Clamping stored numBands to numPermutations');
+    raw.numBands = numPermutations;
   }
 
-  return dedupConfigSchema.parse(raw) as DedupConfig;
+  return { config: dedupConfigSchema.parse(raw), migrateWeights, bandsWereClamped };
+}
+
+export function getDedupConfig(db: AppDatabase): DedupConfig {
+  return readDedupConfigState(db).config;
 }
 
 export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): DedupConfig {
-  const existing = getDedupConfig(db);
+  const { config: existing, migrateWeights, bandsWereClamped } = readDedupConfigState(db);
   const merged = { ...existing, ...config };
   const validated = dedupConfigSchema.parse(merged) as DedupConfig;
 
   const now = new Date().toISOString();
 
   db.transaction((tx) => {
-    const legacyWeightRows = tx
-      .select({ key: appConfig.key })
-      .from(appConfig)
-      .where(inArray(appConfig.key, [LEGACY_WEIGHT_KEY, 'dedup.discriminativePenaltyStrength']))
-      .all();
-    const migrateWeights =
-      legacyWeightRows.length === 1 && legacyWeightRows[0].key === LEGACY_WEIGHT_KEY;
     for (const [key, value] of Object.entries(validated)) {
       // Persist the converted weights before retiring their legacy source row.
       const migratedWeight =
@@ -154,10 +159,11 @@ export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): D
           key === 'discriminativePenaltyStrength');
       const serialized = serializeConfigValue(value);
       const previous = existing[key as keyof DedupConfig];
-      if (
-        !migratedWeight &&
-        (!Object.hasOwn(config, key) || serialized === serializeConfigValue(previous))
-      ) {
+      const repairsStoredBands = key === 'numBands' && bandsWereClamped;
+      const changed =
+        Object.hasOwn(config, key) &&
+        (repairsStoredBands || serialized !== serializeConfigValue(previous));
+      if (!migratedWeight && !changed) {
         continue;
       }
       const prefixedKey = `${DEDUP_CONFIG_PREFIX}${key}`;
