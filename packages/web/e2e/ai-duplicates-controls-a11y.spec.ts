@@ -47,10 +47,69 @@ function seedSixMemberDuplicateGroup(documentIds: string[]): string {
   return groupId;
 }
 
+function contrastRatio(first: string, second: string): number {
+  function luminance(colour: string): number {
+    const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(colour);
+    if (!channels) throw new Error(`Expected an opaque sRGB colour, got ${colour}`);
+    const [r, g, b] = channels.slice(1).map((channel) => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 test.describe('AI and duplicate control names, labels, and disclosure states', () => {
   test.afterEach(({ clearDB }) => {
     clearDB();
   });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`inverse bulk action focus contrast in ${scheme}`, async ({ page, seedDB }) => {
+      const { documentIds } = seedDB();
+      seedAiPendingResult(documentIds[0]);
+      await page.emulateMedia({ colorScheme: scheme });
+
+      for (const [path, selection, action] of [
+        ['/duplicates', 'Select all groups on this page', 'Clear selection'],
+        ['/ai-processing/review?queue=review', 'Select Test Document 1', 'Reject selected'],
+      ]) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+        await page.getByRole('checkbox', { name: selection, exact: true }).check();
+
+        const button = page.getByRole('button', { name: action, exact: true });
+        await page.keyboard.press('Tab');
+        await button.focus();
+        await expect(button).toBeFocused();
+        const { outline, surface } = await button.evaluate(async (element) => {
+          const style = getComputedStyle(element);
+          // Force a style read before waiting for the focus transition.
+          if (style.outlineStyle !== 'solid' || parseFloat(style.outlineWidth) === 0) {
+            throw new Error('Keyboard focus did not produce an outline');
+          }
+          await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+          let parent = element.parentElement;
+          while (parent) {
+            const background = getComputedStyle(parent).backgroundColor;
+            if (background !== 'rgba(0, 0, 0, 0)') {
+              return { outline: style.outlineColor, surface: background };
+            }
+            parent = parent.parentElement;
+          }
+          throw new Error('Bulk action surface not found');
+        });
+        expect(
+          contrastRatio(outline, surface),
+          `${action} keyboard focus contrast`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
 
   test('AI queue filter bar, select-all toggle, and cost comparison dialog have accessible names and labels', async ({
     page,
