@@ -2,7 +2,7 @@
   import DuplicateKeyboardHandler from '$lib/components/duplicates/DuplicateKeyboardHandler.svelte';
   import { untrack } from 'svelte';
   import { type DuplicateGroupFiles } from '@paperless-dedupe/core';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { browser } from '$app/env';
   import { page } from '$app/state';
   import {
@@ -180,7 +180,7 @@
 
   async function handleGroupAction() {
     const groupId = data.group.id;
-    await invalidateAll();
+    await refreshAll();
     if (data.group.id !== groupId) return;
     if (
       autoAdvance &&
@@ -241,7 +241,7 @@
       });
       if (!response.ok) throw new Error('Primary update failed');
       if (data.group.id === groupId) {
-        await invalidateAll();
+        await refreshAll();
       }
     } catch {
       if (data.group.id === groupId) {
@@ -275,7 +275,7 @@
     try {
       await removeMember(target.groupId, target.memberId);
       if (data.group.id === target.groupId) {
-        await invalidateAll();
+        await refreshAll();
       }
     } catch (e) {
       if (data.group.id === target.groupId) {
@@ -309,7 +309,7 @@
         throw new Error(json?.error?.message ?? 'Failed to delete from Paperless');
       }
       if (data.group.id === target.groupId) {
-        await invalidateAll();
+        await refreshAll();
       }
     } catch (e) {
       if (data.group.id === target.groupId) {

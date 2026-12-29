@@ -1,7 +1,7 @@
 <script lang="ts">
   import PrimaryStrategySelect from '$lib/components/duplicates/PrimaryStrategySelect.svelte';
   import { tick, untrack } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import {
     Button,
     Checkbox,
@@ -76,7 +76,7 @@
 
   const initialDedup = untrack(() => data.dedupConfig);
 
-  // Derived read-only system info (tracks data changes from invalidateAll)
+  // Derived read-only system info (tracks data changes from refreshAll)
   let system = $derived(data.system);
 
   let connectionStatus = $state<{
@@ -366,7 +366,7 @@
       });
       const result = await res.json();
       if (res.ok) {
-        await invalidateAll();
+        await refreshAll();
         await tick();
         syncedDedupConfig = data.dedupConfig;
         syncDedupForm(data.dedupConfig);

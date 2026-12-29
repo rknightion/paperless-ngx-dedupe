@@ -6,7 +6,7 @@ const pageState = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/env', () => ({ browser: false }));
-vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn() }));
+vi.mock('$app/navigation', () => ({ refreshAll: vi.fn() }));
 vi.mock('$app/state', () => ({ page: pageState }));
 
 import ModalDialog from '../ui/ModalDialog.svelte';

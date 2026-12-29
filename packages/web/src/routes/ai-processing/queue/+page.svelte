@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext } from 'svelte';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { SvelteSet } from 'svelte/reactivity';
   import { Button, Select } from '$lib/components';
@@ -118,7 +118,7 @@
       const res = await fetch(`/api/v1/ai/results/${resultId}/reject`, { method: 'POST' });
       if (res.ok) {
         addToast('success', 'Result dismissed');
-        invalidateAll();
+        refreshAll();
       } else {
         addToast('error', 'Failed to dismiss result');
       }
