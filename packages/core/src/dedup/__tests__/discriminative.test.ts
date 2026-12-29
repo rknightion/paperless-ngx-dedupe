@@ -671,6 +671,22 @@ describe('canonical date and time normalization', () => {
 });
 
 describe('currency symbols and European comma decimals (#1428)', () => {
+  it('matches a missing currency symbol without equating USD and EUR', () => {
+    const tagged = 'invoice 1234 total $650.00';
+    const bare = 'invoice 1234 total 650.00';
+    expect(computeDiscriminativeScore(tagged, bare)).toBe(1);
+    expect(computeDiscriminativeScore(bare, tagged)).toBe(1);
+    expect(computeDiscriminativeScore('total USD 650.00', 'total EUR 650.00')).toBe(0);
+  });
+
+  it('separates quotes even when punctuation does not distinguish their currencies', () => {
+    const quote =
+      'quote q1234 dated 15 january 2025 reference 12345678 for supply and delivery of equipment to the main office under our standard conditions of sale equipment $500.00 delivery $150.00 total quoted price $650.00';
+    const score = scorePairUnderDefaultConfig(quote, quote.replaceAll('$', '€'));
+    expect(score.discriminative).toBeLessThan(0.5);
+    expect(score.overall).toBeLessThan(0.75);
+  });
+
   it('parses European comma-decimal amounts alongside US/UK dot-decimal amounts', () => {
     expect(extractDiscriminativeTokens('1.234,56').amounts.size).toBe(1);
     expect(extractDiscriminativeTokens('49,95').amounts.size).toBe(1);
