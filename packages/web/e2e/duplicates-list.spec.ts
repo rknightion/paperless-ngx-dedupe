@@ -1297,6 +1297,78 @@ test.describe('Duplicates List Page', () => {
     }
   });
 
+  test('confirms leaving the inbox while bulk deletion is running', async ({ page }) => {
+    const finishJob = Promise.withResolvers<void>();
+    await page.route('**/api/v1/batch/delete-non-primary', (route) =>
+      route.fulfill({ status: 202, json: { data: { jobId: 'inbox-navigation-delete' } } }),
+    );
+    await page.route('**/api/v1/jobs/inbox-navigation-delete/progress', async (route) => {
+      await finishJob.promise;
+      const result = { status: 'completed', deletedDocuments: 1, deletedGroups: 1 };
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: complete\ndata: ${JSON.stringify(result)}\n\n`,
+      });
+    });
+    const confirmations: string[] = [];
+    page.on('dialog', async (dialog) => {
+      if (dialog.type() === 'confirm') confirmations.push(dialog.message());
+      await dialog.dismiss();
+    });
+
+    try {
+      await page.goto('/duplicates?queue=pending&limit=10');
+      const inboxUrl = page.url();
+      const row = page.getByRole('row', { name: /Test Document 1/ });
+      const detail = row.getByRole('link', { name: 'Test Document 1', exact: true });
+      const detailUrl = new URL((await detail.getAttribute('href'))!, inboxUrl).href;
+      await row.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+      await page.getByLabel('I reviewed this exact deletion list').check();
+      await page.getByRole('button', { name: 'Delete 1 document' }).click();
+      await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+      const progress = page.getByRole('status').filter({ hasText: 'Starting reviewed deletion' });
+      await expect(progress).toBeVisible();
+      for (const [index, link] of [
+        detail,
+        page.getByRole('link', { name: 'Similarity Graph' }),
+        page.getByRole('link', { name: 'Bulk Operations Wizard' }),
+      ].entries()) {
+        await link.click();
+        await expect
+          .poll(() => confirmations.length, { message: 'Leaving during deletion must ask first' })
+          .toBe(index + 1);
+        expect(confirmations[index]).toMatch(/progress/i);
+        await expect(page).toHaveURL(inboxUrl);
+        await expect(progress).toBeVisible();
+      }
+
+      const previewTrigger = row.getByRole('button', { name: /^Preview .* members in / });
+      await previewTrigger.press('Enter');
+      const preview = page.getByRole('dialog', { name: 'Test Document 1' });
+      const previewLink = preview.getByRole('link', { name: 'Open Full Detail' });
+      await previewLink.press('Enter');
+      await expect.poll(() => confirmations.length).toBe(4);
+      await expect(page).toHaveURL(inboxUrl);
+      await expect(previewLink).toBeFocused();
+      await previewLink.press('Escape');
+      await expect(previewTrigger).toBeFocused();
+      await expect(progress).toBeVisible();
+
+      finishJob.resolve();
+      const complete = page.getByRole('dialog', { name: 'Delete complete' });
+      await expect(complete).toBeVisible();
+      await complete.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(progress).toBeHidden();
+      await detail.click();
+      await expect(page).toHaveURL(detailUrl);
+      expect(confirmations).toHaveLength(4);
+    } finally {
+      finishJob.resolve();
+    }
+  });
+
   test('preserves eligible selection after failed or cancelled bulk delete and prunes deleted rows', async ({
     page,
   }) => {
