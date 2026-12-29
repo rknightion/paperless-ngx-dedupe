@@ -7,7 +7,7 @@
   } from '$lib/job-workflows';
   let deletionRun = $state<UndoDeletionRun | null>(null);
   import { untrack } from 'svelte';
-  import { refreshAll } from '$app/navigation';
+  import { beforeNavigate, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { connectJobSSE } from '$lib/sse';
   import { Button, ConfirmDialog, GroupPreviewModal, RecycleBinPrompt } from '$lib/components';
@@ -46,6 +46,25 @@
     confidenceScore: number;
     detailHref: string;
   } | null>(null);
+
+  beforeNavigate(({ to, shallow, cancel }) => {
+    if (!deleteProgress || shallow) return;
+    const destination = to?.route.id;
+    if (
+      destination !== '/duplicates/[id]' &&
+      destination !== '/duplicates/graph' &&
+      destination !== '/duplicates/wizard'
+    ) {
+      return;
+    }
+    if (
+      !window.confirm(
+        'Deletion will continue if you leave, but you will not see its progress or completion here. Leave this page?',
+      )
+    ) {
+      cancel();
+    }
+  });
 
   $effect(() => {
     return () => {
