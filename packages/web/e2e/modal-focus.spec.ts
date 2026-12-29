@@ -43,6 +43,102 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     await request.post('http://localhost:18923/__control__/reset');
   });
 
+  for (const view of ['group', 'bulk'] as const) {
+    test(`${view} delete confirmation restores fallback focus while the trigger is disabled`, async ({
+      page,
+      seedDB,
+    }) => {
+      const { groupIds } = seedDB();
+      const submit = Promise.withResolvers<void>();
+      const finishJob = Promise.withResolvers<void>();
+      await page.route('**/api/v1/batch/delete-non-primary', async (route) => {
+        await submit.promise;
+        await route.fulfill({ status: 202, json: { data: { jobId: 'focus-delete' } } });
+      });
+      await page.route('**/api/v1/jobs/focus-delete/progress', async (route) => {
+        await finishJob.promise;
+        await route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'event: complete\ndata: {"status":"completed","deletedDocuments":1}\n\n',
+        });
+      });
+      try {
+        await page.goto(view === 'group' ? `/duplicates/${groupIds[0]}` : '/duplicates');
+        const trigger = page.getByRole('button', {
+          name: view === 'group' ? 'Delete Duplicates' : 'Delete Non-Primary',
+          exact: true,
+        });
+        if (view === 'bulk') {
+          await page.locator('tbody tr').first().getByRole('checkbox').check();
+        }
+        await trigger.press('Enter');
+        const preview = page.getByRole('dialog', { name: 'Review documents to delete' });
+        if (view === 'bulk') {
+          await preview.getByLabel('I reviewed this exact deletion list').check();
+          await preview.getByRole('button', { name: 'Delete 1 document' }).click();
+        }
+        const confirmation = page.getByRole('dialog', {
+          name:
+            view === 'group'
+              ? 'Delete Non-Primary Documents'
+              : 'Confirm deletion of reviewed documents',
+          exact: true,
+        });
+        await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+        await confirmation
+          .getByRole('button', {
+            name: view === 'group' ? 'Delete Documents' : 'Move documents to recycle bin',
+          })
+          .click();
+        if (view === 'bulk') {
+          await expect(confirmation).toBeHidden();
+          await expect(preview).toBeFocused();
+        }
+        submit.resolve();
+        await expect(confirmation).toBeHidden();
+        await expect(trigger).toBeDisabled();
+        if (view === 'bulk') {
+          await expect(preview).toBeHidden();
+          await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeFocused();
+        } else {
+          await expect(page.getByText('Starting...', { exact: true })).toBeVisible();
+          await expect
+            .poll(() => page.evaluate(() => document.activeElement?.tagName), {
+              message: 'Confirmation must not leave focus on BODY',
+            })
+            .not.toBe('BODY');
+        }
+      } finally {
+        submit.resolve();
+        finishJob.resolve();
+      }
+    });
+  }
+
+  test('purge confirmation restores fallback focus while the trigger is disabled', async ({
+    page,
+    seedDB,
+  }) => {
+    seedDB();
+    const submit = Promise.withResolvers<void>();
+    await page.route('**/api/v1/batch/purge-deleted', async (route) => {
+      await submit.promise;
+      await route.fulfill({ json: { data: { purged: 1 } } });
+    });
+    try {
+      await page.goto('/duplicates');
+      const trigger = page.getByRole('button', { name: 'Purge All 1 Deleted' });
+      await trigger.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Purge All 1 Deleted Group' });
+      await dialog.getByRole('button', { name: 'Purge All', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeDisabled();
+      await expect(page.getByRole('heading', { name: 'Duplicate Groups' })).toBeFocused();
+    } finally {
+      submit.resolve();
+    }
+  });
+
   test('duplicates list recycle-bin prompt is modal, traps focus, keeps parent open on nested Escape, and restores fallback focus', async ({
     page,
     seedDB,
@@ -102,24 +198,15 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     ).toBeFocused();
   });
 
-  test('duplicate detail recycle-bin prompt is modal, traps focus, keeps parent open on nested Escape, and restores trigger focus on close', async ({
+  test('duplicate detail recycle-bin prompt is modal, traps focus, keeps parent open on nested Escape, and returns focus to the group actions', async ({
     page,
     seedDB,
   }) => {
     const seed = seedDB();
     await page.goto(`/duplicates/${seed.groupIds[0]}`);
 
-    const deleteButton = page.getByRole('button', { name: 'Delete Duplicates', exact: true });
-    await deleteButton.evaluate((el) => {
-      (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-        false;
-      el.addEventListener('focus', () => {
-        (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-          true;
-      });
-    });
-
-    await deleteButton.click();
+    const actions = page.getByRole('group', { name: 'Duplicate group actions' });
+    await actions.getByRole('button', { name: 'Delete Duplicates', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Delete Non-Primary Documents', exact: true })
       .getByRole('button', { name: 'Delete Documents', exact: true })
@@ -158,10 +245,16 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     );
     await expect(emptyButton).toBeFocused();
 
-    // Pressing Escape on the parent closes it, restores focus to the trigger, and navigates back.
-    await deleteButton.evaluate(() => {
-      (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger =
-        false;
+    // The actions held focus when the prompt opened. Record its return before navigation.
+    await actions.evaluate((el) => {
+      el.addEventListener(
+        'focus',
+        () => {
+          (window as unknown as { __restoredToGroupActions?: boolean }).__restoredToGroupActions =
+            true;
+        },
+        { once: true },
+      );
     });
     await page.keyboard.press('Escape');
     await expect(recycleDialog).toBeHidden();
@@ -169,7 +262,7 @@ test.describe('Modal dialogs and mobile AI detail drawer focus management', () =
     expect(
       await page.evaluate(
         () =>
-          (window as unknown as { __restoredToDeleteTrigger?: boolean }).__restoredToDeleteTrigger,
+          (window as unknown as { __restoredToGroupActions?: boolean }).__restoredToGroupActions,
       ),
     ).toBe(true);
   });

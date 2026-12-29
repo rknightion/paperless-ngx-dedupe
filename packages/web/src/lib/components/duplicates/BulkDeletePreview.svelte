@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { Button, Checkbox, ConfirmDialog } from '$lib/components';
   import {
     createDeletionPreview,
     formatPlanConflictMessage,
+    formatRetryableJobConflictMessage,
     getDeletionPreviewRemainingMs,
     isDeletionPreviewExpired,
+    isRetryableJobConflict,
     MAX_EXPIRY_TIMER_MS,
     type DuplicateDeletionPreview,
   } from '$lib/duplicate-deletion-preview';
+  import { isFocusableElement, trapFocusInContainer } from '$lib/components/ui/modal-focus';
   import DeletionPlanList from './DeletionPlanList.svelte';
 
   const readOnly = $derived(page.data.readOnly === true);
@@ -18,9 +22,10 @@
     groupIds: string[];
     oncancel: () => void;
     onsubmitted: (jobId?: string) => void;
+    fallbackFocus?: HTMLElement | null;
   }
 
-  let { open, groupIds, oncancel, onsubmitted }: Props = $props();
+  let { open, groupIds, oncancel, onsubmitted, fallbackFocus = null }: Props = $props();
   let dialog = $state<HTMLDialogElement>();
   let cancelButton = $state<HTMLButtonElement>();
   let preview = $state<DuplicateDeletionPreview | null>(null);
@@ -31,11 +36,23 @@
   let showConfirm = $state(false);
   let mergeMetadata = $state(false);
   let error = $state<string | null>(null);
+  let warning = $state<string | null>(null);
   let snapshotIds = $state<string[]>([]);
   let wasOpen = $state(false);
   let requestGeneration = 0;
   let requestController: AbortController | null = null;
   let restoreFocus: HTMLElement | null = null;
+
+  function restoreFocusTarget() {
+    const target = restoreFocus;
+    restoreFocus = null;
+    if (isFocusableElement(target)) {
+      target.focus();
+      if (document.activeElement === target) return;
+    }
+    const fallback = untrack(() => fallbackFocus);
+    if (isFocusableElement(fallback)) fallback.focus();
+  }
 
   function selectionKey(ids: string[]): string {
     return [...ids].sort().join('\u0000');
@@ -61,6 +78,7 @@
     expired = false;
     showConfirm = false;
     error = null;
+    warning = null;
     try {
       const result = await createDeletionPreview(ids, {
         mergeMetadata,
@@ -110,8 +128,7 @@
       executing = false;
       expired = false;
       if (dialog?.open) dialog.close();
-      restoreFocus?.focus();
-      restoreFocus = null;
+      restoreFocusTarget();
     }
   });
 
@@ -156,7 +173,7 @@
       cancel();
       return;
     }
-    trapFocus(event);
+    if (dialog) trapFocusInContainer(event, dialog);
   }
 
   function handleNativeClose() {
@@ -170,35 +187,8 @@
     requestGeneration++;
     showConfirm = false;
     expired = false;
-    restoreFocus?.focus();
-    restoreFocus = null;
+    restoreFocusTarget();
     oncancel();
-  }
-
-  function trapFocus(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || !dialog) return;
-    const focusable = [
-      ...dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]',
-      ),
-    ];
-    if (focusable.length === 0) {
-      event.preventDefault();
-      dialog.focus();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable.at(-1)!;
-    if (!dialog.contains(document.activeElement)) {
-      event.preventDefault();
-      first.focus();
-    } else if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
   }
 
   async function execute() {
@@ -212,6 +202,7 @@
     executing = true;
     showConfirm = false;
     error = null;
+    warning = null;
     try {
       const response = await fetch('/api/v1/batch/delete-non-primary', {
         method: 'POST',
@@ -220,7 +211,11 @@
       });
       const body = await response.json();
       if (!response.ok) {
-        invalidatePlan(formatPlanConflictMessage(response.status, body.error?.message));
+        if (isRetryableJobConflict(response.status, body?.error)) {
+          warning = formatRetryableJobConflictMessage(body?.error?.message);
+          return;
+        }
+        invalidatePlan(formatPlanConflictMessage(response.status, body?.error?.message));
         return;
       }
       onsubmitted(body.data?.jobId);
@@ -268,6 +263,12 @@
         void loadPreview(snapshotIds);
       }}
     />
+
+    {#if warning && !expired}
+      <p role="alert" class="border-warn bg-warn-light text-warn mt-5 border px-3 py-2 text-sm">
+        {warning}
+      </p>
+    {/if}
 
     {#if loading && !preview}
       <p class="text-muted mt-5 text-sm">Preparing exact deletion preview…</p>
@@ -345,4 +346,5 @@
   confirmDisabled={readOnly}
   onconfirm={execute}
   oncancel={() => (showConfirm = false)}
+  fallbackFocus={dialog}
 />
