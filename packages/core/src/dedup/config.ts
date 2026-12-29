@@ -1,4 +1,4 @@
-import { eq, inArray, like } from 'drizzle-orm';
+import { and, eq, inArray, like } from 'drizzle-orm';
 import { createLogger } from '../logger.js';
 import { appConfig } from '../schema/sqlite/app.js';
 import { duplicateGroup } from '../schema/sqlite/duplicates.js';
@@ -187,7 +187,7 @@ export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): D
 }
 
 export function recalculateConfidenceScores(db: AppDatabase, config: DedupConfig): number {
-  const groups = db.select().from(duplicateGroup).all();
+  const groups = db.select().from(duplicateGroup).where(eq(duplicateGroup.status, 'pending')).all();
 
   if (groups.length === 0) return 0;
 
@@ -223,12 +223,14 @@ export function recalculateConfidenceScores(db: AppDatabase, config: DedupConfig
         confidenceScore = base * (1 - strength * (1 - group.discriminativeScore));
       }
 
-      tx.update(duplicateGroup)
-        .set({ confidenceScore, updatedAt: now })
-        .where(eq(duplicateGroup.id, group.id))
-        .run();
+      if (confidenceScore === group.confidenceScore) continue;
 
-      updatedCount++;
+      const { changes } = tx
+        .update(duplicateGroup)
+        .set({ confidenceScore, updatedAt: now })
+        .where(and(eq(duplicateGroup.id, group.id), eq(duplicateGroup.status, 'pending')))
+        .run();
+      updatedCount += changes;
     }
   });
 

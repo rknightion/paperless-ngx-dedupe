@@ -66,16 +66,16 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
     Object.entries(parseResult.data).filter(([key]) => key in bodyObject),
   );
 
-  // Check if weight keys are being changed
   const weightKeys = [
     'confidenceWeightJaccard',
     'confidenceWeightFuzzy',
     'discriminativePenaltyStrength',
   ] as const;
-  const weightsChanged = weightKeys.some((k) => k in sent);
 
+  let previous;
   let config;
   try {
+    previous = getDedupConfig(locals.db);
     config = setDedupConfig(locals.db, sent);
   } catch {
     return apiError(ErrorCode.VALIDATION_FAILED, {
@@ -85,7 +85,7 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
   }
 
   const meta: Record<string, unknown> = {};
-  if (weightsChanged) {
+  if (weightKeys.some((key) => previous[key] !== config[key])) {
     meta.recalculatedGroups = recalculateConfidenceScores(locals.db, config);
   }
 
