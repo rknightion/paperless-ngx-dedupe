@@ -369,7 +369,7 @@ const QUANTITY_UNIT_MAP: Record<string, string> = {
 };
 
 const SUMMARY_TOTAL_LABEL_RE =
-  /\b(?:grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
+  /\b(?:grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|quoted\s+price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
 
 // ── Token extraction ────────────────────────────────────────────────────
 
@@ -1093,6 +1093,7 @@ export interface AmountMatchPartition {
  * Partition two normalized amount token sets into shared and differing entries,
  * matching identical tokens first and then pairing ambiguous currency symbols
  * (e.g. `$`, `¥`) with compatible explicit ISO currencies of the same value.
+ * Only fall back to a bare value when no conflicting currency remains.
  */
 export function partitionAmountMatches(
   left: ReadonlySet<string>,
@@ -1151,6 +1152,23 @@ export function partitionAmountMatches(
               : leftItem.token;
           shared.push(display);
         }
+      }
+
+      // Exact bare pairs have already matched, so at most one side has a bare value.
+      const bareLeft = remainingLeft.has(value);
+      if (!bareLeft && !remainingRight.has(value)) continue;
+      const bareSide = bareLeft ? remainingLeft : remainingRight;
+      const taggedSide = bareLeft ? remainingRight : remainingLeft;
+      const bareBucket = bareLeft ? leftBucket : rightBucket;
+      if (bareBucket.some(({ token }) => token !== value && bareSide.has(token))) continue;
+      const tagged = (bareLeft ? rightBucket : leftBucket).find(({ token }) =>
+        taggedSide.has(token),
+      );
+      if (tagged) {
+        bareSide.delete(value);
+        taggedSide.delete(tagged.token);
+        shared.push(tagged.token);
+        matchedCount++;
       }
     }
   }
