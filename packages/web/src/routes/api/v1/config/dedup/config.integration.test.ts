@@ -161,6 +161,52 @@ describe('dedup settings merged validation', () => {
     expect((await repaired.json()).data).toMatchObject({ numPermutations: 128, numBands: 16 });
   });
 
+  it.each([
+    { route: 'dedicated', storedBands: '32' },
+    { route: 'dedicated', storedBands: undefined },
+    { route: 'generic', storedBands: '32' },
+    { route: 'generic', storedBands: undefined },
+  ])(
+    'retains effective bands on a $route permutation-only save (stored bands: $storedBands)',
+    async ({ route, storedBands }) => {
+      const updatedAt = '2024-02-01T10:00:00.000Z';
+      handle.db
+        .insert(appConfig)
+        .values([
+          { key: 'dedup.numPermutations', value: '16', updatedAt },
+          { key: 'dedup.minWords', value: '50', updatedAt },
+          ...(storedBands ? [{ key: 'dedup.numBands', value: storedBands, updatedAt }] : []),
+        ])
+        .run();
+      const unrelatedRows = () =>
+        handle.db
+          .select()
+          .from(appConfig)
+          .orderBy(appConfig.key)
+          .all()
+          .filter(({ key }) => key !== 'dedup.numBands' && key !== 'dedup.numPermutations');
+      const before = unrelatedRows();
+      const initial = await GET({ locals: { db: handle.db } } as never);
+      expect((await initial.json()).data).toMatchObject({ numPermutations: 16, numBands: 16 });
+
+      const save =
+        route === 'dedicated'
+          ? await saveDedupConfig({ numPermutations: 128 })
+          : await saveGenericConfig(
+              configRequest('', { key: 'dedup.numPermutations', value: 128 }),
+            );
+      expect(save.status).toBe(200);
+      const read = await GET({ locals: { db: handle.db } } as never);
+      expect((await read.json()).data).toMatchObject({ numPermutations: 128, numBands: 16 });
+      expect((await save.json()).data).toMatchObject(
+        route === 'dedicated'
+          ? { numPermutations: 128, numBands: 16 }
+          : { 'dedup.numPermutations': '128', 'dedup.numBands': '16' },
+      );
+      expect(unrelatedRows()).toEqual(before);
+    },
+  );
+
   it('rescales legacy three-weight requests and persists the migrated values', async () => {
     const response = await saveDedupConfig({
       confidenceWeightJaccard: 50,
