@@ -255,16 +255,23 @@ test.describe('SSE recovery, terminal status, cancel OK check, and revert wordin
     await page.goto('/ai-processing/review?queue=history&limit=20');
     // Seeded history row makes the library partially processed, so the primary header button is Resume.
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    const cancel = page
+      .getByRole('region', { name: 'AI processing job' })
+      .getByRole('button', { name: 'Cancel AI processing job', exact: true });
+    const cancellationToast = page
+      .getByRole('status')
+      .filter({ has: page.getByRole('button', { name: 'Dismiss notification' }) })
+      .getByText('Processing cancelled', { exact: true });
+    await expect(cancel).toBeVisible();
 
     // First cancel fails with 409: must NOT report cancellation success
-    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await cancel.click();
     await expect(page.getByText('Cannot cancel job right now')).toBeVisible();
-    await expect(page.getByText('Processing cancelled')).toHaveCount(0);
+    await expect(cancellationToast).toHaveCount(0);
 
     // Second cancel succeeds with 200: reports cancellation success
-    await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect(page.getByText('Processing cancelled')).toBeVisible();
+    await cancel.click();
+    await expect(cancellationToast).toBeVisible();
 
     // Revert flow uses revert wording, not apply wording
     await page.route('**/api/v1/ai/results/ai-sse-revert-audit/revert/preview', async (route) => {
