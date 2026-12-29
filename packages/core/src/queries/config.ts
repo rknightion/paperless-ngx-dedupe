@@ -110,7 +110,7 @@ export function setConfigBatch(db: AppDatabase, settings: Record<string, unknown
     (tx) => {
       if (dedupSettings.length > 0) {
         // Keep on-read migrations in the same transaction as cross-field validation.
-        const { config, migrateWeights } = readDedupConfigState(db);
+        const { config, migrateWeights, bandsWereClamped } = readDedupConfigState(db);
         const patch = Object.fromEntries(
           dedupSettings.map(([key, value]) => [
             key.slice(DEDUP_CONFIG_PREFIX.length),
@@ -118,6 +118,14 @@ export function setConfigBatch(db: AppDatabase, settings: Record<string, unknown
           ]),
         );
         const merged = dedupConfigSchema.parse({ ...config, ...patch });
+        if (
+          bandsWereClamped &&
+          merged.numPermutations !== config.numPermutations &&
+          !('numBands' in patch)
+        ) {
+          // Keep the clamped bands when the user changes only the permutation count.
+          persistableSettings[`${DEDUP_CONFIG_PREFIX}numBands`] = String(merged.numBands);
+        }
         if (
           ('numBands' in patch || 'numPermutations' in patch) &&
           hasLegacyLshBands(merged.numPermutations, merged.numBands)

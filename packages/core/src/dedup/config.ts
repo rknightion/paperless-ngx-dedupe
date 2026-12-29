@@ -159,11 +159,13 @@ export function setDedupConfig(db: AppDatabase, config: Partial<DedupConfig>): D
           key === 'discriminativePenaltyStrength');
       const serialized = serializeConfigValue(value);
       const previous = existing[key as keyof DedupConfig];
-      const repairsStoredBands = key === 'numBands' && bandsWereClamped;
-      const changed =
-        Object.hasOwn(config, key) &&
-        (repairsStoredBands || serialized !== serializeConfigValue(previous));
-      if (!migratedWeight && !changed) {
+      // Changing the permutation count would otherwise undo the read-time clamp.
+      const repairsStoredBands =
+        key === 'numBands' &&
+        bandsWereClamped &&
+        (Object.hasOwn(config, key) || validated.numPermutations !== existing.numPermutations);
+      const changed = Object.hasOwn(config, key) && serialized !== serializeConfigValue(previous);
+      if (!migratedWeight && !repairsStoredBands && !changed) {
         continue;
       }
       const prefixedKey = `${DEDUP_CONFIG_PREFIX}${key}`;
