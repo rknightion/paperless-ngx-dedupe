@@ -61,9 +61,10 @@ Each document becomes a **set of shingles**. Two documents that share many shing
 J(A, B) = \frac{|A \cap B|}{|A \cup B|}
 \]
 
-The shingle set is the foundation for all subsequent steps.
-
-Documents with fewer words than `minWords` (default: 20) are skipped because short documents produce too few shingles for reliable comparison.
+Documents with fewer words than `minWords` skip shingling and MinHash because they have too few
+shingles for reliable similarity estimates. Short documents that contain words can still be grouped
+when the stored hashes of their normalised text match. Near matches and blank scans do not qualify.
+Tag exclusions and remembered pair decisions also apply to these exact matches.
 
 ## Step 3: MinHash Signatures
 
@@ -186,7 +187,7 @@ cached dashboard estimate.
 - **Lower `similarityThreshold`** (e.g., 0.60) to allow weaker matches through
 - **Reduce `discriminativePenaltyStrength`** (e.g., 0-30) if the penalty is filtering out legitimate duplicates that happen to have minor OCR differences in dates or amounts
 - **Increase `numBands`** to widen the candidate funnel
-- **Lower `minWords`** if short documents are being skipped
+- **Lower `minWords`** to allow near matches between shorter documents
 - **Check `ngramSize`** -- a smaller value (2) is more sensitive to small differences
 
 ### Slow analysis on large libraries

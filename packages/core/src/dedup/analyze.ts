@@ -5,7 +5,7 @@
 import { parseTagsJson } from '../queries/helpers.js';
 import { selectPrimary, type PrimaryMember } from './primary.js';
 import { loadSuppressedPairSet, pairDecisionKey } from './pair-decisions.js';
-import { and, asc, eq, gt, inArray, isNotNull, count, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, lt, ne, count, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { document, documentContent, documentSignature } from '../schema/sqlite/documents.js';
 import { duplicateGroup, duplicateMember } from '../schema/sqlite/duplicates.js';
@@ -53,6 +53,7 @@ const MEMBER_INSERT_BATCH_SIZE = 100;
 const SQL_VARIABLE_LIMIT = 500;
 const BACKFILL_BATCH_SIZE = 500;
 const NORMALIZATION_VERSION_KEY = 'dedup.normalizationVersion';
+const EXACT_TEXT_SIMILARITY = { overall: 1, jaccard: 1, fuzzy: 1, discriminative: 1 };
 
 /**
  * Re-normalizes stored `document_content.full_text` rows locally when the text
@@ -174,6 +175,31 @@ async function backfillNormalizationIfNeeded(
       'Backfilled document normalization',
     );
   }
+}
+
+function loadShortTextBuckets(db: AppDatabase, minWords: number, eligibleDocIds: Set<string>) {
+  const rows = db
+    .select({ documentId: documentContent.documentId, contentHash: documentContent.contentHash })
+    .from(documentContent)
+    .where(
+      and(
+        gt(documentContent.wordCount, 0),
+        lt(documentContent.wordCount, minWords),
+        ne(documentContent.normalizedText, ''),
+        ne(documentContent.contentHash, ''),
+      ),
+    )
+    .all();
+  const byHash = new Map<string, string[]>();
+  const byDocId = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.contentHash || !eligibleDocIds.has(row.documentId)) continue;
+    const bucket = byHash.get(row.contentHash) ?? [];
+    bucket.push(row.documentId);
+    byHash.set(row.contentHash, bucket);
+    byDocId.set(row.documentId, bucket);
+  }
+  return byDocId;
 }
 
 export async function runAnalysis(
@@ -300,6 +326,7 @@ export async function runAnalysis(
     let sigReused = 0;
 
     const processedDocIds: string[] = [];
+    const shortDocIdsToMatch = new Set<string>();
     const skippedDocIds: string[] = [...excludedDocIds];
     let skipNoContent = 0;
     let skipTooShort = 0;
@@ -331,6 +358,7 @@ export async function runAnalysis(
             documentId: documentContent.documentId,
             normalizedText: documentContent.normalizedText,
             wordCount: documentContent.wordCount,
+            contentHash: documentContent.contentHash,
           })
           .from(documentContent)
           .where(
@@ -351,12 +379,15 @@ export async function runAnalysis(
         }> = [];
         const obsoleteSignatureIds: string[] = [];
         const now = new Date().toISOString();
-        const markSkipped = (docId: string) => {
-          skippedDocIds.push(docId);
-          // Delete any prior signature so ineligible stale/changed docs don't retry every run.
+        const discardSignature = (docId: string) => {
+          // Delete any prior signature so stale/changed docs don't retry every run.
           if (force || existingSignatures.has(docId)) {
             obsoleteSignatureIds.push(docId);
           }
+        };
+        const markSkipped = (docId: string) => {
+          skippedDocIds.push(docId);
+          discardSignature(docId);
         };
 
         for (const doc of docsNeedingContent) {
@@ -368,9 +399,16 @@ export async function runAnalysis(
             continue;
           }
 
-          if ((content.wordCount ?? 0) < config.minWords) {
-            markSkipped(doc.id);
-            skipTooShort++;
+          const wordCount = content.wordCount ?? 0;
+          if (wordCount < config.minWords) {
+            if (wordCount > 0 && content.contentHash) {
+              discardSignature(doc.id);
+              shortDocIdsToMatch.add(doc.id);
+              batchSucceededIds.add(doc.id);
+            } else {
+              markSkipped(doc.id);
+              skipTooShort++;
+            }
             continue;
           }
 
@@ -572,15 +610,17 @@ export async function runAnalysis(
 
     const scope = new Set(searchDocIds);
     const queue = [...searchDocIds];
+    let shortTextByDocId: ReturnType<typeof loadShortTextBuckets> | undefined;
+    const searchedShortTextBuckets = new Set<string[]>();
+    const extendSearch = (docId: string) => {
+      if (scope.has(docId)) return;
+      scope.add(docId);
+      queue.push(docId);
+    };
     const expandPendingGroups = (docId: string) => {
       if (force) return;
       for (const members of pendingGroupsByDoc.get(docId) ?? []) {
-        for (const memberId of members) {
-          if (!scope.has(memberId)) {
-            scope.add(memberId);
-            queue.push(memberId);
-          }
-        }
+        for (const memberId of members) extendSearch(memberId);
       }
     };
 
@@ -594,7 +634,23 @@ export async function runAnalysis(
       const docId = queue[i];
       expandPendingGroups(docId);
       const sig = signatureMap.get(docId);
-      if (!sig) continue;
+      if (!sig) {
+        // Load completed short peers only once, when a short document needs matching or
+        // a signatureless member of a pending group needs rechecking.
+        if (
+          allDocIds.has(docId) &&
+          (shortDocIdsToMatch.has(docId) || pendingGroupsByDoc.has(docId))
+        ) {
+          shortTextByDocId ??= loadShortTextBuckets(db, config.minWords, allDocIds);
+          const bucket = shortTextByDocId.get(docId);
+          if (bucket && bucket.length > 1 && !searchedShortTextBuckets.has(bucket)) {
+            searchedShortTextBuckets.add(bucket);
+            candidatePairCount += (bucket.length * (bucket.length - 1)) / 2;
+            for (const memberId of bucket) extendSearch(memberId);
+          }
+        }
+        continue;
+      }
       searchedDocIds.add(docId);
 
       const candidates = lshIndex.getCandidates(sig);
@@ -751,6 +807,37 @@ export async function runAnalysis(
           scorePhase,
         );
       }
+    }
+
+    for (const bucket of searchedShortTextBuckets) {
+      const unseen = new Set(bucket);
+      let pairsChecked = 0;
+      // Walk the allowed connections without building all pair combinations. After a member
+      // joins a component, other edges into that member are redundant within the component.
+      for (const root of bucket) {
+        if (!unseen.delete(root)) continue;
+        const connected = [root];
+        for (const docId1 of connected) {
+          if (unseen.size === 0) break;
+          for (const docId2 of unseen) {
+            const key = pairDecisionKey(paperlessIdMap.get(docId1)!, paperlessIdMap.get(docId2)!);
+            if (suppressedPairs.has(key)) {
+              result.pairsSuppressed++;
+            } else {
+              unseen.delete(docId2);
+              connected.push(docId2);
+              scoredPairs.push({ docId1, docId2, similarity: EXACT_TEXT_SIMILARITY });
+              uf.union(docId1, docId2);
+            }
+            pairsChecked++;
+            if (pairsChecked % PROGRESS_BATCH_SIZE === 0) {
+              await onProgress?.(0.8, 'Matching identical short documents...');
+            }
+          }
+        }
+      }
+      result.candidatePairsSkippedConnected +=
+        (bucket.length * (bucket.length - 1)) / 2 - pairsChecked;
     }
 
     result.candidatePairsScored = scoredPairs.length;

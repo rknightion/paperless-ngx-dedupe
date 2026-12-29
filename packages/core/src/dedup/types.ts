@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { type DiscriminativeTokens } from './discriminative.js';
 import type { ProgressCallback } from '../jobs/worker-entry.js';
 
-export const ALGORITHM_VERSION = '1.10.0';
+export const ALGORITHM_VERSION = '1.11.0';
 export const DEDUP_CONFIG_PREFIX = 'dedup.';
 export const PRIMARY_STRATEGIES = [
   'lowest_id',
