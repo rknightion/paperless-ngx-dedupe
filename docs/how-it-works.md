@@ -124,6 +124,11 @@ base = (jaccard × J_weight + fuzzy × F_weight) / (J_weight + F_weight)
 
 The matcher recognises month names and common revision, invoice, order and total labels in English, German, French and Spanish. It uses fixed word lists, not translation. Other wording may go unrecognised, so check the highlighted differences before removing a copy.
 
+The group detail's **Why these matched** and **Key differences** sections extract structured
+details from the first 50000 characters of each document's normalised text, or the current
+`fuzzySampleSize` if it is larger. This is the same scan bound used for discriminative scoring.
+Details beyond that bound are not shown, so review the documents before deciding.
+
 Signed amounts and accounting parentheses distinguish credits from positive amounts. A value
 without a currency can match the same value with a currency when there is no conflicting currency;
 different currency codes remain distinct. A revision marker present in only one document also

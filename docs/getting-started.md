@@ -56,6 +56,9 @@ Navigate to **Duplicates** in the sidebar. You will see a list of duplicate grou
 - Set the primary document (the one to keep)
 - Dismiss as a false positive, keep all copies, or delete duplicates
 
+In the OCR text comparison, additions are underlined and prefixed with `+`; removals are struck
+through and prefixed with `-`.
+
 **Set as Primary** stays busy while the group refreshes. If **Failed to set primary document. Try
 again.** appears, reload the page, check which document is primary and try again if needed. If the
 OCR comparison fails to load, select **Retry OCR text**.
@@ -85,6 +88,14 @@ from Documents, **Back to Documents** retains the original Documents page and it
 ### 6. Batch Operations
 
 For large numbers of duplicates, use the **Bulk Operations Wizard** (button on the Duplicates page) to dismiss, ignore, or delete non-primary documents in batch.
+
+For dismiss and ignore actions, the wizard collects the selected group IDs when you reach
+confirmation and submits those IDs when you execute. If the matching group count has changed,
+select **Review groups again** and repeat your selection; any previous exclusions are cleared.
+The count check does not detect a change in group IDs when the count stays the same. If fewer
+groups are updated than selected, the result shows a warning with the updated count. If a request
+fails, it reports the number already processed and stops submitting further groups. For a conflict
+with another operation, wait for it to finish before trying again.
 
 Before deleting, review the list of primary documents to keep and non-primary documents to remove,
 including their titles, correspondents and dates. Use the page controls to review large lists.
