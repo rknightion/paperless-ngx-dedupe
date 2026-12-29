@@ -535,7 +535,3 @@ export function coerceConfigBatch(input: Record<string, unknown>): Record<string
 export function getConfigMetadata(): readonly ConfigRegistryEntry[] {
   return CONFIG_REGISTRY;
 }
-
-export function isRegisteredConfigKey(key: string): boolean {
-  return registryByKey.has(key);
-}

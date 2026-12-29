@@ -1,5 +1,5 @@
 // Span helpers
-export { getTracer, withSpan, withSpanSync } from './spans.js';
+export { getTracer, withSpan } from './spans.js';
 
 // Metric instruments
 export {
