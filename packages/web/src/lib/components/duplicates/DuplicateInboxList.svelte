@@ -277,6 +277,10 @@
                 <span class="text-muted">—</span>
               {:else}
                 <button
+                  type="button"
+                  aria-label="Preview {group.memberCount} {group.memberCount === 1
+                    ? 'member'
+                    : 'members'} in {group.primaryDocumentTitle ?? 'untitled group'}"
                   onclick={(event) => {
                     event.stopPropagation();
                     onpreview(group);

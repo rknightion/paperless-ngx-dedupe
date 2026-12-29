@@ -67,6 +67,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>AI Custom Fields - Paperless NGX Dedupe</title>
+</svelte:head>
+
 <div class="space-y-6">
   <div class="panel">
     <div class="flex flex-wrap items-start justify-between gap-4">

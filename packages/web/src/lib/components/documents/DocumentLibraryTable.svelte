@@ -95,6 +95,10 @@
   });
 </script>
 
+{#snippet narrowLabel(label: string)}
+  <span class="label-micro lg:hidden" aria-hidden="true">{label}:</span>
+{/snippet}
+
 <section class="space-y-3" aria-labelledby="document-library-heading">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
@@ -127,8 +131,9 @@
   {:else}
     <!-- Use the row list until there is room for all columns beside the rail. -->
     <div class="border-border bg-surface max-w-full border">
-      <table class="w-full text-sm max-lg:block" aria-label="Document library">
-        <thead class="max-lg:hidden">
+      <!-- Retain table semantics when rows switch to flex, including in WebKit. -->
+      <table role="table" class="w-full text-sm max-lg:block" aria-label="Document library">
+        <thead class="max-lg:sr-only">
           <tr class="border-border-hover bg-surface border-b text-left">
             <th scope="col" class="label-micro bg-surface sticky top-0 z-10 py-1.5 pr-3 pl-6">
               Document
@@ -151,7 +156,7 @@
             </th>
           </tr>
         </thead>
-        <tbody class="max-lg:block">
+        <tbody role="rowgroup" class="max-lg:block">
           {#each items as item (item.id)}
             {@const duplicateHref = duplicatesHref(item)}
             {@const groupLabel = `${item.duplicateGroupCount} ${item.duplicateGroupCount === 1 ? 'group' : 'groups'}`}
@@ -163,9 +168,14 @@
               item.aiFailureType,
             )}
             <tr
+              role="row"
               class="border-border hover:bg-canvas-deep border-b max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-1 max-lg:px-3 max-lg:py-2 lg:h-9"
             >
-              <td class="max-w-sm py-1.5 pr-3 pl-0 max-lg:w-full max-lg:max-w-none lg:pl-6">
+              <th
+                scope="row"
+                class="max-w-sm py-1.5 pr-3 pl-0 text-left font-normal max-lg:w-full max-lg:max-w-none lg:pl-6"
+              >
+                {@render narrowLabel('Document')}
                 <div class="flex min-w-0 items-baseline gap-2">
                   <span class="text-muted shrink-0 font-mono text-sm tabular-nums">
                     Paperless #{item.paperlessId}
@@ -182,8 +192,9 @@
                     <ArrowSquareOutIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   </a>
                 </div>
-              </td>
+              </th>
               <td class="px-0 py-1.5 [overflow-wrap:anywhere] max-lg:w-full lg:px-3">
+                {@render narrowLabel('Classification')}
                 <span class="text-ink-light block max-lg:mr-2 max-lg:inline">
                   {item.correspondent ?? 'No correspondent'}
                 </span>
@@ -197,12 +208,14 @@
                 {/if}
               </td>
               <td class="px-0 py-1.5 lg:px-3">
+                {@render narrowLabel('OCR')}
                 <span class="status-word uppercase {item.hasOcr ? 'text-success' : 'text-ember'}">
                   <span aria-hidden="true">{item.hasOcr ? '■' : '●'}</span>
                   {item.hasOcr ? 'Present' : 'Missing'}
                 </span>
               </td>
-              <td class="px-0 py-1.5 lg:px-3 {duplicateHref ? '' : 'max-lg:hidden'}">
+              <td class="px-0 py-1.5 lg:px-3">
+                {@render narrowLabel('Duplicate review')}
                 {#if duplicateHref}
                   <a
                     href={duplicateHref}
@@ -221,6 +234,7 @@
                 {/if}
               </td>
               <td class="px-0 py-1.5 lg:px-3">
+                {@render narrowLabel('AI review')}
                 {#if aiHref}
                   <a
                     href={aiHref}
@@ -243,6 +257,7 @@
               <td
                 class="text-muted px-0 py-1.5 font-mono text-xs tabular-nums max-lg:ml-auto lg:pr-6 lg:pl-3 lg:text-right"
               >
+                {@render narrowLabel('Added')}
                 {item.addedDate ? new Date(item.addedDate).toLocaleDateString() : 'Unknown'}
               </td>
             </tr>
