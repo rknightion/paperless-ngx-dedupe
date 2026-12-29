@@ -1343,6 +1343,28 @@ test.describe('Duplicates List Page', () => {
     await expect(second).toBeChecked();
   });
 
+  test('refreshes the purge count after a stale confirmation without purging', async ({ page }) => {
+    await page.goto('/duplicates');
+    await page.getByRole('button', { name: 'Purge All 1 Deleted', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Purge All 1 Deleted Group' });
+    await expect(dialog).toBeVisible();
+
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare("UPDATE duplicate_group SET status = 'deleted' WHERE status = 'pending'").run();
+    } finally {
+      db.close();
+    }
+
+    const request = page.waitForRequest('**/api/v1/batch/purge-deleted');
+    await dialog.getByRole('button', { name: 'Purge All', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('2 deleted groups');
+    expect((await request).postDataJSON()).toEqual({ expectedCount: 1 });
+    await expect(
+      page.getByRole('button', { name: 'Purge All 2 Deleted', exact: true }),
+    ).toBeEnabled();
+  });
+
   test('disables arrow-key paging while rows are selected or a bulk action is in flight', async ({
     page,
   }) => {
