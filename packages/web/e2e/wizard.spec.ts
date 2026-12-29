@@ -263,7 +263,7 @@ test.describe('Bulk Operations Wizard', () => {
     await expect(executeButton).toBeDisabled();
 
     // Check the confirmation checkbox
-    await page.getByText('I understand this action affects').click();
+    await page.getByLabel(/I understand this action affects/).check();
 
     // Execute should now be enabled
     await expect(executeButton).toBeEnabled();

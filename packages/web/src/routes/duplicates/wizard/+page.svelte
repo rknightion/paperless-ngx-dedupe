@@ -110,6 +110,9 @@
   let selectedAction = $state<'false_positive' | 'ignored' | 'delete'>('false_positive');
 
   // Step 4
+  let confirmedStatusGroupIds = $state<string[] | null>(null);
+  let statusSelectionError = $state<string | null>(null);
+  let statusSelectionController: AbortController | null = null;
   let confirmChecks = $state({ understand: false, irreversible: false });
   let mergeMetadata = $state(false);
   let deletionPreview = $state<DuplicateDeletionPreview | null>(null);
@@ -139,6 +142,7 @@
     return () => {
       executionStream?.close();
       previewController?.abort();
+      statusSelectionController?.abort();
     };
   });
 
@@ -154,7 +158,9 @@
     selectedMemberCount !== null ? Math.max(0, selectedMemberCount - selectedCount) : null,
   );
   const step4GroupCount = $derived(
-    selectedAction === 'delete' && deletionPreview ? deletionPreview.groupCount : selectedCount,
+    selectedAction === 'delete'
+      ? (deletionPreview?.groupCount ?? selectedCount)
+      : (confirmedStatusGroupIds?.length ?? selectedCount),
   );
   const step4DeleteCount = $derived(
     selectedAction === 'delete' && deletionPreview
@@ -219,12 +225,13 @@
   );
   const canProceedStep4 = $derived(
     confirmChecks.understand &&
-      (selectedAction !== 'delete' ||
-        (confirmChecks.irreversible &&
+      (selectedAction === 'delete'
+        ? confirmChecks.irreversible &&
           deletionPreview !== null &&
           !deletionPreviewLoading &&
           !deletionPreviewExpired &&
-          !deletionPreviewError)),
+          !deletionPreviewError
+        : confirmedStatusGroupIds !== null),
   );
 
   // ── Fetch helpers ─────────────────────────────────────────────────────
@@ -371,6 +378,33 @@
     return allGroupIds;
   }
 
+  function clearStatusSelection() {
+    statusSelectionController?.abort();
+    statusSelectionController = null;
+    confirmedStatusGroupIds = null;
+    statusSelectionError = null;
+  }
+
+  async function loadStatusSelection() {
+    const controller = new AbortController();
+    statusSelectionController = controller;
+    const reviewedCount = selectedCount;
+    try {
+      const ids = [...new Set(await gatherSelectedGroupIds(controller.signal))];
+      if (controller.signal.aborted) return;
+      if (ids.length !== reviewedCount) {
+        statusSelectionError = 'The matching group count changed. Review the groups again.';
+        return;
+      }
+      confirmedStatusGroupIds = ids;
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        statusSelectionError =
+          caught instanceof Error ? caught.message : 'Unable to load the selected groups.';
+      }
+    }
+  }
+
   async function loadWizardDeletionPreview() {
     previewController?.abort();
     const controller = new AbortController();
@@ -446,8 +480,10 @@
         void loadWizardDeletionPreview();
       } else {
         clearDeletionPreview();
+        void loadStatusSelection();
       }
     } else if (step === 4) {
+      if (!canProceedStep4) return;
       if (selectedAction === 'delete') {
         if (!deletionPreview) return;
         if (isDeletionPreviewExpired(deletionPreview.expiresAt)) {
@@ -464,10 +500,25 @@
   }
 
   function handleBack() {
-    if (step > 1 && step < 5) {
-      if (step === 4) clearDeletionPreview();
-      step -= 1;
+    if (step <= 1 || step >= 5) return;
+    if (step === 4) {
+      const needsFreshReview = statusSelectionError !== null;
+      clearStatusSelection();
+      clearDeletionPreview();
+      if (needsFreshReview) {
+        exclusionNotice =
+          excludedGroups.size > 0
+            ? 'Your previous exclusions were cleared. Select the groups again.'
+            : null;
+        excludedGroups.clear();
+        groupsOffset = 0;
+        step = 2;
+        void fetchGroups();
+        trackWizardStepChanged(step);
+        return;
+      }
     }
+    step -= 1;
   }
 
   // ── Sort ──────────────────────────────────────────────────────────────
@@ -649,19 +700,10 @@
       }
     }
 
-    executionMessage = 'Gathering group IDs...';
-    let allGroupIds: string[];
-    try {
-      allGroupIds = await gatherSelectedGroupIds();
-    } catch (caught) {
-      executionResult = {
-        outcome: 'failed',
-        success: false,
-        processed: 0,
-        errors: [caught instanceof Error ? caught.message : 'Failed to fetch group IDs'],
-      };
+    const allGroupIds = confirmedStatusGroupIds;
+    if (!allGroupIds) {
       stopWizardTimer();
-      step = 6;
+      step = 4;
       return;
     }
 
@@ -734,6 +776,7 @@
     executionStream?.close();
     executionStream = null;
     clearDeletionPreview();
+    clearStatusSelection();
     const alreadyAtDefaultThreshold = threshold === 95;
     step = 1;
     threshold = 95;
@@ -1095,23 +1138,16 @@
     {:else if step === 3}
       <h2 class="text-ink text-lg font-semibold">Choose Action</h2>
 
-      <!-- The three action cards stay native buttons: each is a whole-card selector that wraps a
-           radio and a description, markup Button cannot express. The radios are display only. -->
       <div class="mt-6 space-y-3">
         <button
           onclick={() => (selectedAction = 'false_positive')}
+          aria-pressed={selectedAction === 'false_positive'}
           class="w-full border px-4 py-3 text-left {selectedAction === 'false_positive'
             ? 'border-accent bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'
             : 'border-soft hover:border-border-hover hover:bg-canvas-deep'}"
         >
           <div class="flex items-center gap-3">
             <XCircleIcon class="text-muted h-5 w-5 shrink-0" />
-            <input
-              type="radio"
-              name="action"
-              checked={selectedAction === 'false_positive'}
-              class="accent-accent"
-            />
             <div>
               <div class="text-ink font-medium">Dismiss All</div>
               <div class="text-muted text-sm">
@@ -1123,18 +1159,13 @@
 
         <button
           onclick={() => (selectedAction = 'ignored')}
+          aria-pressed={selectedAction === 'ignored'}
           class="w-full border px-4 py-3 text-left {selectedAction === 'ignored'
             ? 'border-accent bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'
             : 'border-soft hover:border-border-hover hover:bg-canvas-deep'}"
         >
           <div class="flex items-center gap-3">
             <EyeIcon class="text-muted h-5 w-5 shrink-0" />
-            <input
-              type="radio"
-              name="action"
-              checked={selectedAction === 'ignored'}
-              class="accent-accent"
-            />
             <div>
               <div class="text-ink font-medium">Ignore All</div>
               <div class="text-muted text-sm">
@@ -1146,6 +1177,7 @@
 
         <button
           onclick={() => (selectedAction = 'delete')}
+          aria-pressed={selectedAction === 'delete'}
           disabled={readOnly}
           title={readOnly ? 'Paperless is read-only' : undefined}
           class="disabled:border-border disabled:text-disabled w-full border px-4 py-3 text-left disabled:cursor-not-allowed {selectedAction ===
@@ -1155,13 +1187,6 @@
         >
           <div class="flex items-center gap-3">
             <TrashIcon class="text-ember h-5 w-5 shrink-0" />
-            <input
-              type="radio"
-              name="action"
-              checked={selectedAction === 'delete'}
-              disabled={readOnly}
-              class="accent-ember"
-            />
             <div>
               <div class="text-ink font-medium">Delete Non-Primary Documents</div>
               <div class="text-ember text-sm">
@@ -1277,13 +1302,20 @@
               />
             {/if}
           </section>
+        {:else if statusSelectionError}
+          <div role="alert" class="border-warn bg-warn-light text-warn border px-3 py-2 text-sm">
+            {statusSelectionError}
+          </div>
+        {:else if !confirmedStatusGroupIds}
+          <p role="status" class="text-muted text-sm">Preparing group selection…</p>
         {/if}
 
         <div class="space-y-3">
           <Checkbox
             bind:checked={confirmChecks.understand}
-            disabled={selectedAction === 'delete' &&
-              (deletionPreviewLoading || !deletionPreview || deletionPreviewExpired)}
+            disabled={selectedAction === 'delete'
+              ? deletionPreviewLoading || !deletionPreview || deletionPreviewExpired
+              : !confirmedStatusGroupIds}
             label="I understand this action affects {step4GroupCount} groups"
           />
 
@@ -1298,7 +1330,9 @@
       </div>
 
       <div class="mt-8 flex justify-between">
-        <Button variant="outline" onclick={handleBack}>Back</Button>
+        <Button variant="outline" onclick={handleBack}>
+          {statusSelectionError ? 'Review groups again' : 'Back'}
+        </Button>
         <Button
           variant={selectedAction === 'delete' ? 'destructive' : 'primary'}
           onclick={handleNext}
