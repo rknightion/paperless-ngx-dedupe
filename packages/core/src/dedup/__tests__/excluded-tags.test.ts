@@ -76,8 +76,8 @@ it('marks changed exclusions stale without invalidating the empty default hash',
     numPermutations: 256,
     similarityThreshold: 0.75,
   });
-  // Reference produced by the pre-exclusion algorithm formula for these fixed settings (algorithm 1.8.0).
-  const previousHash = 'cc606ef8663b8e38c3ec813badfa5d37f4db4df1de397d3ce10e49339e706019';
+  // Reference produced by the pre-exclusion algorithm formula for these fixed settings (algorithm 1.9.0).
+  const previousHash = '81f9b9a6ca1b6f9373871d7b00525fb433021578e3762d4b19f0485c8811e3c3';
   expect(computeAnalysisConfigHash(config)).toBe(previousHash);
   saveAnalysisConfigHash(handle.db, previousHash);
   expect(checkAnalysisStaleness(handle.db).isStale).toBe(false);
