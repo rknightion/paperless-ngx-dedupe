@@ -1202,6 +1202,59 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByRole('status')).not.toContainText('Action completed');
   });
 
+  test('blocks inbox navigation and shows progress during bulk deletion', async ({ page }) => {
+    const finishJob = Promise.withResolvers<void>();
+    await page.route('**/api/v1/batch/delete-non-primary', (route) =>
+      route.fulfill({ status: 202, json: { data: { jobId: 'busy-inbox-delete' } } }),
+    );
+    await page.route('**/api/v1/jobs/busy-inbox-delete/progress', async (route) => {
+      await finishJob.promise;
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'event: complete\ndata: {"status":"cancelled"}\n\n',
+      });
+    });
+
+    try {
+      await page.goto('/duplicates?status=all&limit=1');
+      const pager = page.getByRole('navigation', { name: 'Duplicate pages' });
+      const next = pager.getByText('Next', { exact: true });
+      const size = pager.getByLabel('Groups per page');
+      const filters = page.getByRole('region', { name: 'Duplicate inbox filters' });
+      const status = filters.getByLabel('Status', { exact: true });
+      const modeSwitch = filters.getByText('Use review inbox');
+      await expect(next).toHaveAttribute('href', /offset=1/);
+      await expect(size).toBeEnabled();
+      await expect(status).toBeEnabled();
+
+      await page.getByRole('checkbox', { name: 'Select Test Document 1' }).check();
+      await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+      await page.getByLabel('I reviewed this exact deletion list').check();
+      await page.getByRole('button', { name: 'Delete 1 document' }).click();
+      await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+      const progress = page.getByRole('status').filter({ hasText: 'Starting reviewed deletion' });
+      await expect(progress).toBeVisible();
+      await expect(next).toBeDisabled();
+      await expect(size).toBeDisabled();
+      await expect(status).toBeDisabled();
+      await expect(filters.getByLabel('Min confidence')).toBeDisabled();
+      await expect(filters.getByRole('button', { name: /Sort order/ })).toBeDisabled();
+      await expect(modeSwitch).toBeDisabled();
+      await next.evaluate((element) => (element as HTMLElement).click());
+      await modeSwitch.evaluate((element) => (element as HTMLElement).click());
+      await size.dispatchEvent('change');
+      await status.dispatchEvent('change');
+      await expect(page).toHaveURL('/duplicates?status=all&limit=1');
+      await expect(progress).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Bulk actions' }).getByRole('status'),
+      ).toHaveCount(0);
+    } finally {
+      finishJob.resolve();
+    }
+  });
+
   test('preserves eligible selection after failed or cancelled bulk delete and prunes deleted rows', async ({
     page,
   }) => {
@@ -1288,6 +1341,90 @@ test.describe('Duplicates List Page', () => {
     await expect(page.getByRole('status').filter({ hasText: /cancelled/i })).toBeVisible();
     await expect(page.getByText('1 selected')).toBeVisible();
     await expect(second).toBeChecked();
+  });
+
+  test('keeps a conflicted group selected after a completed bulk deletion', async ({ page }) => {
+    const db = new Database(DB_PATH);
+    let deletedGroupId: string;
+    let conflictedGroupId: string;
+    try {
+      const groupInStatus = db.prepare('SELECT id FROM duplicate_group WHERE status = ?').pluck();
+      deletedGroupId = groupInStatus.get('pending') as string;
+      conflictedGroupId = groupInStatus.get('ignored') as string;
+      db.prepare("UPDATE duplicate_group SET status = 'pending' WHERE id = ?").run(
+        conflictedGroupId,
+      );
+    } finally {
+      db.close();
+    }
+
+    await page.route('**/api/v1/batch/delete-non-primary', (route) =>
+      route.fulfill({ status: 202, json: { data: { jobId: 'conflicted-inbox-delete' } } }),
+    );
+    await page.route('**/api/v1/jobs/conflicted-inbox-delete/progress', async (route) => {
+      const db = new Database(DB_PATH);
+      try {
+        db.prepare("UPDATE duplicate_group SET status = 'deleted' WHERE id = ?").run(
+          deletedGroupId,
+        );
+      } finally {
+        db.close();
+      }
+      const result = {
+        status: 'completed',
+        deletedDocuments: 1,
+        deletedGroups: 1,
+        conflicts: [{ groupId: conflictedGroupId, reason: 'changed' }],
+      };
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: complete\ndata: ${JSON.stringify(result)}\n\n`,
+      });
+    });
+    await page.route('**/api/v1/paperless/trash', (route) =>
+      route.fulfill({ json: { data: { count: 1 } } }),
+    );
+
+    await page.goto('/duplicates');
+    const first = page.getByRole('checkbox', { name: 'Select Test Document 1' });
+    const second = page.getByRole('checkbox', { name: 'Select Test Document 3' });
+    await first.check();
+    await second.check();
+    await page.getByRole('button', { name: 'Delete Non-Primary' }).click();
+    await page.getByLabel('I reviewed this exact deletion list').check();
+    await page.getByRole('button', { name: 'Delete 3 documents' }).click();
+    await page.getByRole('button', { name: 'Move documents to recycle bin' }).click();
+
+    const prompt = page.getByRole('dialog', { name: 'Delete complete' });
+    await prompt.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'skipped due to conflict' }),
+    ).toBeVisible();
+    await expect(first).toHaveCount(0);
+    await expect(second).toBeChecked();
+    await expect(page.getByText('1 selected')).toBeVisible();
+  });
+
+  test('refreshes the purge count after a stale confirmation without purging', async ({ page }) => {
+    await page.goto('/duplicates');
+    await page.getByRole('button', { name: 'Purge All 1 Deleted', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Purge All 1 Deleted Group' });
+    await expect(dialog).toBeVisible();
+
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare("UPDATE duplicate_group SET status = 'deleted' WHERE status = 'pending'").run();
+    } finally {
+      db.close();
+    }
+
+    const request = page.waitForRequest('**/api/v1/batch/purge-deleted');
+    await dialog.getByRole('button', { name: 'Purge All', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('2 deleted groups');
+    expect((await request).postDataJSON()).toEqual({ expectedCount: 1 });
+    await expect(
+      page.getByRole('button', { name: 'Purge All 2 Deleted', exact: true }),
+    ).toBeEnabled();
   });
 
   test('disables arrow-key paging while rows are selected or a bulk action is in flight', async ({

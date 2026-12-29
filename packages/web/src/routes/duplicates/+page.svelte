@@ -32,7 +32,8 @@
   let isSubmitting = $state(false);
   let actionFeedback = $state<{ type: FeedbackTone; message: string } | null>(null);
   let showDeletePreview = $state(false);
-  let showPurgeConfirm = $state(false);
+  let purgeConfirmedCount = $state<number | null>(null);
+  const purgeDisplayCount = $derived(purgeConfirmedCount ?? data.deletedGroupCount);
   let showRecycleBinPrompt = $state(false);
   let recycleBinBusy = $state(false);
   let pageHeading = $state<HTMLHeadingElement | null>(null);
@@ -131,7 +132,7 @@
         const outcome = resolveDeletionOutcome(event);
         deletionRun = outcome.deletionRun;
         showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-        if (outcome.outcome === 'completed') {
+        if (outcome.ok) {
           selectedIds = new Set();
         }
         if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
@@ -152,14 +153,26 @@
   }
 
   async function purgeDeleted() {
-    showPurgeConfirm = false;
+    const expectedCount = purgeConfirmedCount;
+    if (expectedCount === null) return;
+    purgeConfirmedCount = null;
     isSubmitting = true;
     actionFeedback = null;
     try {
-      const response = await fetch('/api/v1/batch/purge-deleted', { method: 'POST' });
+      const response = await fetch('/api/v1/batch/purge-deleted', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedCount }),
+      });
       const body = await response.json();
       if (!response.ok) {
-        actionFeedback = { type: 'error', message: body.error?.message ?? 'Purge failed' };
+        const issue = body.error?.validationIssues?.[0];
+        const staleCount = response.status === 409 && issue?.path?.[0] === 'expectedCount';
+        actionFeedback = {
+          type: 'error',
+          message: (staleCount ? issue.message : body.error?.message) ?? 'Purge failed',
+        };
+        if (staleCount) await invalidateAll();
         return;
       }
       trackPurgeDeleted(body.data.purged);
@@ -181,7 +194,10 @@
 </svelte:head>
 
 <div
-  class={['duplicates-page space-y-4', { 'has-bulk-actions': selectedIds.size > 0 }]}
+  class={[
+    'duplicates-page space-y-4',
+    { 'has-bulk-actions': selectedIds.size > 0 || deleteProgress },
+  ]}
   style:--bulk-actions-height={`${bulkActionsHeight}px`}
 >
   <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -211,7 +227,7 @@
           fullWidth
           disabled={isSubmitting}
           class="text-ember"
-          onclick={() => (showPurgeConfirm = true)}
+          onclick={() => (purgeConfirmedCount = data.deletedGroupCount)}
         >
           Purge All {data.deletedGroupCount} Deleted
         </Button>
@@ -268,6 +284,7 @@
   <DuplicateInboxFilters
     paginationMode={data.paginationMode}
     queue={data.query?.queue ?? 'pending'}
+    busy={isSubmitting}
     onfilterchange={() => {
       selectedIds = new Set();
       showDeletePreview = false;
@@ -288,53 +305,56 @@
     onpreview={(group) => (previewGroup = group)}
   />
 
-  {#if selectedIds.size > 0}
+  {#if selectedIds.size > 0 || deleteProgress}
     <!-- Pinned to the bottom edge of the content region, on the inverse surface. -->
-    <section
+    <div
       class="bg-inverse text-on-inverse sticky bottom-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5 [--focus-ring:var(--color-on-inverse)]"
-      aria-label="Bulk actions"
       bind:offsetHeight={bulkActionsHeight}
     >
-      <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={isSubmitting}
-        onclick={() => batchStatus('false_positive')}
-      >
-        Not Duplicates
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={isSubmitting}
-        onclick={() => batchStatus('ignored')}
-      >
-        Keep All
-      </Button>
-      <Button
-        variant="destructive"
-        size="sm"
-        disabled={readOnly || isSubmitting}
-        title={readOnly ? 'Paperless is read-only' : undefined}
-        onclick={() => (showDeletePreview = true)}
-      >
-        Delete Non-Primary
-      </Button>
-      <button
-        type="button"
-        disabled={isSubmitting}
-        onclick={() => (selectedIds = new Set())}
-        class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        Clear selection
-      </button>
+      {#if selectedIds.size > 0}
+        <section class="flex flex-wrap items-center gap-3" aria-label="Bulk actions">
+          <span class="font-mono text-sm tabular-nums">{selectedIds.size} selected</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isSubmitting}
+            onclick={() => batchStatus('false_positive')}
+          >
+            Not Duplicates
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isSubmitting}
+            onclick={() => batchStatus('ignored')}
+          >
+            Keep All
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={readOnly || isSubmitting}
+            title={readOnly ? 'Paperless is read-only' : undefined}
+            onclick={() => (showDeletePreview = true)}
+          >
+            Delete Non-Primary
+          </Button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onclick={() => (selectedIds = new Set())}
+            class="text-on-inverse hover:text-on-inverse/80 text-sm underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Clear selection
+          </button>
+        </section>
+      {/if}
       {#if deleteProgress}
         <span class="font-mono text-xs tabular-nums" role="status">
           {deleteProgress.message || `${Math.round(deleteProgress.progress * 100)}%`}
         </span>
       {/if}
-    </section>
+    </div>
   {/if}
 </div>
 
@@ -347,19 +367,16 @@
 />
 
 <ConfirmDialog
-  open={showPurgeConfirm}
-  title="Purge All {data.deletedGroupCount} Deleted {data.deletedGroupCount === 1
-    ? 'Group'
-    : 'Groups'}"
-  message="This permanently removes all {data.deletedGroupCount} deleted group {data.deletedGroupCount ===
-  1
+  open={purgeConfirmedCount !== null}
+  title="Purge All {purgeDisplayCount} Deleted {purgeDisplayCount === 1 ? 'Group' : 'Groups'}"
+  message="This permanently removes all {purgeDisplayCount} deleted group {purgeDisplayCount === 1
     ? 'record'
     : 'records'} across all filters from this app."
   detail="Paperless-NGX documents are not affected."
   confirmLabel="Purge All"
   variant="ember"
   onconfirm={purgeDeleted}
-  oncancel={() => (showPurgeConfirm = false)}
+  oncancel={() => (purgeConfirmedCount = null)}
   fallbackFocus={pageHeading}
 />
 

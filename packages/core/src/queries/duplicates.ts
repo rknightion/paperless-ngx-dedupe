@@ -1214,9 +1214,26 @@ export function batchSetStatus(
   return { updated };
 }
 
-export function purgeDeletedGroups(db: AppDatabase): { purged: number } {
-  const result = db.delete(duplicateGroup).where(eq(duplicateGroup.status, 'deleted')).run();
-  return { purged: result.changes };
+/** Purge deleted group records, or report the current count if it differs from the confirmation. */
+export function purgeDeletedGroups(
+  db: AppDatabase,
+  expectedCount?: number,
+): { purged: number; currentCount?: number } {
+  const deleted = eq(duplicateGroup.status, 'deleted');
+  return db.transaction(
+    (tx) => {
+      if (expectedCount !== undefined) {
+        const currentCount = tx
+          .select({ count: count() })
+          .from(duplicateGroup)
+          .where(deleted)
+          .get()!.count;
+        if (currentCount !== expectedCount) return { purged: 0, currentCount };
+      }
+      return { purged: tx.delete(duplicateGroup).where(deleted).run().changes };
+    },
+    { behavior: 'immediate' },
+  );
 }
 
 // ── Cross-group cleanup ────────────────────────────────────────────────

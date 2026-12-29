@@ -12,14 +12,16 @@
   interface Props {
     paginationMode: 'inbox' | 'legacy';
     queue?: string;
+    busy?: boolean;
     onfilterchange?: () => void;
   }
 
-  let { paginationMode, queue = 'pending', onfilterchange }: Props = $props();
+  let { paginationMode, queue = 'pending', busy = false, onfilterchange }: Props = $props();
   let correspondent = $derived(page.url.searchParams.get('correspondent') ?? '');
   let sortOrder = $derived(page.url.searchParams.get('sortOrder') ?? 'desc');
 
   function navigate(updates: Record<string, string>, mode: 'inbox' | 'legacy') {
+    if (busy) return;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const params = new URLSearchParams(page.url.searchParams.toString());
     for (const [key, value] of Object.entries(updates)) {
@@ -86,15 +88,9 @@
           Queue and correspondent filters apply to the review dataset.
         </p>
       </div>
-      <a
-        href={modeSwitchHref('legacy')}
-        onclick={() => onfilterchange?.()}
-        class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
-      >
-        Use legacy list
-      </a>
+      {@render ModeSwitch('legacy', 'Use legacy list')}
     </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <fieldset disabled={busy} class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div>
         <label for="review-queue" class="text-ink block text-sm font-medium">Review queue</label>
         <select
@@ -129,7 +125,7 @@
       </form>
       {@render ConfidenceInput('min-confidence', 'Min confidence', 'minConfidence')}
       {@render ConfidenceInput('max-confidence', 'Max confidence', 'maxConfidence')}
-    </div>
+    </fieldset>
   {:else}
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -138,15 +134,9 @@
           Status and sort controls apply to the complete legacy list.
         </p>
       </div>
-      <a
-        href={modeSwitchHref('inbox')}
-        onclick={() => onfilterchange?.()}
-        class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
-      >
-        Use review inbox
-      </a>
+      {@render ModeSwitch('inbox', 'Use review inbox')}
     </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <fieldset disabled={busy} class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
       <div>
         <label for="status-filter" class="text-ink block text-sm font-medium">Status</label>
         <select
@@ -208,9 +198,29 @@
         />
         Show deleted
       </label>
-    </div>
+    </fieldset>
   {/if}
 </section>
+
+{#snippet ModeSwitch(mode: 'inbox' | 'legacy', label: string)}
+  {#if busy}
+    <button
+      type="button"
+      disabled
+      class="border-border text-disabled inline-flex h-7 cursor-not-allowed items-center rounded-sm border px-2.5 text-sm font-medium"
+    >
+      {label}
+    </button>
+  {:else}
+    <a
+      href={modeSwitchHref(mode)}
+      onclick={() => onfilterchange?.()}
+      class="border-border-hover text-ink-light hover:bg-canvas-deep inline-flex h-7 items-center rounded-sm border px-2.5 text-sm font-medium"
+    >
+      {label}
+    </a>
+  {/if}
+{/snippet}
 
 {#snippet ConfidenceInput(id: string, label: string, keyName: ConfidenceParamKey)}
   <div>
