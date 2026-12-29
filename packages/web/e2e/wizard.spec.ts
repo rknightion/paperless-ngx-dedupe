@@ -269,6 +269,47 @@ test.describe('Bulk Operations Wizard', () => {
     await expect(executeButton).toBeEnabled();
   });
 
+  test('wizard step focus follows keyboard navigation, execution, and reset', async ({ page }) => {
+    seedHighConfidenceGroups();
+    const submit = Promise.withResolvers<void>();
+    await page.route('**/api/v1/batch/status', async (route) => {
+      await submit.promise;
+      await route.fulfill({ json: { data: { updated: 3 } } });
+    });
+
+    const heading = (name: string) => page.getByRole('heading', { level: 2, name, exact: true });
+    const activate = (name: string) =>
+      page.getByRole('button', { name, exact: true }).press('Enter');
+    try {
+      await page.goto('/duplicates/wizard');
+      const filterHeading = heading('Set Confidence Threshold');
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await expect(next).toBeEnabled();
+      await expect(filterHeading).not.toBeFocused();
+
+      await activate('Next');
+      await expect(heading('Review Matching Groups')).toBeFocused();
+      await activate('Back');
+      await expect(filterHeading).toBeFocused();
+
+      await activate('Next');
+      await expect(next).toBeEnabled();
+      await activate('Next');
+      await expect(heading('Choose Action')).toBeFocused();
+      await activate('Next');
+      await expect(heading('Confirm Action')).toBeFocused();
+      await page.getByLabel('I understand this action affects 3 groups').check();
+      await activate('Execute');
+      await expect(heading('Executing...')).toBeFocused();
+      submit.resolve();
+      await expect(heading('Operation Complete')).toBeFocused();
+      await activate('Run Another Batch');
+      await expect(filterHeading).toBeFocused();
+    } finally {
+      submit.resolve();
+    }
+  });
+
   for (const [updated, message] of [
     [1, /updated 1 of 3 selected groups/i],
     [0, /0 of 3 selected groups/i],
