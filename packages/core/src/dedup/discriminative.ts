@@ -18,21 +18,41 @@ export const MAX_DISCRIMINATIVE_TEXT_CHARS = 50_000;
 
 // ── Regex patterns (operate on lowercased, whitespace-collapsed text) ───
 
-const MONTH_NAMES =
-  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+// Build both recognition and canonical month numbers from the same bounded vocabulary.
+const MONTH_MAP = new Map<string, string>();
+[
+  'jan january januar janvier enero',
+  'feb february februar février febrero',
+  'mar march märz mars marzo',
+  'apr april avril abril',
+  'may mai mayo',
+  'jun june juni juin junio',
+  'jul july juli juillet julio',
+  'aug august août agosto',
+  'sep sept september septembre septiembre',
+  'oct october oktober octobre octubre',
+  'nov november novembre noviembre',
+  'dec december dezember décembre diciembre',
+].forEach((names, index) => {
+  for (const name of names.split(' ')) MONTH_MAP.set(name, pad2(index + 1));
+});
+const MONTH_NAMES = `(?:${[...MONTH_MAP.keys()].join('|')})`;
 
 const DATE_PATTERNS = [
   // DD/MM/YYYY, MM/DD/YYYY, DD-MM-YY, etc.
   /\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b/g,
   // DD Mon YYYY, DD-Mon-YYYY, DD.Mon.YYYY (e.g. "22-nov-2024", "15 aug 2019", "30-apr-2016")
-  new RegExp(`\\b\\d{1,2}[\\s/\\-.]+${MONTH_NAMES}[\\s/\\-.,]*\\d{2,4}\\b`, 'g'),
+  new RegExp(`\\b\\d{1,2}[\\s/\\-.]+(?:de )?${MONTH_NAMES}(?: de)?[\\s/\\-.,]*\\d{2,4}\\b`, 'g'),
   // Month DD, YYYY or Month DD YYYY (e.g. "january 15, 2024"); require comma or whitespace before year
   // so "15 aug 2019" and "march 2025" are not misparsed as day 20 + 2-digit year.
   new RegExp(`\\b${MONTH_NAMES}\\s+\\d{1,2}(?:,\\s*|\\s+)\\d{2,4}\\b`, 'g'),
   // ISO format: YYYY-MM-DD or YYYY/MM/DD
   /\b\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}\b/g,
   // Month YYYY without day (e.g. "march 2025"), skipping DD Mon YYYY matches
-  new RegExp(`(?<!\\b\\d{1,2}[\\s/\\-.]+)\\b${MONTH_NAMES}[\\s,]+(?:19|20)\\d{2}\\b`, 'g'),
+  new RegExp(
+    `(?<!\\b\\d{1,2}[\\s/\\-.]+(?:de )?)\\b${MONTH_NAMES}(?: de)?[\\s,]+(?:19|20)\\d{2}\\b`,
+    'g',
+  ),
 ];
 
 const TIME_PATTERNS = [
@@ -43,33 +63,6 @@ const TIME_PATTERNS = [
   // Military/aviation: 0830h, 1430 hrs
   /\b\d{4}\s*(?:h|hrs?)\b/g,
 ];
-
-const MONTH_MAP: Record<string, string> = {
-  jan: '01',
-  january: '01',
-  feb: '02',
-  february: '02',
-  mar: '03',
-  march: '03',
-  apr: '04',
-  april: '04',
-  may: '05',
-  jun: '06',
-  june: '06',
-  jul: '07',
-  july: '07',
-  aug: '08',
-  august: '08',
-  sep: '09',
-  sept: '09',
-  september: '09',
-  oct: '10',
-  october: '10',
-  nov: '11',
-  november: '11',
-  dec: '12',
-  december: '12',
-};
 
 const ISO_DATE_RE = /^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/;
 const DD_MON_YYYY_RE = new RegExp(`^(\\d{1,2})[\\s/\\-.]+(${MONTH_NAMES})[\\s/\\-.,]*(\\d{2,4})$`);
@@ -218,25 +211,28 @@ const SUFFIX_SYM_NOT_PREFIXING = `(?!\\s*${NOT_DOTTED_DATE}\\d{1,20}(?![\\d/-]))
 const DEC_OR_GROUPED_NUM = `(?:${GROUPED_US_NUM}|${GROUPED_IN_NUM}|${GROUPED_EU_NUM}|${UNGROUPED_DEC_NUM})`;
 const ANY_MONEY_NUM = `(?:${DEC_OR_GROUPED_NUM}|${PLAIN_INT_NUM})`;
 
+const MONEY_SIGN = '(?:[-−]\\s{0,2})?';
+const MONEY_START = `(?<![\\d.,/−-])${MONEY_SIGN}`;
+
 // Single left-to-right money pattern ordered from currency-tagged forms to standalone decimals
 const EXPLICIT_MONEY_PATTERN = new RegExp(
   [
     // 1. Prefix currency symbol: € 12,50  $1,234.56  ₹1,23,456.78  £50  (optional trailing ISO code when not starting another amount)
-    `(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b${SUFFIX_SYM_NOT_PREFIXING})?`,
+    `${MONEY_SIGN}(?<pSym>${CURRENCY_SYMBOLS})\\s{0,3}${MONEY_SIGN}(?<pSymNum>${ANY_MONEY_NUM})${NUM_END}(?:\\s{0,3}(?<pSymCode>${CURRENCY_CODES})\\b${SUFFIX_SYM_NOT_PREFIXING})?`,
     // 2. Prefix ISO code: EUR 100.00  GBP 50.00  INR 1,23,456.78  USD 100  gbp: 6.58
-    `\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
+    `${MONEY_SIGN}\\b(?<pCode>${CURRENCY_CODES})\\b(?:\\s{1,3}|:\\s{0,2})${MONEY_SIGN}(?<pCodeNum>${ANY_MONEY_NUM})${NUM_END}`,
     // 3. Decimal or grouped number + suffix ISO code or suffix symbol: 12,50 EUR  100.00 USD  1,23,456.78 INR  1.234,56 €
-    `(?<![\\d.,-/])(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
+    `${MONEY_START}(?<sNum>${DEC_OR_GROUPED_NUM})${NUM_END}\\s{0,3}(?:(?<sCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 4. Plain integer + suffix ISO code or suffix symbol (only when currency token is not prefixing a following number)
-    `(?<![\\d.,-/])(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
+    `${MONEY_START}(?<sIntNum>${PLAIN_INT_NUM})${NUM_END}\\s{0,3}(?:(?<sIntCode>${CURRENCY_CODES})\\b${SUFFIX_NOT_PREFIXING}|(?<sIntSym>${CURRENCY_SYMBOLS})${SUFFIX_SYM_NOT_PREFIXING})`,
     // 5. Standalone US/UK comma-grouped decimal: 1,234.56
-    `(?<![\\d.,-/])(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
+    `${MONEY_START}(?<usDec>\\d{1,3}(?:,\\d{3})+\\.\\d{2})\\b${NUM_END}`,
     // 6. Standalone Indian comma-grouped decimal: 1,23,456.78
-    `(?<![\\d.,-/])(?<inDec>[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}\\.\\d{2})\\b${NUM_END}`,
+    `${MONEY_START}(?<inDec>[1-9]\\d{0,2}(?:,\\d{2})+,\\d{3}\\.\\d{2})\\b${NUM_END}`,
     // 7. Standalone European dot-grouped decimal: 1.234,56
-    `(?<![\\d.,-/])(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b${NUM_END}`,
+    `${MONEY_START}(?<euGrpDec>\\d{1,3}(?:\\.\\d{3})+,\\d{2})\\b${NUM_END}`,
     // 8. Standalone European comma decimal: 49,95
-    `(?<![\\d.,-/])(?<euDec>\\d{1,20},\\d{2})\\b${NUM_END}`,
+    `${MONEY_START}(?<euDec>\\d{1,20},\\d{2})\\b${NUM_END}`,
   ].join('|'),
   'gi',
 );
@@ -244,27 +240,33 @@ const EXPLICIT_MONEY_PATTERN = new RegExp(
 // Amounts near financial keywords without currency symbols (capture group).
 // Gap uses [^0-9] to avoid eating into the number; supports US dot, Indian, and European comma decimals.
 const CONTEXTUAL_MONEY_PATTERN =
-  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment)\b[^0-9]{0,30}?(?<![\d.,-/])((?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
+  /\b(?:total|subtotal|sub-total|amount|balance|net|gross|price|fee|charge|cost|due|payment|gesamtbetrag|gesamtsumme|rechnungsbetrag|summe|montant|solde|importe|saldo)\b[^0-9]{0,30}?(?<![\d.,/−-])((?:[-−]\s{0,2})?(?:\d{1,3}(?:,\d{3})+|[1-9]\d{0,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\.\d{3})+|\d{1,20})[.,]\d{2})\b(?![\d]|[.,]\d|[/-]\d)/gi;
 
 const IDENTIFIER_PATTERNS = [
   // Invoice/receipt/order/ticket numbers: "invoice 12345", "inv-2024-001", "order #ab123"
   // Handles multi-word labels: "invoice number: xyz", "ticket number xyz"
-  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:number|num|nr)?\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:invoice|inv|receipt|order|po|bill|quote|estimate|credit\s+note|ticket|transaction)\b\s*(?:(?:number|num|nr|id|no)\b\.?\s*)?[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  // Invoice and order labels, including Rechnungsnummer and numéro de facture.
+  /\b(?:rechnung(?:snummer|s-nr)?|bestellung|bestellnummer|(?:numéro de )?(?:facture|commande)|(?:número de )?(?:factura|pedido))\b\s*(?:(?:nr|numéro|número|no)\b\.?|n[º°])?\s*[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Flight numbers: "flight ba1234", "flt ua567"
-  /\b(?:flight|flt)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{2}\d{1,4})\b/g,
+  /\b(?:flight|flt)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{2}\d{1,4})\b/g,
   // Booking/confirmation codes: "booking ref xkcd42", "confirmation: abc123", "pnr: abcdef"
-  /\b(?:booking|confirmation|conf|pnr|reservation|itinerary)\b\s*(?:ref(?:erence)?\s*)?(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{4,10})\b/g,
+  /\b(?:booking|confirmation|conf|pnr|reservation|itinerary)\b\s*(?:(?:ref(?:erence)?|code)\b\s*)?(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{4,10})\b/g,
   // Policy/claim/case numbers: "policy no. abc-123456", "claim #789012"
-  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:policy|claim|case|file|docket|permit|licen[sc]e)\b\s*(?:(?:number|num|nr|id|no)\b\.?\s*)?[:#]?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Account/customer IDs: "account: 12345678", "customer number 1234567", "customer id abc123"
-  /\b(?:account|acct|customer|member|patient|employee|subscriber)\b\s*(?:number|num|nr|id|no\.?|#|:)\s*:?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
+  /\b(?:account|acct|customer|member|patient|employee|subscriber)\b\s*(?:(?:number|num|nr|id)\b|no\b\.?|#|:)\s*:?\s*([a-z0-9][-a-z0-9./]{2,20})\b/g,
   // Gate/seat/zone: "gate b12", "seat 14a", "zone 3"
   /\b(?:gate|seat|zone|boarding\s+group)\b\s*:?\s*([a-z]?\d{1,3}[a-z]?)\b/g,
   // Card last-4 digits: "****1234", "xxxx5678"
   /(?:\*{4}|x{4})\s*(\d{4})\b/g,
   // Tracking/shipment numbers: "tracking: 1z999aa10123456784"
-  /\b(?:tracking|shipment|parcel|consignment|waybill|awb)\b\s*(?:no\.?\s*|#\s*|:\s*)?([a-z0-9]{8,30})\b/g,
+  /\b(?:tracking|shipment|parcel|consignment|waybill|awb)\b\s*(?:no\b\.?\s*|#\s*|:\s*)?([a-z0-9]{8,30})\b/g,
 ];
+
+// Letter-only locators need a code label, not merely a word such as “booking”.
+const LETTER_CODE_PATTERN =
+  /\b(?:pnr\b(?:\s+code\b)?|(?:booking|confirmation|conf)\b\s*(?:(?:ref(?:erence)?|code)\b|no\b\.?|(?=[:#])))\s*[:#]?\s*([a-z]{4,10})\b/g;
 
 const REFERENCE_PATTERNS = [
   // 6+ digit sequences (account numbers, statement numbers, reference IDs)
@@ -298,7 +300,7 @@ const REVISION_REV_PATTERN =
 const REVISION_AMENDMENT_PATTERN =
   /\b(?:amendment|addendum)\s{1,3}(?:no\.?\s{1,2}|#\s{0,2})?(\d{1,3}|[a-z])\b/gi;
 const REVISION_STATUS_PATTERN =
-  /\b(draft|final|amended|revised|superseded|preliminary|provisional|obsolete|redline)\b/gi;
+  /(?<![\p{L}\p{N}_])(draft|final|amended|revised|superseded|preliminary|provisional|obsolete|redline|entwurf|endgültig|überarbeitet|geändert|brouillon|définiti(?:f|ve)|révisée?|modifiée?|borrador|definitiv[oa]|revisad[oa]|modificad[oa])(?![\p{L}\p{N}_])/giu;
 
 const PERIOD_PATTERN = new RegExp(
   [
@@ -369,7 +371,7 @@ const QUANTITY_UNIT_MAP: Record<string, string> = {
 };
 
 const SUMMARY_TOTAL_LABEL_RE =
-  /\b(?:grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
+  /\b(?:gesamtbetrag|gesamtsumme|rechnungsbetrag|summe|montant\s+(?:dû|total|à payer)|total\s+ttc|net\s+à\s+payer|importe\s+total|total\s+a\s+pagar|saldo\s+pendiente|grand\s+total|invoice\s+total|order\s+total|net\s+total|gross\s+total|closing\s+balance|ending\s+balance|new\s+balance|current\s+balance|statement\s+balance|total\s+balance|balance\s+due|amount\s+due|total\s+due|amount\s+payable|total\s+payable|net\s+payable|(?<!\bsub[\s-])total(?:\s+(?:amount|price|quoted\s+price|cost|payable|due))?)(?:\s*\([a-z]{3}\)|\s+in(?:\s+[a-z]{3})?)?[\s:=-]{0,5}$/i;
 
 // ── Token extraction ────────────────────────────────────────────────────
 
@@ -386,21 +388,23 @@ function extractByPatterns(text: string, patterns: RegExp[]): string[] {
   return tokens;
 }
 
-/**
- * Extract tokens using capturing groups — returns the first captured group
- * from each match rather than the full match. Falls back to full match if
- * no capturing group is present.
- */
-function extractByCaptureGroups(text: string, patterns: RegExp[]): string[] {
-  const tokens: string[] = [];
-  for (const pattern of patterns) {
+function extractIdentifiers(text: string): Set<string> {
+  const identifiers = new Set<string>();
+  for (const pattern of [...IDENTIFIER_PATTERNS, LETTER_CODE_PATTERN]) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(text)) !== null) {
-      tokens.push(match[1] ?? match[0]);
+      const value = match[1];
+      // Bare field names also introduce prose such as “invoice date”. Only an
+      // explicit number, ID or travel code label justifies a letter-only value.
+      if (!/\d/.test(value) && pattern !== LETTER_CODE_PATTERN) {
+        const label = match[0].slice(0, -value.length);
+        if (!/\b(?:number|num|nr|id|no)\b\.?\s*[:#]?\s*$/.test(label)) continue;
+      }
+      identifiers.add(normalizeIdentifier(value));
     }
   }
-  return tokens;
+  return identifiers;
 }
 
 function pad2(value: number): string {
@@ -432,7 +436,7 @@ function parseIsoDate(lower: string): string | null {
  * keeping a zero-padded positional fallback for locale-ambiguous numeric dates.
  */
 function normalizeDate(token: string): string {
-  const lower = token.trim().toLowerCase();
+  const lower = token.trim().toLowerCase().replace(/ de /g, ' ');
 
   const isoDate = parseIsoDate(lower);
   if (isoDate) return isoDate;
@@ -440,7 +444,7 @@ function normalizeDate(token: string): string {
   const ddMonMatch = DD_MON_YYYY_RE.exec(lower);
   if (ddMonMatch) {
     const day = Number.parseInt(ddMonMatch[1], 10);
-    const month = MONTH_MAP[ddMonMatch[2]];
+    const month = MONTH_MAP.get(ddMonMatch[2]);
     const year = expandYear(ddMonMatch[3]);
     if (month && year !== null && day >= 1 && day <= 31) {
       return `${year}-${month}-${pad2(day)}`;
@@ -450,7 +454,7 @@ function normalizeDate(token: string): string {
 
   const monDdMatch = MON_DD_YYYY_RE.exec(lower);
   if (monDdMatch) {
-    const month = MONTH_MAP[monDdMatch[1]];
+    const month = MONTH_MAP.get(monDdMatch[1]);
     const day = Number.parseInt(monDdMatch[2], 10);
     const year = expandYear(monDdMatch[3]);
     if (month && year !== null && day >= 1 && day <= 31) {
@@ -461,7 +465,7 @@ function normalizeDate(token: string): string {
 
   const monYearMatch = MON_YYYY_RE.exec(lower);
   if (monYearMatch) {
-    const month = MONTH_MAP[monYearMatch[1]];
+    const month = MONTH_MAP.get(monYearMatch[1]);
     if (month) {
       return `${monYearMatch[2]}-${month}`;
     }
@@ -745,7 +749,26 @@ function extractRevisions(text: string): Set<string> {
 
   REVISION_STATUS_PATTERN.lastIndex = 0;
   while ((match = REVISION_STATUS_PATTERN.exec(text)) !== null) {
-    revisions.add(`status:${match[1].toLowerCase()}`);
+    const status = match[1].toLowerCase();
+    if (status === 'final') {
+      // Normalisation flattens a title and the following heading onto one line.
+      const before = text.slice(Math.max(0, match.index - 64), match.index);
+      const after = text.slice(match.index + status.length, match.index + status.length + 24);
+      const labelled = /\bstatus\s*:?\s*$/i.test(before) || /^\s+(?:version\b|v\d)/i.test(after);
+      const heading =
+        match.index === 0 ||
+        (match.index <= 64 &&
+          /^(?:invoice|policy|report|statement|quote|contract|agreement|order|credit note)\b(?:\s+(?:(?:no\.?|number|id)\s+)?#?[a-z0-9./-]*\d[a-z0-9./-]*)?\s*[:–-]?\s*$/i.test(
+            before,
+          ));
+      if (
+        !labelled &&
+        (!heading ||
+          /^\s+(?:payment|instalment|installment|balance|amount|notice|decision)\b/i.test(after))
+      )
+        continue;
+    }
+    revisions.add(`status:${status}`);
   }
 
   return revisions;
@@ -831,6 +854,18 @@ function extractAmountsAndTotals(
   const spans: Span[] = [];
   const entries: AmountEntry[] = [];
 
+  function recordAmount(rawNum: string, currency: string | null, start: number, end: number) {
+    const formatted = formatAmountToken(rawNum, currency);
+    if (formatted === null) return;
+    // Only parentheses enclosing the whole amount are accounting notation.
+    const opening = /\(\s{0,2}$/.exec(text.slice(Math.max(0, start - 3), start));
+    const accounting = opening && /^\s{0,2}\)/.test(text.slice(end, end + 3));
+    const negative = accounting || /[-−]/.test(text.slice(start, end));
+    const token = negative && !/^0\.00(?: |$)/.test(formatted) ? `-${formatted}` : formatted;
+    amounts.add(token);
+    entries.push({ token, start: accounting ? start - opening[0].length : start, end });
+  }
+
   EXPLICIT_MONEY_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = EXPLICIT_MONEY_PATTERN.exec(text)) !== null) {
@@ -873,12 +908,8 @@ function extractAmountsAndTotals(
     }
 
     if (rawNum !== undefined) {
-      const formatted = formatAmountToken(rawNum, currency);
-      if (formatted !== null) {
-        amounts.add(formatted);
-        spans.push({ start, end });
-        entries.push({ token: formatted, start, end });
-      }
+      recordAmount(rawNum, currency, start, end);
+      spans.push({ start, end });
     }
   }
 
@@ -892,11 +923,7 @@ function extractAmountsAndTotals(
       continue;
     }
 
-    const formatted = formatAmountToken(captured, null);
-    if (formatted !== null) {
-      amounts.add(formatted);
-      entries.push({ token: formatted, start: numStart, end: numEnd });
-    }
+    recordAmount(captured.replace(/^[-−]\s*/, ''), null, numStart, numEnd);
   }
 
   entries.sort((a, b) => a.start - b.start);
@@ -1007,7 +1034,7 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   const { times, spans: timeSpans } = extractTimesWithSpans(text);
   const { rates, spans: rateSpans } = extractRates(text);
   const { amounts, totals, spans: amountSpans } = extractAmountsAndTotals(text, rateSpans);
-  const rawIdentifiers = extractByCaptureGroups(text, IDENTIFIER_PATTERNS);
+  const identifiers = extractIdentifiers(text);
   const references = extractReferences(text, amountSpans);
   const rawRoutes = extractRoutes(text, ROUTE_PATTERNS);
   const revisions = extractRevisions(text);
@@ -1015,7 +1042,6 @@ export function extractDiscriminativeTokens(text: string): DiscriminativeTokens 
   const quantities = extractQuantities(text, timeSpans, rateSpans);
 
   const dates = new Set(rawDates.map(normalizeDate).filter((t) => t.length > 0));
-  const identifiers = new Set(rawIdentifiers.map(normalizeIdentifier).filter((t) => t.length > 0));
   const routes = new Set(rawRoutes);
 
   return {
@@ -1093,6 +1119,7 @@ export interface AmountMatchPartition {
  * Partition two normalized amount token sets into shared and differing entries,
  * matching identical tokens first and then pairing ambiguous currency symbols
  * (e.g. `$`, `¥`) with compatible explicit ISO currencies of the same value.
+ * Only fall back to a bare value when no conflicting currency remains.
  */
 export function partitionAmountMatches(
   left: ReadonlySet<string>,
@@ -1152,6 +1179,23 @@ export function partitionAmountMatches(
           shared.push(display);
         }
       }
+
+      // Exact bare pairs have already matched, so at most one side has a bare value.
+      const bareLeft = remainingLeft.has(value);
+      if (!bareLeft && !remainingRight.has(value)) continue;
+      const bareSide = bareLeft ? remainingLeft : remainingRight;
+      const taggedSide = bareLeft ? remainingRight : remainingLeft;
+      const bareBucket = bareLeft ? leftBucket : rightBucket;
+      if (bareBucket.some(({ token }) => token !== value && bareSide.has(token))) continue;
+      const tagged = (bareLeft ? rightBucket : leftBucket).find(({ token }) =>
+        taggedSide.has(token),
+      );
+      if (tagged) {
+        bareSide.delete(value);
+        taggedSide.delete(tagged.token);
+        shared.push(tagged.token);
+        matchedCount++;
+      }
     }
   }
 
@@ -1193,7 +1237,7 @@ function amountSetJaccard(a: Set<string>, b: Set<string>): number {
  * Returns:
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
- * - 0.5 when only one document has tokens (ambiguous).
+ * - 0.5 when only one document has tokens, or 0 if those include a revision.
  * - Conflict-sensitive weighted Jaccard otherwise:
  *   revisions 4x, periods 4x, totals 4x, rates 3x, quantities 3x,
  *   dates 3x, routes 3x, times 2x, amounts 2x, identifiers 2x, references 1x,
@@ -1206,17 +1250,24 @@ export function computeDiscriminativeScoreFromTokens(
   // Neither document has discriminative tokens — neutral score
   if (tokens1.total === 0 && tokens2.total === 0) return 1.0;
 
-  // Only one document has tokens — ambiguous
-  if (tokens1.total === 0 || tokens2.total === 0) return 0.5;
+  // Missing OCR fields are ambiguous, but a revision marker is positive evidence.
+  if (tokens1.total === 0 || tokens2.total === 0) {
+    return tokens1.revisions.size || tokens2.revisions.size ? 0 : 0.5;
+  }
 
   const categories: {
     left: Set<string>;
     right: Set<string>;
     weight: number;
     currencyAware?: boolean;
-    conflictSensitive?: boolean;
+    conflictSensitive?: boolean | 'one-sided';
   }[] = [
-    { left: tokens1.revisions, right: tokens2.revisions, weight: 4, conflictSensitive: true },
+    {
+      left: tokens1.revisions,
+      right: tokens2.revisions,
+      weight: 4,
+      conflictSensitive: 'one-sided',
+    },
     { left: tokens1.periods, right: tokens2.periods, weight: 4, conflictSensitive: true },
     {
       left: tokens1.totals,
@@ -1249,7 +1300,10 @@ export function computeDiscriminativeScoreFromTokens(
     weightedSum += similarity * category.weight;
     totalWeight += category.weight;
 
-    if (category.conflictSensitive && category.left.size > 0 && category.right.size > 0) {
+    if (
+      category.conflictSensitive === 'one-sided' ||
+      (category.conflictSensitive && category.left.size > 0 && category.right.size > 0)
+    ) {
       const conflict = Math.max(0, 1 - 2 * similarity);
       if (conflict > maxConflict) {
         maxConflict = conflict;
@@ -1269,7 +1323,7 @@ export function computeDiscriminativeScoreFromTokens(
  * Returns:
  * - 1.0 when both documents have no discriminative tokens (neutral — does not
  *   penalize documents without structured data).
- * - 0.5 when only one document has tokens (ambiguous).
+ * - 0.5 when only one document has tokens, or 0 if those include a revision.
  * - Conflict-sensitive weighted Jaccard across structured token categories otherwise.
  */
 export function computeDiscriminativeScore(text1: string, text2: string): number {

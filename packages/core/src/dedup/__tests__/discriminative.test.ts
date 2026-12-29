@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { normalizeText } from '../../sync/normalize.js';
 import {
   extractDiscriminativeTokens,
   computeDiscriminativeScore,
@@ -11,6 +12,23 @@ import { textToShingles } from '../shingles.js';
 import { DEFAULT_DEDUP_CONFIG } from '../types.js';
 
 describe('extractDiscriminativeTokens', () => {
+  it.each([
+    ['rechnung nr. ab123', '15. märz 2025', '15. april 2025', 'gesamtbetrag', 'entwurf'],
+    ['facture n° ab123', '15 mars 2025', '15 avril 2025', 'montant dû', 'brouillon'],
+    ['factura nº ab123', '15 de marzo de 2025', '15 de abril de 2025', 'importe total', 'borrador'],
+  ])(
+    'separates recurring bills and recognises revisions: %s',
+    (label, date, next, total, draft) => {
+      const bill = `${label} ${date} ${total}: 500,00 €`;
+      const tokens = extractDiscriminativeTokens(`${draft} ${bill}`);
+      expect(tokens.dates).toEqual(new Set(['2025-03-15']));
+      expect(tokens.identifiers).toContain('ab123');
+      expect(tokens.totals).toContain('500.00 EUR');
+      expect(tokens.revisions).toContain(`status:${draft}`);
+      expect(computeDiscriminativeScore(bill, bill.replace(date, next))).toBeLessThan(0.6);
+    },
+  );
+
   // ── Dates ───────────────────────────────────────────────────────────
 
   it('extracts dates in numeric formats', () => {
@@ -70,6 +88,39 @@ describe('extractDiscriminativeTokens', () => {
 
   // ── Amounts ─────────────────────────────────────────────────────────
 
+  it('keeps signs and accounting parentheses in both amount and total tokens', () => {
+    for (const [amount, token] of [
+      ['-$500.00', '-500.00 $'],
+      ['$-500.00', '-500.00 $'],
+      ['(£500.00)', '-500.00 GBP'],
+      ['-USD 500', '-500.00 USD'],
+      ['EUR -500,00', '-500.00 EUR'],
+      ['−500,00 €', '-500.00 EUR'],
+      ['-500.00', '-500.00'],
+      ['(500.00)', '-500.00'],
+      ['(£500.00 estimate)', '500.00 GBP'],
+    ]) {
+      const tokens = extractDiscriminativeTokens(`total: ${amount}`);
+      expect(tokens.amounts, amount).toEqual(new Set([token]));
+      if (!amount.includes('estimate')) expect(tokens.totals, amount).toEqual(tokens.amounts);
+    }
+  });
+
+  it('separates credits from invoices and credits of different values', () => {
+    const text =
+      'ab123 dated 15 january 2025 reference 12345678 for equipment and materials supplied to the main office in accordance with the terms of the agreement total';
+    expect(
+      scorePairUnderDefaultConfig(`invoice ${text} $500.00`, `credit note ${text} -$500.00`)
+        .overall,
+    ).toBeLessThan(0.75);
+    expect(
+      scorePairUnderDefaultConfig(
+        `credit note ${text} -1.234,56 €`,
+        `credit note ${text} -1.484,56 €`,
+      ).overall,
+    ).toBeLessThan(0.75);
+  });
+
   it('extracts monetary amounts with currency symbols', () => {
     const tokens = extractDiscriminativeTokens('total: $1,234.56 balance: $500.00');
     expect(tokens.amounts.size).toBe(2);
@@ -125,6 +176,33 @@ describe('extractDiscriminativeTokens', () => {
     expect(tokens.identifiers.size).toBe(2);
     expect(tokens.identifiers.has('ba1234')).toBe(true);
     expect(tokens.identifiers.has('ua567')).toBe(true);
+  });
+
+  it('does not count shared boilerplate as matching identifiers', () => {
+    const template =
+      'invoice date invoice notice order details policy terms booking details tracking information';
+    expect(extractDiscriminativeTokens(template).identifiers).toEqual(new Set());
+    expect(
+      computeDiscriminativeScore(`${template} invoice no. ab123`, `${template} invoice no. cd456`),
+    ).toBe(0);
+    expect(extractDiscriminativeTokens('invoice notice42').identifiers).toContain('notice42');
+  });
+
+  it('distinguishes all-letter identifiers after explicit number and ID labels', () => {
+    const policy = (id: string) =>
+      normalizeText(`Policy No. ${id}\n15 January 2025 Total $500.00`).normalizedText;
+    expect(computeDiscriminativeScore(policy('ABCDEF'), policy('GHIJKL'))).toBeLessThan(0.6);
+    const text = normalizeText(
+      'Invoice number: ABCDEF\nCustomer ID: GHIJKL\nInvoice date\nPolicy terms',
+    ).normalizedText;
+    expect(extractDiscriminativeTokens(text).identifiers).toEqual(new Set(['abcdef', 'ghijkl']));
+  });
+
+  it('accepts all-letter codes after explicit travel labels', () => {
+    expect(
+      extractDiscriminativeTokens('booking ref xkcdab confirmation code: abcdef pnr: ghijkl')
+        .identifiers,
+    ).toEqual(new Set(['xkcdab', 'abcdef', 'ghijkl']));
   });
 
   it('extracts booking and confirmation codes', () => {
@@ -671,6 +749,22 @@ describe('canonical date and time normalization', () => {
 });
 
 describe('currency symbols and European comma decimals (#1428)', () => {
+  it('matches a missing currency symbol without equating USD and EUR', () => {
+    const tagged = 'invoice 1234 total $650.00';
+    const bare = 'invoice 1234 total 650.00';
+    expect(computeDiscriminativeScore(tagged, bare)).toBe(1);
+    expect(computeDiscriminativeScore(bare, tagged)).toBe(1);
+    expect(computeDiscriminativeScore('total USD 650.00', 'total EUR 650.00')).toBe(0);
+  });
+
+  it('separates quotes even when punctuation does not distinguish their currencies', () => {
+    const quote =
+      'quote q1234 dated 15 january 2025 reference 12345678 for supply and delivery of equipment to the main office under our standard conditions of sale equipment $500.00 delivery $150.00 total quoted price $650.00';
+    const score = scorePairUnderDefaultConfig(quote, quote.replaceAll('$', '€'));
+    expect(score.discriminative).toBeLessThan(0.5);
+    expect(score.overall).toBeLessThan(0.75);
+  });
+
   it('parses European comma-decimal amounts alongside US/UK dot-decimal amounts', () => {
     expect(extractDiscriminativeTokens('1.234,56').amounts.size).toBe(1);
     expect(extractDiscriminativeTokens('49,95').amounts.size).toBe(1);
@@ -853,6 +947,33 @@ function scorePairUnderDefaultConfig(text1: string, text2: string) {
 }
 
 describe('deliberate revisions and OCR-noisy copies (#1449)', () => {
+  it('penalises a one-sided revision even with matching invoice details', () => {
+    const text =
+      'invoice ab123 dated 15 january 2025 reference 12345678 total $500.00 for equipment and materials supplied to the main office in accordance with the terms of the agreement';
+    for (const marker of ['revised', 'draft']) {
+      expect(scorePairUnderDefaultConfig(text, `${marker} ${text}`).overall).toBeLessThan(0.75);
+    }
+    expect(computeDiscriminativeScore('draft memo', 'memo')).toBeLessThan(0.5);
+  });
+
+  it('recognises a final heading after a normalised invoice title but not a payment phrase', () => {
+    const invoice = (line: string) =>
+      normalizeText(`Invoice AB123\n${line}\nDated 15 January 2025 Total $500.00`).normalizedText;
+    expect(computeDiscriminativeScore(invoice('FINAL'), invoice(''))).toBeLessThan(0.6);
+    expect(extractDiscriminativeTokens(invoice('Final payment due')).revisions).toEqual(new Set());
+    expect(
+      extractDiscriminativeTokens(normalizeText('Final payment due today').normalizedText)
+        .revisions,
+    ).toEqual(new Set());
+  });
+
+  it('distinguishes a final status from ordinary prose', () => {
+    expect(extractDiscriminativeTokens('please make the final payment today').revisions).toEqual(
+      new Set(),
+    );
+    expect(extractDiscriminativeTokens('status: final').revisions).toContain('status:final');
+  });
+
   it.each([
     {
       name: 'policy versions (DRAFT Version 1.0 vs FINAL Version 2.0)',

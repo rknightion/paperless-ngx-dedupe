@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { computeSimilarityScore } from '../scoring.js';
+import { sortFuzzyTokens } from '../fuzzy.js';
 import { extractDiscriminativeTokens } from '../discriminative.js';
 import type { DocumentScoringData, SimilarityWeights } from '../types.js';
 
@@ -175,8 +176,7 @@ it('preserves similarity scores when the sampled token strings are precomputed',
   const right = { id: 'right', title: 'Right', normalizedText: 'alpha delta beta other text' };
   const options = { fuzzySampleSize: 17 };
   const weights = { jaccard: 60, fuzzy: 40, discriminativePenaltyStrength: 70 };
-  const sorted = (text: string) =>
-    text.slice(0, options.fuzzySampleSize).split(/\s+/).filter(Boolean).sort().join(' ');
+  const sorted = (text: string) => sortFuzzyTokens(text.slice(0, options.fuzzySampleSize));
   expect(
     computeSimilarityScore(
       { ...left, sortedTokens: sorted(left.normalizedText) },
@@ -195,8 +195,7 @@ it('preserves scores with precomputed discriminativeTokens across accepted, reje
     fuzzy: 40,
     discriminativePenaltyStrength: 70,
   };
-  const sorted = (text: string) =>
-    text.slice(0, options.fuzzySampleSize).split(/\s+/).filter(Boolean).sort().join(' ');
+  const sorted = (text: string) => sortFuzzyTokens(text.slice(0, options.fuzzySampleSize));
 
   const pairs: {
     leftText: string;

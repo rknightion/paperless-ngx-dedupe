@@ -22,6 +22,12 @@ describe('buildMatchExplanation', () => {
     },
     {
       category: 'total',
+      primaryText: 'Grand Total 650.00',
+      comparisonText: 'Grand Total $650.00',
+      shared: '650.00 $',
+    },
+    {
+      category: 'total',
       primaryText: 'Grand Total $100',
       comparisonText: 'Grand Total CAD 100',
       shared: '100.00 CAD',
