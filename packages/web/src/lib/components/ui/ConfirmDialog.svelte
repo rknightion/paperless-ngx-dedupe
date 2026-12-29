@@ -162,7 +162,7 @@
           bind:value={typed}
           autocomplete="off"
           spellcheck="false"
-          class="border-border bg-surface-raised text-ink h-7 w-full rounded-md border px-2 font-mono text-sm tabular-nums"
+          class="border-border-hover bg-surface-raised text-ink h-7 w-full rounded-md border px-2 font-mono text-sm tabular-nums"
         />
       </div>
     {/if}

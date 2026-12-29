@@ -390,7 +390,7 @@
         id="duplicate-page-size"
         onchange={changePageSize}
         value={String(limit)}
-        class="border-border bg-surface-raised text-ink h-7 rounded-sm border px-2 font-mono text-sm"
+        class="border-border-hover bg-surface-raised text-ink h-7 rounded-sm border px-2 font-mono text-sm"
       >
         <option value="10">10</option>
         <option value="25">25</option>

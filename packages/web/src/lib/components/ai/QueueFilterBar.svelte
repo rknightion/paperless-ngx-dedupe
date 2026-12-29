@@ -83,7 +83,7 @@
   }
 
   const selectClass =
-    'border-border bg-surface-raised text-ink placeholder:text-muted h-7 rounded-sm border px-2 text-sm';
+    'border-border-hover bg-surface-raised text-ink placeholder:text-muted h-7 rounded-sm border px-2 text-sm';
 </script>
 
 <div class="border-border flex flex-wrap items-end gap-3 border-y py-2">
@@ -100,7 +100,7 @@
         bind:value={localSearch}
         placeholder="Search documents..."
         onkeydown={handleSearchKeydown}
-        class="border-border bg-surface-raised text-ink placeholder:text-muted h-7 rounded-sm border px-2 pl-7 text-sm"
+        class="border-border-hover bg-surface-raised text-ink placeholder:text-muted h-7 rounded-sm border px-2 pl-7 text-sm"
       />
     </div>
   </div>
@@ -172,7 +172,7 @@
       bind:value={localTag}
       placeholder="Filter by tag..."
       onkeydown={handleSearchKeydown}
-      class="border-border bg-surface-raised text-ink placeholder:text-muted h-7 w-36 rounded-sm border px-2 text-sm"
+      class="border-border-hover bg-surface-raised text-ink placeholder:text-muted h-7 w-36 rounded-sm border px-2 text-sm"
     />
   </div>
 </div>
