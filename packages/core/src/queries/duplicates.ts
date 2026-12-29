@@ -6,6 +6,7 @@ import { and, count, desc, asc, eq, gt, gte, lt, lte, or, sql, inArray, ne } fro
 import type { AppDatabase } from '../db/client.js';
 import { recordPairDecisions, listPairDecisions } from '../dedup/pair-decisions.js';
 import { createLogger } from '../logger.js';
+import { getDedupConfig } from '../dedup/config.js';
 import { buildMatchExplanation } from '../dedup/explanations.js';
 import type { GroupStatus } from '../types/enums.js';
 
@@ -589,6 +590,7 @@ function fetchGroupWithMembers(
           };
         }),
         primaryDocumentId,
+        getDedupConfig(db).fuzzySampleSize,
       )
     : null;
 
