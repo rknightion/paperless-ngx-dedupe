@@ -132,6 +132,7 @@
         </button>
       </p>
     {/if}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the diff.) -->
     <div
       role="region"
       aria-labelledby={headingId}

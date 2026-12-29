@@ -450,6 +450,7 @@
         Refresh preview
       </Button>
     {:else if preview}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the plan.) -->
       <div
         role="region"
         aria-label="Deletion plan"
