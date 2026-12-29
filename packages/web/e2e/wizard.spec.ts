@@ -263,10 +263,144 @@ test.describe('Bulk Operations Wizard', () => {
     await expect(executeButton).toBeDisabled();
 
     // Check the confirmation checkbox
-    await page.getByText('I understand this action affects').click();
+    await page.getByLabel(/I understand this action affects/).check();
 
     // Execute should now be enabled
     await expect(executeButton).toBeEnabled();
+  });
+
+  for (const [updated, message] of [
+    [1, /updated 1 of 3 selected groups/i],
+    [0, /0 of 3 selected groups/i],
+  ] as const) {
+    test(`status feedback warns when the wizard updates ${updated} of 3 groups`, async ({
+      page,
+    }) => {
+      seedHighConfidenceGroups();
+      await page.route('**/api/v1/batch/status', (route) =>
+        route.fulfill({ json: { data: { updated } } }),
+      );
+
+      await page.goto('/duplicates/wizard');
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await next.click();
+      await next.click();
+      await next.click();
+      await page.getByLabel('I understand this action affects 3 groups').check();
+      await page.getByRole('button', { name: 'Execute', exact: true }).click();
+
+      await expect(page.getByRole('heading', { name: 'Completed with Warnings' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Operation Complete' })).toHaveCount(0);
+    });
+  }
+
+  test('status feedback surfaces the server conflict and tells the reviewer when to retry', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+    const message = 'A duplicate operation conflicts with this request.';
+    await page.route('**/api/v1/batch/status', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', message, retryable: true } },
+      }),
+    );
+
+    await page.goto('/duplicates/wizard');
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await next.click();
+    await next.click();
+    await page.getByLabel('I understand this action affects 3 groups').check();
+    await page.getByRole('button', { name: 'Execute', exact: true }).click();
+
+    await expect(page.getByRole('alert')).toContainText(message);
+    await expect(page.getByRole('alert')).toContainText(/finish.*try again/i);
+    await expect(page.getByRole('heading', { name: 'Operation Complete' })).toHaveCount(0);
+  });
+
+  test('status selection submits only the groups frozen at confirmation', async ({ page }) => {
+    seedHighConfidenceGroups();
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare("UPDATE duplicate_group SET status = 'ignored' WHERE id = 'wiz-group-c'").run();
+      await page.goto('/duplicates/wizard');
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await next.click();
+      await expect(page.getByText('Selected: 2 of 2')).toBeVisible();
+      await next.click();
+      await page.getByRole('button', { name: /^Ignore All/ }).click();
+      await next.click();
+
+      const confirm = page.getByLabel('I understand this action affects 2 groups');
+      await expect(confirm).toBeEnabled();
+      db.prepare("UPDATE duplicate_group SET status = 'pending' WHERE id = 'wiz-group-c'").run();
+
+      await confirm.check();
+      const batch = page.waitForRequest(
+        (request) => new URL(request.url()).pathname === '/api/v1/batch/status',
+      );
+      await page.getByRole('button', { name: 'Execute', exact: true }).click();
+      const { groupIds, status } = (await batch).postDataJSON();
+      expect({ groupIds: [...groupIds].sort(), status }).toEqual({
+        groupIds: ['wiz-group-a', 'wiz-group-b'],
+        status: 'ignored',
+      });
+      await expect(page.getByRole('heading', { name: 'Operation Complete' })).toBeVisible();
+      expect(
+        db.prepare("SELECT status FROM duplicate_group WHERE id = 'wiz-group-c'").get(),
+      ).toEqual({ status: 'pending' });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('status selection requires fresh review if the group count changed before confirmation', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+    const db = new Database(DB_PATH);
+    try {
+      db.prepare("UPDATE duplicate_group SET status = 'ignored' WHERE id = 'wiz-group-c'").run();
+      await page.goto('/duplicates/wizard');
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await next.click();
+      await expect(page.getByText('Selected: 2 of 2')).toBeVisible();
+      await next.click();
+      db.prepare("UPDATE duplicate_group SET status = 'pending' WHERE id = 'wiz-group-c'").run();
+      await next.click();
+
+      await expect(page.getByRole('alert')).toContainText(/review the groups again/i);
+      await expect(page.getByRole('button', { name: 'Execute', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: 'Review groups again' }).click();
+      await expect(page.getByText('Selected: 3 of 3')).toBeVisible();
+      await expect(page.getByLabel('Include Synthetic Kept Gamma')).toBeVisible();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('status selection exposes one keyboard control per action', async ({ page }) => {
+    await page.goto('/duplicates/wizard');
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await next.click();
+
+    const dismiss = page.getByRole('button', { name: /^Dismiss All/ });
+    const ignore = page.getByRole('button', { name: /^Ignore All/ });
+    const remove = page.getByRole('button', { name: /^Delete Non-Primary Documents/ });
+    await expect(dismiss).toHaveAttribute('aria-pressed', 'true');
+    await dismiss.focus();
+    await page.keyboard.press('Tab');
+    await expect(ignore).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(dismiss).toHaveAttribute('aria-pressed', 'false');
+    await expect(ignore).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Tab');
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
   });
 
   test('wizard shows readable frozen preview before confirmation, matches excluded delete count, and submits that same frozen token', async ({
