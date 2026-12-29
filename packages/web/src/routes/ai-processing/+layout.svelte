@@ -8,8 +8,8 @@
   import { addToast, resetStore } from '$lib/components/ai/AiReviewStore.svelte';
   import {
     AI_PROCESSING_DISCONNECTED_MESSAGE,
-    cancelJobRequest,
     resolveAiProcessingOutcome,
+    runJobControlRequest,
   } from '$lib/job-workflows';
   import { connectJobSSE } from '$lib/sse';
   import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
@@ -26,7 +26,9 @@
   const initialData = untrack(() => data);
 
   // ── SSE State ──
-  let isProcessing = $state(false);
+  let isProcessing = $state(Boolean(initialData.activeJob));
+  let isPaused = $state(initialData.activeJob?.status === 'paused');
+  let pendingControl = $state(false);
   let jobId = $state<string | null>(initialData.activeJob?.id ?? null);
   let jobProgress = $state(initialData.activeJob?.progress ?? 0);
   let jobPhaseProgress = $state<number | undefined>(undefined);
@@ -179,6 +181,7 @@
     connectionWarning = null;
     sseConnection = connectJobSSE(id, {
       onProgress: (d) => {
+        if (d.status) isPaused = d.status === 'paused';
         jobProgress = d.progress;
         jobPhaseProgress = d.phaseProgress;
         jobMessage = d.message ?? '';
@@ -198,6 +201,7 @@
       },
       onComplete: (d) => {
         isProcessing = false;
+        isPaused = false;
         jobId = null;
         jobPhaseProgress = undefined;
         sseConnection = null;
@@ -214,9 +218,11 @@
         refreshAll();
       },
       onDisconnect: () => {
-        isProcessing = false;
-        jobId = null;
-        jobPhaseProgress = undefined;
+        if (!isPaused) {
+          isProcessing = false;
+          jobId = null;
+          jobPhaseProgress = undefined;
+        }
         sseConnection = null;
         jobError = null;
         connectionWarning = AI_PROCESSING_DISCONNECTED_MESSAGE;
@@ -243,6 +249,7 @@
   // ── Action Handlers ──
 
   async function startProcessing(reprocess = false) {
+    if (isProcessing) return;
     isProcessing = true;
     jobProgress = 0;
     jobError = null;
@@ -271,6 +278,7 @@
   }
 
   async function startProcessingWithScope(scope: Record<string, unknown>, label: string) {
+    if (isProcessing) return;
     isProcessing = true;
     jobProgress = 0;
     jobError = null;
@@ -328,13 +336,23 @@
     startProcessing(true);
   }
 
-  async function cancelCurrentJob() {
-    if (!jobId) return;
-    const result = await cancelJobRequest(jobId);
-    if (result.ok) {
-      addToast('success', 'Processing cancelled');
-    } else {
-      addToast('error', result.message);
+  async function controlCurrentJob(action: 'resume' | 'cancel') {
+    const id = jobId;
+    if (!id || pendingControl) return;
+    pendingControl = true;
+    try {
+      const result = await runJobControlRequest(id, action);
+      if (!result.ok) {
+        addToast('error', result.message);
+        return;
+      }
+      addToast('success', action === 'resume' ? 'Processing resumed' : 'Processing cancelled');
+      if (jobId === id) {
+        if (action === 'resume') isPaused = false;
+        if (!sseConnection) connectSSE(id);
+      }
+    } finally {
+      pendingControl = false;
     }
   }
 
@@ -348,7 +366,7 @@
     },
     startProcessing,
     startProcessingWithScope,
-    cancelCurrentJob,
+    cancelCurrentJob: () => controlCurrentJob('cancel'),
   });
 </script>
 
@@ -358,8 +376,19 @@
     <h1 class="text-ink text-2xl font-bold tracking-tight">AI processing</h1>
     <span class="text-muted font-mono text-xs">{page.url.pathname}</span>
     <div class="relative ml-auto flex items-center gap-2">
-      <Button onclick={handleProcessNew} loading={isProcessing} icon={PlayIcon}>
-        {isProcessing ? 'Processing...' : isResumable ? 'Resume' : 'Process new'}
+      <Button
+        onclick={handleProcessNew}
+        loading={isProcessing && !isPaused}
+        disabled={isPaused}
+        icon={PlayIcon}
+      >
+        {isPaused
+          ? 'Paused'
+          : isProcessing
+            ? 'Processing...'
+            : isResumable
+              ? 'Resume'
+              : 'Process new'}
       </Button>
       <div bind:this={scopeMenuContainerRef} class="relative" onfocusout={handleScopeMenuFocusout}>
         <Button
@@ -439,15 +468,42 @@
 
   <!-- Progress Panel -->
   {#if isProcessing}
-    <div class="panel">
-      <div class="flex items-center justify-between">
+    <section class="panel" aria-label="AI processing job">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-sm font-medium">
-          <CircleNotchIcon class="text-accent h-3.5 w-3.5 animate-spin" />
-          <span class="text-ink">Processing documents...</span>
+          {#if isPaused}
+            <PauseIcon class="text-warn h-3.5 w-3.5" aria-hidden="true" />
+          {:else}
+            <CircleNotchIcon class="text-accent h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          {/if}
+          <span class="text-ink" role="status">
+            {isPaused ? 'Processing paused' : 'Processing documents...'}
+          </span>
         </div>
-        <Button variant="outline" size="sm" icon={PauseIcon} onclick={cancelCurrentJob}>
-          Pause
-        </Button>
+        <div class="flex gap-2">
+          {#if isPaused}
+            <Button
+              variant="outline"
+              size="sm"
+              icon={PlayIcon}
+              ariaLabel="Resume AI processing job"
+              disabled={pendingControl}
+              onclick={() => controlCurrentJob('resume')}
+            >
+              Resume
+            </Button>
+          {/if}
+          <Button
+            variant="outline"
+            size="sm"
+            icon={XIcon}
+            ariaLabel="Cancel AI processing job"
+            disabled={!jobId || pendingControl}
+            onclick={() => controlCurrentJob('cancel')}
+          >
+            Cancel
+          </Button>
+        </div>
       </div>
       <div class="mt-3">
         <ProgressBar
@@ -455,9 +511,11 @@
           phaseProgress={jobPhaseProgress}
           message={jobMessage}
           ariaLabel="AI document processing progress"
+          paused={isPaused}
+          animated={!isPaused}
         />
       </div>
-    </div>
+    </section>
   {/if}
 
   <!-- Connection Warning Banner -->
@@ -503,9 +561,9 @@
   <!-- Resume Hint -->
   {#if showResumeHint}
     <div class="border-border bg-surface flex items-start gap-3 border p-3">
-      <span class="status-word text-warn mt-0.5"><span aria-hidden="true">◆</span> PAUSED</span>
+      <span class="status-word text-warn mt-0.5"><span aria-hidden="true">◆</span> CANCELLED</span>
       <div role="status" class="min-w-0 flex-1">
-        <p class="text-ink text-sm font-semibold">Processing paused</p>
+        <p class="text-ink text-sm font-semibold">Processing cancelled</p>
         <p class="text-ink-light mt-0.5 text-sm">
           {stats.unprocessed.toLocaleString()} document{stats.unprocessed === 1 ? '' : 's'} remaining.
           Click "{isResumable ? 'Resume' : 'Process new'}" to continue from where you left off.
