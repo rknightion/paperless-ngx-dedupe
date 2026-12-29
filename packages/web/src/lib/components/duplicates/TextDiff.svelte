@@ -136,7 +136,7 @@
             class="text-ink bg-[color-mix(in_oklab,var(--color-ember)_12%,var(--color-surface))] line-through before:mr-px before:content-['-'] before:select-none"
             >{text}</span
           >{:else if op === 1}<span
-            class="text-ink bg-[color-mix(in_oklab,var(--color-success)_12%,var(--color-surface))] before:mr-px before:content-['+'] before:select-none"
+            class="text-ink bg-[color-mix(in_oklab,var(--color-success)_12%,var(--color-surface))] underline before:mr-px before:content-['+'] before:select-none"
             >{text}</span
           >{:else}{text}{/if}{/each}</pre>
   {/if}

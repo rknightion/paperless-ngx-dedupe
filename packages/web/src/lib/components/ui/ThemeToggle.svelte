@@ -58,3 +58,22 @@
     </button>
   {/each}
 </div>
+
+<style>
+  @media (forced-colors: active) {
+    button {
+      border: 1px solid transparent;
+    }
+
+    button[aria-checked='true'] {
+      forced-color-adjust: none;
+      background-color: Highlight;
+      border-color: Highlight;
+      color: HighlightText;
+    }
+
+    button[aria-checked='true']:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+</style>

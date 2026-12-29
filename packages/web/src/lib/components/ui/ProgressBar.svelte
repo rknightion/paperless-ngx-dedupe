@@ -129,7 +129,7 @@
       {#if isIndeterminate}
         <div
           class="h-full w-full"
-          style="background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-accent) 40%, transparent) 50%, transparent 100%); background-size: 200% 100%; animation: shimmer 1.5s ease-in-out infinite;"
+          style="background: linear-gradient(90deg, transparent 0%, var(--progress-shimmer, color-mix(in oklab, var(--color-accent) 40%, transparent)) 50%, transparent 100%); background-size: 200% 100%; animation: shimmer 1.5s ease-in-out infinite;"
         ></div>
       {:else}
         <div
@@ -143,3 +143,20 @@
     <div class="text-muted mt-1 text-right text-xs">{etaText}</div>
   {/if}
 </div>
+
+<style>
+  @media (forced-colors: active) {
+    [role='progressbar'] {
+      border: 1px solid CanvasText;
+    }
+
+    [role='progressbar'] > div {
+      forced-color-adjust: none;
+      --progress-shimmer: Highlight;
+    }
+
+    [role='progressbar'][aria-valuenow] > div {
+      background-color: Highlight;
+    }
+  }
+</style>
