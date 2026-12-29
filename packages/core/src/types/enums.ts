@@ -1,9 +1,3 @@
-export const ProcessingStatus = {
-  PENDING: 'pending',
-  COMPLETED: 'completed',
-} as const;
-export type ProcessingStatus = (typeof ProcessingStatus)[keyof typeof ProcessingStatus];
-
 export const JobType = {
   SYNC: 'sync',
   ANALYSIS: 'analysis',
@@ -35,18 +29,3 @@ export const GroupStatus = {
 export type GroupStatus = (typeof GroupStatus)[keyof typeof GroupStatus];
 
 export const GROUP_STATUS_VALUES: readonly GroupStatus[] = Object.values(GroupStatus);
-
-export const AiProvider = {
-  OPENAI: 'openai',
-} as const;
-export type AiProvider = (typeof AiProvider)[keyof typeof AiProvider];
-
-export const AiAppliedStatus = {
-  PENDING_REVIEW: 'pending_review',
-  APPLIED: 'applied',
-  REJECTED: 'rejected',
-  PARTIAL: 'partial',
-  FAILED: 'failed',
-  SKIPPED: 'skipped',
-} as const;
-export type AiAppliedStatus = (typeof AiAppliedStatus)[keyof typeof AiAppliedStatus];

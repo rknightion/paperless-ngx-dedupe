@@ -93,8 +93,4 @@ export function createDatabaseWithHandle(path: string): {
   return { db, sqlite };
 }
 
-export function createDatabase(path: string): AppDatabase {
-  return createDatabaseWithHandle(path).db;
-}
-
 export { Database };

@@ -284,35 +284,6 @@ export const paperlessRemoteVersionSchema = z
     updateAvailable: raw.update_available,
   }));
 
-export const connectionTestResultSchema = z
-  .object({
-    success: z.boolean(),
-    version: z.string().optional(),
-    document_count: z.number().optional(),
-    error: z.string().optional(),
-  })
-  .transform((raw) => ({
-    success: raw.success,
-    version: raw.version,
-    documentCount: raw.document_count,
-    error: raw.error,
-  }));
-
-export const paperlessConfigSchema = z
-  .object({
-    url: z.url(),
-    token: z.string().optional(),
-    username: z.string().optional(),
-    password: z.string().optional(),
-    timeout: z.number().optional(),
-    maxRetries: z.number().optional(),
-    readOnly: z.boolean().optional(),
-  })
-  .refine((data) => data.token || (data.username && data.password), {
-    error: 'Either token or both username and password must be provided',
-    path: ['token'],
-  });
-
 export function toPaperlessConfig(appConfig: AppConfig): PaperlessConfig {
   return {
     url: appConfig.PAPERLESS_URL,

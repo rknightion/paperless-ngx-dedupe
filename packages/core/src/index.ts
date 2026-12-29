@@ -85,19 +85,11 @@ export type {
   NewReviewedMutationGroupCheckpoint,
   NewReviewedMutationDocumentCheckpoint,
 } from './schema/types.js';
-export {
-  ProcessingStatus,
-  JobType,
-  JobStatus,
-  GroupStatus,
-  GROUP_STATUS_VALUES,
-  AiProvider,
-  AiAppliedStatus,
-} from './types/enums.js';
+export { JobType, JobStatus, GroupStatus, GROUP_STATUS_VALUES } from './types/enums.js';
 export type { AppConfig } from './config.js';
 
 // Database
-export { createDatabase, createDatabaseWithHandle } from './db/client.js';
+export { createDatabaseWithHandle } from './db/client.js';
 export type { AppDatabase } from './db/client.js';
 export { migrateDatabase } from './db/migrate.js';
 
@@ -195,7 +187,7 @@ export type {
 } from './scheduler/coordinator.js';
 
 // Logger
-export { initLogger, createLogger, getLogger } from './logger.js';
+export { initLogger, createLogger } from './logger.js';
 export type { Logger } from './logger.js';
 
 // Paperless
@@ -208,7 +200,6 @@ export type {
   PaperlessDocumentType,
   PaperlessStatistics,
   PaginatedResponse,
-  ConnectionTestResult,
   DocumentUpdate,
 } from './paperless/types.js';
 export {
@@ -217,8 +208,6 @@ export {
   paperlessCorrespondentSchema,
   paperlessDocumentTypeSchema,
   paperlessStatisticsSchema,
-  connectionTestResultSchema,
-  paperlessConfigSchema,
   paginatedResponseSchema,
   toPaperlessConfig,
 } from './paperless/schemas.js';
@@ -430,7 +419,6 @@ export {
 export {
   getTracer,
   withSpan,
-  withSpanSync,
   syncDocumentsTotal,
   syncRunsTotal,
   analysisRunsTotal,

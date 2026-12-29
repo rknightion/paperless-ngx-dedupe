@@ -42,15 +42,4 @@ export function createLogger(name: string): Logger {
   return rootLogger.child({ module: name });
 }
 
-export function getLogger(): Logger {
-  if (!rootLogger) {
-    rootLogger = pino({
-      level: 'info',
-      timestamp: pino.stdTimeFunctions.isoTime,
-      mixin: otelMixin,
-    });
-  }
-  return rootLogger;
-}
-
 export type { Logger };

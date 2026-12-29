@@ -64,16 +64,6 @@ function makeSnakeCaseDocument(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeSnakeCaseStatistics() {
-  return {
-    documents_total: 42,
-    documents_inbox: 5,
-    inbox_tag: null,
-    document_file_type_count: [],
-    character_count: 100000,
-  };
-}
-
 function makePaginatedResponse(results: unknown[], next: string | null = null, count?: number) {
   return {
     count: count ?? results.length,
@@ -171,7 +161,7 @@ describe('PaperlessClient', () => {
     mockFetch.mockResolvedValueOnce(
       mockResponse(makeSnakeCaseDocument({ id: 7, content: 'Synthetic full text' })),
     );
-    expect(await client.getDocumentContent(7)).toBe('Synthetic full text');
+    expect(await client.getDocument(7)).toMatchObject({ id: 7, content: 'Synthetic full text' });
     expect(new URL(mockFetch.mock.calls[1][0] as string).search).toBe('');
   });
 
@@ -254,17 +244,15 @@ describe('PaperlessClient', () => {
       await (client as any).fetchWithRetry('http://localhost:8000/api/test/');
 
       expect(client.apiVersion).toBe('10');
-      expect(client.paperlessVersion).toBe('3.0.0');
     });
 
-    it('should return null versions when headers are absent', async () => {
+    it('should return a null API version when headers are absent', async () => {
       const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
       mockFetch.mockResolvedValueOnce(mockResponse({ ok: true }));
 
       await (client as any).fetchWithRetry('http://localhost:8000/api/test/');
 
       expect(client.apiVersion).toBeNull();
-      expect(client.paperlessVersion).toBeNull();
     });
 
     it('should only detect version once (from first successful response)', async () => {
@@ -281,7 +269,6 @@ describe('PaperlessClient', () => {
       await (client as any).fetchWithRetry('http://localhost:8000/api/test/');
 
       expect(client.apiVersion).toBe('9');
-      expect(client.paperlessVersion).toBe('2.14.0');
     });
 
     it('should pin Accept header to detected version after first response', async () => {
@@ -702,77 +689,6 @@ describe('PaperlessClient', () => {
       expect((client as any).buildUrl('api/documents/')).toBe(
         'http://localhost:8000/api/documents/',
       );
-    });
-  });
-
-  // ─── testConnection ──────────────────────────────────────────────────
-
-  describe('testConnection', () => {
-    beforeEach(() => {
-      vi.spyOn(PaperlessClient.prototype as any, 'sleep').mockResolvedValue(undefined);
-    });
-
-    it('should return success with documentCount on successful connection', async () => {
-      const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
-
-      const doc = makeSnakeCaseDocument();
-      mockFetch
-        .mockResolvedValueOnce(mockResponse(makeSnakeCaseStatistics()))
-        .mockResolvedValueOnce(mockResponse(makePaginatedResponse([doc], null, 42)));
-
-      const result = await client.testConnection();
-
-      expect(result.success).toBe(true);
-      expect(result.documentCount).toBe(42);
-      // No version headers in mock → falls back to 'unknown'
-      expect(result.version).toBe('unknown');
-    });
-
-    it('should return detected version from X-Version header', async () => {
-      const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'tok' });
-
-      const doc = makeSnakeCaseDocument();
-      mockFetch
-        .mockResolvedValueOnce(
-          mockResponse(makeSnakeCaseStatistics(), 200, {
-            'X-Api-Version': '10',
-            'X-Version': '3.0.0',
-          }),
-        )
-        .mockResolvedValueOnce(mockResponse(makePaginatedResponse([doc], null, 42)));
-
-      const result = await client.testConnection();
-
-      expect(result.success).toBe(true);
-      expect(result.version).toBe('3.0.0');
-    });
-
-    it('should return auth failure on PaperlessAuthError', async () => {
-      const client = new PaperlessClient({ url: 'http://localhost:8000', token: 'badtoken' });
-
-      mockFetch.mockResolvedValueOnce(mockResponse({ detail: 'unauthorized' }, 401));
-
-      const result = await client.testConnection();
-
-      expect(result).toEqual({
-        success: false,
-        error: 'Authentication failed',
-      });
-    });
-
-    it('should return connection failure on PaperlessConnectionError', async () => {
-      const client = new PaperlessClient({
-        url: 'http://localhost:8000',
-        token: 'tok',
-        maxRetries: 0,
-      });
-
-      mockFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
-
-      const result = await client.testConnection();
-
-      expect(result.success).toBe(false);
-      expect(result.error).toMatch(/Connection failed/);
     });
   });
 

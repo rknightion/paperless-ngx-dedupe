@@ -51,26 +51,3 @@ export async function withSpan<T>(
     }
   });
 }
-
-/**
- * Wraps a synchronous function in an OpenTelemetry span.
- */
-export function withSpanSync<T>(
-  name: string,
-  attributes: Record<string, string | number | boolean>,
-  fn: (span: Span) => T,
-): T {
-  return getTracer().startActiveSpan(name, { attributes }, (span) => {
-    try {
-      const result = fn(span);
-      span.setStatus({ code: SpanStatusCode.OK });
-      return result;
-    } catch (error) {
-      span.setStatus({ code: SpanStatusCode.ERROR, message: String(error) });
-      emitExceptionLog(error as Error);
-      throw error;
-    } finally {
-      span.end();
-    }
-  });
-}

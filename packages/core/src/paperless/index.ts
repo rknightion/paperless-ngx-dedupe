@@ -13,7 +13,6 @@ export type {
   PaperlessStoragePath,
   PaperlessRemoteVersion,
   PaginatedResponse,
-  ConnectionTestResult,
 } from './types.js';
 
 export {
@@ -27,8 +26,6 @@ export {
   paperlessStatusSchema,
   paperlessStoragePathSchema,
   paperlessRemoteVersionSchema,
-  connectionTestResultSchema,
-  paperlessConfigSchema,
   paginatedResponseSchema,
   toPaperlessConfig,
 } from './schemas.js';

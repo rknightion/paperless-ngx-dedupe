@@ -6,7 +6,6 @@ import {
   paperlessDocumentTypeSchema,
   paperlessCustomFieldSchema,
   paperlessStatisticsSchema,
-  paperlessConfigSchema,
   paginatedResponseSchema,
   toPaperlessConfig,
 } from '../schemas.js';
@@ -284,40 +283,6 @@ describe('invalid data rejected', () => {
       added: '2024-01-01T00:00:00Z',
     };
     expect(() => paperlessDocumentSchema.parse(input)).toThrow();
-  });
-});
-
-describe('config schema validation', () => {
-  it('token auth passes', () => {
-    const input = { url: 'https://example.com', token: 'abc' };
-    const result = paperlessConfigSchema.parse(input);
-    expect(result.url).toBe('https://example.com');
-    expect(result.token).toBe('abc');
-  });
-
-  it('username+password auth passes', () => {
-    const input = { url: 'https://example.com', username: 'user', password: 'pass' };
-    const result = paperlessConfigSchema.parse(input);
-    expect(result.username).toBe('user');
-    expect(result.password).toBe('pass');
-  });
-
-  it('missing auth rejected', () => {
-    const input = { url: 'https://example.com' };
-    const result = paperlessConfigSchema.safeParse(input);
-    expect(result.success).toBe(false);
-  });
-
-  it('invalid URL rejected', () => {
-    const input = { url: 'not-a-url', token: 'abc' };
-    const result = paperlessConfigSchema.safeParse(input);
-    expect(result.success).toBe(false);
-  });
-
-  it('token-only (no username/password) passes', () => {
-    const input = { url: 'https://example.com', token: 'abc' };
-    const result = paperlessConfigSchema.safeParse(input);
-    expect(result.success).toBe(true);
   });
 });
 
