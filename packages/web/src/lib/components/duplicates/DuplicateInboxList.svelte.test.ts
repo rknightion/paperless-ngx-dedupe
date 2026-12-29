@@ -49,6 +49,31 @@ describe('DuplicateInboxList selection rendering', () => {
     expect(body).not.toContain('aria-label="Select Deleted Group"');
   });
 
+  it('names the member preview for an untitled group', () => {
+    const { body } = render(DuplicateInboxList, {
+      props: {
+        groups: [
+          {
+            ...baseGroup,
+            id: 'group-untitled',
+            memberCount: 1,
+            primaryDocumentTitle: null,
+            status: 'pending',
+          },
+        ],
+        total: 1,
+        limit: 25,
+        offset: 0,
+        paginationMode: 'inbox',
+        selectedIds: new Set<string>(),
+        onselectionchange: () => {},
+        onpreview: () => {},
+      },
+    });
+
+    expect(body).toContain('aria-label="Preview 1 member in untitled group"');
+  });
+
   it('disables select-all when the page only contains deleted rows', () => {
     const { body } = render(DuplicateInboxList, {
       props: {
