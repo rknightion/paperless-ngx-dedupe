@@ -132,7 +132,7 @@
         const outcome = resolveDeletionOutcome(event);
         deletionRun = outcome.deletionRun;
         showRecycleBinPrompt = outcome.openRecycleBinPrompt;
-        if (outcome.outcome === 'completed') {
+        if (outcome.ok) {
           selectedIds = new Set();
         }
         if (outcome.tone !== 'success' || !outcome.openRecycleBinPrompt) {
