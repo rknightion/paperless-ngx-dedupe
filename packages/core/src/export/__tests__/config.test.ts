@@ -91,7 +91,7 @@ describe('exportConfig', () => {
 
     expect(result.dedupConfig).toEqual({ ...DEFAULT_DEDUP_CONFIG, minWords: 42 });
     expect(Object.keys(result.appConfig).some((key) => key.startsWith('dedup.'))).toBe(false);
-    expect(result.version).toBe('1.0');
+    expect(result.version).toBe('1.1');
     expect(result.exportedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 });
@@ -202,6 +202,20 @@ describe('previewConfigImport', () => {
 });
 
 describe('importConfig', () => {
+  it('upgrades a legacy LSH backup but round-trips a later choice of 32 bands', () => {
+    importConfig(db, { ...backup(), dedupConfig: { numPermutations: 256, numBands: 32 } });
+
+    // Check the stored value before a dedup config read could migrate it.
+    expect(getConfig(db)['dedup.numBands']).toBe('42');
+    setDedupConfig(db, { numPermutations: 256, numBands: 32 });
+    const currentBackup = exportConfig(db);
+    expect(currentBackup.dedupConfig.numBands).toBe(32);
+
+    setDedupConfig(db, { numBands: 64 });
+    importConfig(db, currentBackup);
+    expect(getDedupConfig(db)).toMatchObject({ numPermutations: 256, numBands: 32 });
+  });
+
   it('retains deprecated applyConcurrency in imported and exported backups', () => {
     importConfig(db, backup({ 'ai.applyConcurrency': 3 }));
     expect(getConfig(db)['ai.applyConcurrency']).toBe('3');

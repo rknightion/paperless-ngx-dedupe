@@ -16,6 +16,24 @@ beforeEach(async () => {
 });
 
 describe('getDedupConfig', () => {
+  it('migrates the legacy LSH defaults once and keeps a later explicit 32 bands', () => {
+    const updatedAt = '2024-01-01T00:00:00.000Z';
+    db.insert(appConfig)
+      .values([
+        { key: 'dedup.numPermutations', value: '256', updatedAt },
+        { key: 'dedup.numBands', value: '32', updatedAt },
+      ])
+      .run();
+
+    expect(getDedupConfig(db)).toMatchObject({ numPermutations: 256, numBands: 42 });
+    expect(db.select().from(appConfig).all()).toContainEqual(
+      expect.objectContaining({ key: 'dedup.numBands', value: '42' }),
+    );
+
+    setDedupConfig(db, { numBands: 32 });
+    expect(getDedupConfig(db)).toMatchObject({ numPermutations: 256, numBands: 32 });
+  });
+
   it('clamps a stored numBands that exceeds numPermutations', () => {
     const updatedAt = new Date().toISOString();
     db.insert(appConfig)
@@ -125,13 +143,27 @@ describe('setDedupConfig', () => {
     expect(db.select().from(appConfig).all()).toEqual(before);
   });
 
-  it('should write all keys with dedup. prefix', () => {
-    const config = setDedupConfig(db, { numPermutations: 256 });
-    expect(config.numPermutations).toBe(256);
+  it('writes only changed settings with the dedup prefix', () => {
+    const unchanged = {
+      key: 'dedup.minWords',
+      value: '50',
+      updatedAt: '2024-01-01T00:00:00.000Z',
+    };
+    db.insert(appConfig).values(unchanged).run();
 
-    // Read back
-    const readBack = getDedupConfig(db);
-    expect(readBack.numPermutations).toBe(256);
+    setDedupConfig(db, { similarityThreshold: 0.9, minWords: 50 });
+
+    expect(
+      db
+        .select()
+        .from(appConfig)
+        .all()
+        .filter((row) => row.key.startsWith('dedup.')),
+    ).toEqual([
+      unchanged,
+      expect.objectContaining({ key: 'dedup.similarityThreshold', value: '0.9' }),
+    ]);
+    expect(getDedupConfig(db)).toMatchObject({ similarityThreshold: 0.9, minWords: 50 });
   });
 
   it('should merge partial update with existing values', () => {
@@ -211,18 +243,23 @@ describe('setDedupConfig', () => {
     expect(typeof config.similarityThreshold).toBe('number');
   });
 
-  it('should clean up stale confidenceWeightDiscriminative key', () => {
+  it('cleans up the stale confidence weight without losing the migrated weights', () => {
     const now = new Date().toISOString();
     // Simulate a leftover 1.1.0 key
     db.insert(appConfig)
-      .values({
-        key: `${DEDUP_CONFIG_PREFIX}confidenceWeightDiscriminative`,
-        value: '15',
-        updatedAt: now,
-      })
+      .values([
+        { key: 'dedup.confidenceWeightJaccard', value: '50', updatedAt: now },
+        { key: 'dedup.confidenceWeightFuzzy', value: '35', updatedAt: now },
+        { key: 'dedup.confidenceWeightDiscriminative', value: '15', updatedAt: now },
+      ])
       .run();
 
     setDedupConfig(db, { discriminativePenaltyStrength: 50 });
+    expect(getDedupConfig(db)).toMatchObject({
+      confidenceWeightJaccard: 59,
+      confidenceWeightFuzzy: 41,
+      discriminativePenaltyStrength: 50,
+    });
 
     // The old key should have been deleted
     const rows = db
