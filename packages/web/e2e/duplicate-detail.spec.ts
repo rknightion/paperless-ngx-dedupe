@@ -52,6 +52,93 @@ test.describe('Duplicate Detail Page', () => {
     await expect(page.getByRole('button', { name: 'Delete Duplicates' })).toBeVisible();
   });
 
+  for (const [layout, width] of [
+    ['desktop', 1280],
+    ['narrow', 390],
+  ] as const) {
+    test(`comparison keyboard: ${layout} layout follows DOM order and scrolls the OCR diff`, async ({
+      page,
+    }) => {
+      const groupId = seed.groupIds[0];
+      await page.setViewportSize({ width, height: 844 });
+      const lines = 'Synthetic OCR line\n'.repeat(70);
+      await page.route(`**/api/v1/duplicates/${groupId}/content?*`, (route) =>
+        route.fulfill({
+          json: {
+            data: { docA: { fullText: `${lines}Before` }, docB: { fullText: `${lines}After` } },
+          },
+        }),
+      );
+      await page.goto(`/duplicates/${groupId}`);
+
+      const actions = page.getByRole('group', { name: 'Duplicate group actions' });
+      const advance = page.getByRole('checkbox', { name: 'Go to next group after an action' });
+      const actionsBox = (await actions.boundingBox())!;
+      const advanceBox = (await advance.boundingBox())!;
+      if (layout === 'desktop') expect(actionsBox.y).toBeLessThan(advanceBox.y);
+      else expect(actionsBox.y).toBeGreaterThan(advanceBox.y);
+
+      const advanceElement = await advance.elementHandle();
+      expect(
+        await actions.evaluate(
+          (bar, checkbox) =>
+            Boolean(
+              checkbox && bar.compareDocumentPosition(checkbox) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          advanceElement,
+        ),
+        'Group actions must precede comparison controls in the DOM',
+      ).toBe(true);
+      await actions.getByRole('button', { name: 'Delete Duplicates' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(advance).toBeFocused();
+
+      const diff = page.getByRole('region', { name: 'OCR Text Comparison' });
+      await page.getByRole('heading', { name: 'OCR Text Comparison' }).scrollIntoViewIfNeeded();
+      await expect(diff).toContainText('Synthetic OCR line');
+      await page.getByRole('button', { name: 'Delete from Paperless', exact: true }).focus();
+      await page.keyboard.press('Tab');
+      await expect(diff).toBeFocused();
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => diff.evaluate((region) => region.scrollTop)).toBeGreaterThan(0);
+    });
+
+    test(`comparison keyboard: ${layout} deletion plan can be reached and scrolled`, async ({
+      page,
+    }) => {
+      const groupId = seed.groupIds[0];
+      await page.setViewportSize({ width, height: 844 });
+      const nonPrimaryDocuments = Array.from({ length: 40 }, (_, i) => ({
+        documentId: `synthetic-copy-${i}`,
+        paperlessId: 200 + i,
+      }));
+      await page.route('**/api/v1/batch/delete-non-primary/preview', (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              planToken: 'synthetic-keyboard-plan',
+              expiresAt: '2099-01-01T00:00:00Z',
+              groupCount: 1,
+              documentCount: nonPrimaryDocuments.length,
+              groups: [{ groupId, primaryPaperlessId: 101, nonPrimaryDocuments }],
+            },
+          },
+        }),
+      );
+      await page.route('**/api/v1/batch/delete-non-primary', (route) => route.abort());
+      await page.goto(`/duplicates/${groupId}`);
+      await page.getByRole('button', { name: 'Delete Duplicates', exact: true }).press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Delete Non-Primary Documents' });
+      const plan = dialog.getByRole('region', { name: 'Deletion plan' });
+      await expect(plan).toContainText('Documents to remove');
+      await dialog.getByRole('checkbox', { name: 'Copy missing tags', exact: false }).focus();
+      await page.keyboard.press('Tab');
+      await expect(plan).toBeFocused();
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => plan.evaluate((region) => region.scrollTop)).toBeGreaterThan(0);
+    });
+  }
+
   test('members table lists all members', async ({ page }) => {
     const groupId = seed.groupIds[0];
     await page.goto(`/duplicates/${groupId}`);
