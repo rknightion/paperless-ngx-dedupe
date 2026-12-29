@@ -2,6 +2,7 @@
   import { browser } from '$app/env';
   import { page } from '$app/state';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
+  import { MediaQuery } from 'svelte/reactivity';
   import { Button, Select } from '$lib/components';
   import { aiReviewHref } from './document-library-links';
 
@@ -31,6 +32,8 @@
   }
 
   let { items, totalCount, nextCursor, limit, paperlessUrl }: Props = $props();
+  // Match max-lg. Keep explicit semantics until the browser knows the viewport.
+  const stacked = new MediaQuery('(width < 64rem)', true);
   let previousHref = $state('');
   let historyReady = $state(false);
   const HISTORY_KEY = 'paperless-dedupe:document-library-cursor-predecessors';
@@ -103,7 +106,7 @@
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
       <h2 id="document-library-heading" class="text-ink text-lg font-semibold">Documents</h2>
-      <p class="text-muted mt-1 font-mono text-xs tabular-nums">
+      <p id="document-library-summary" class="text-muted mt-1 font-mono text-xs tabular-nums">
         {totalCount.toLocaleString()}
         {totalCount === 1 ? 'document' : 'documents'} in library · newest first
       </p>
@@ -132,7 +135,11 @@
     <!-- Use the row list until there is room for all columns beside the rail. -->
     <div class="border-border bg-surface max-w-full border">
       <!-- Retain table semantics when rows switch to flex, including in WebKit. -->
-      <table role="table" class="w-full text-sm max-lg:block" aria-label="Document library">
+      <table
+        role={stacked.current ? 'table' : undefined}
+        class="w-full text-sm max-lg:block"
+        aria-label="Document library"
+      >
         <thead class="max-lg:sr-only">
           <tr class="border-border-hover bg-surface border-b text-left">
             <th scope="col" class="label-micro bg-surface sticky top-0 z-10 py-1.5 pr-3 pl-6">
@@ -156,7 +163,11 @@
             </th>
           </tr>
         </thead>
-        <tbody role="rowgroup" class="max-lg:block">
+        <tbody
+          role={stacked.current ? 'rowgroup' : undefined}
+          aria-describedby="document-library-summary"
+          class="max-lg:block"
+        >
           {#each items as item (item.id)}
             {const duplicateHref = $derived(duplicatesHref(item))}
             {const groupLabel = $derived(
@@ -167,7 +178,7 @@
               aiReviewHref(item.id, item.aiStatus, returnTarget(), item.aiFailureType),
             )}
             <tr
-              role="row"
+              role={stacked.current ? 'row' : undefined}
               class="border-border hover:bg-canvas-deep border-b max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-1 max-lg:px-3 max-lg:py-2 lg:h-9"
             >
               <th
