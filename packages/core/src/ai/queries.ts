@@ -14,8 +14,8 @@ import {
   aiConfidenceScoreSql,
   aiHistoryDefaultCondition,
   aiHistoryOutcomesCondition,
-  aiQueueFailedCondition,
   aiQueueFailuresCondition,
+  aiRetryableFailureCondition,
   aiReviewCondition,
   buildAiResultFilterConditions,
   isReviewableAiResult,
@@ -856,11 +856,11 @@ export function getAiTabCounts(db: AppDatabase) {
         review: sql<number>`count(*) filter (where ${aiReviewCondition})`,
         history: sql<number>`count(*) filter (where ${aiHistoryDefaultCondition})`,
         failures: sql<number>`count(*) filter (where ${aiQueueFailuresCondition})`,
-        failed: sql<number>`count(*) filter (where ${aiQueueFailedCondition})`,
+        retryableFailures: sql<number>`count(*) filter (where ${aiRetryableFailureCondition})`,
       })
       .from(aiProcessingResult)
       .innerJoin(document, eq(aiProcessingResult.documentId, document.id))
-      .get() ?? { review: 0, history: 0, failures: 0, failed: 0 }
+      .get() ?? { review: 0, history: 0, failures: 0, retryableFailures: 0 }
   );
 }
 

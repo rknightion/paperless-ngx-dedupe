@@ -57,6 +57,8 @@ export const aiReviewCondition = sql`(${appliedStatus} = 'pending_review' OR (${
 /** A failed result that belongs to Queue rather than Review, including legacy failures. */
 export const aiQueueFailedCondition = sql`(${appliedStatus} = 'failed' AND coalesce(${failureType}, '') <> ${reviewConflict})`;
 export const aiQueueFailuresCondition = sql`(${appliedStatus} = 'skipped' OR ${aiQueueFailedCondition})`;
+/** Failures selected by bulk extraction retry; results without suggestions can only be dismissed. */
+export const aiRetryableFailureCondition = sql`(${aiQueueFailedCondition} AND ${failureType} IS NOT 'no_suggestions')`;
 export const aiHistoryOutcomesCondition = sql`${appliedStatus} in ('applied', 'partial', 'reverted', 'rejected')`;
 /** The main History tab includes failures and skips as well as completed review outcomes. */
 export const aiHistoryDefaultCondition = sql`(${aiHistoryOutcomesCondition} OR ${aiQueueFailuresCondition})`;

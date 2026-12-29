@@ -459,7 +459,7 @@
             {data.failed.total} result{data.failed.total === 1 ? '' : 's'} failed during processing.
           </p>
         </div>
-        {#if data.failed.total > 0}
+        {#if data.canRetryFailed}
           <Button
             variant="outline"
             icon={ArrowsClockwiseIcon}
