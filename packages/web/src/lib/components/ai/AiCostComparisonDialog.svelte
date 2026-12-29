@@ -107,7 +107,7 @@
                 </thead>
                 <tbody>
                   {#each group.models as model (model.modelId)}
-                    {@const isCurrent = model.modelId === currentModelId}
+                    {const isCurrent = $derived(model.modelId === currentModelId)}
                     <tr
                       class="border-border border-b last:border-b-0 {isCurrent
                         ? 'bg-selected'

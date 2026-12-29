@@ -282,13 +282,13 @@
   {/if}
 
   {#if data.paginationMode === 'inbox'}
-    {@const counts = data.queueCounts}
-    {@const stats = [
+    {const counts = $derived(data.queueCounts)}
+    {const stats = $derived([
       ['Pending groups', counts.pending],
       ['High confidence groups', counts.highConfidence],
       ['Ambiguous groups', counts.ambiguous],
       ['Deleted groups', counts.deleted],
-    ]}
+    ])}
     <dl
       class="border-border bg-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border lg:grid-cols-4"
     >

@@ -835,9 +835,9 @@
   <!-- Step Indicator -->
   <div class="flex items-center gap-2">
     {#each stepLabels as label, i (i)}
-      {@const stepNum = i + 1}
-      {@const isCompleted = step > stepNum}
-      {@const isCurrent = step === stepNum}
+      {const stepNum = $derived(i + 1)}
+      {const isCompleted = $derived(step > stepNum)}
+      {const isCurrent = $derived(step === stepNum)}
       {#if i > 0}
         <div class="h-px flex-1 {isCompleted ? 'bg-success' : 'bg-border'}"></div>
       {/if}

@@ -170,6 +170,7 @@ test.describe('Documents Page', () => {
       has: page.getByRole('link', { name: 'Open Test Document 6 in Paperless', exact: true }),
     });
     const labels = ['Document', 'Classification', 'OCR', 'Duplicate review', 'AI review', 'Added'];
+    const cdp = await page.context().newCDPSession(page);
 
     for (const width of [320, 768, 1280]) {
       await page.setViewportSize({ width, height: 820 });
@@ -180,6 +181,21 @@ test.describe('Documents Page', () => {
         else await expect(inlineLabel).toBeHidden();
       }
       await expect(row.getByRole('rowheader')).toContainText('Test Document 6');
+
+      // Chromium can flatten an unlabelled tbody even when getByRole finds it.
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      const library = nodes.find(
+        (node) => node.role?.value === 'table' && node.name?.value === 'Document library',
+      );
+      expect(library).toBeDefined();
+      const groups = nodes.filter(
+        (node) => node.parentId === library?.nodeId && node.role?.value === 'rowgroup',
+      );
+      expect(groups).toHaveLength(2);
+      const bodyRows = nodes.filter(
+        (node) => node.parentId === groups[1].nodeId && node.role?.value === 'row',
+      );
+      expect(bodyRows).toHaveLength(await table.getByRole('rowheader').count());
       await expect
         .poll(() =>
           page.evaluate(

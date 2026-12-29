@@ -28,8 +28,7 @@
       <img
         {src}
         alt="Document thumbnail"
-        class="h-full w-full object-cover"
-        class:invisible={loadState === 'loading'}
+        class={['h-full w-full object-cover', { invisible: loadState === 'loading' }]}
         onload={() => (loadState = 'loaded')}
         onerror={() => (loadState = 'error')}
       />
@@ -48,8 +47,7 @@
       <iframe
         {src}
         title="Document preview"
-        class="border-border w-full border"
-        class:invisible={loadState === 'loading'}
+        class={['border-border w-full border', { invisible: loadState === 'loading' }]}
         style="height: 400px;"
         onload={() => (loadState = 'loaded')}
         onerror={() => (loadState = 'error')}

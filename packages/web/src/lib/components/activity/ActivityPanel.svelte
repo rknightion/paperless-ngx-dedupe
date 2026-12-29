@@ -82,10 +82,10 @@
       class="divide-border max-h-[min(24rem,calc(100dvh-6rem))] divide-y overflow-y-auto"
     >
       {#each jobs as job (job.id)}
-        {@const word = jobStatusWord(job)}
-        {@const percent = jobProgressPercent(job.progress)}
-        {@const busy = pendingControl?.id === job.id}
-        {@const controlError = controlErrors.get(job.id)}
+        {const word = $derived(jobStatusWord(job))}
+        {const percent = $derived(jobProgressPercent(job.progress))}
+        {const busy = $derived(pendingControl?.id === job.id)}
+        {const controlError = $derived(controlErrors.get(job.id))}
         <li class="px-4 py-3" data-testid={`activity-job-${job.id}`} data-job-state={job.status}>
           <div class="flex items-baseline justify-between gap-3">
             <div class="flex min-w-0 flex-wrap items-baseline gap-x-3">

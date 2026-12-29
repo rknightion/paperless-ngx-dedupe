@@ -352,7 +352,7 @@
           </thead>
           <tbody>
             {#each data.unprocessed.items as doc (doc.id)}
-              {@const isSelected = selectedDocIds.has(doc.id)}
+              {const isSelected = $derived(selectedDocIds.has(doc.id))}
               <tr
                 class="border-border h-9 border-b transition-colors {isSelected
                   ? 'bg-selected shadow-[inset_2px_0_0_var(--color-accent)]'

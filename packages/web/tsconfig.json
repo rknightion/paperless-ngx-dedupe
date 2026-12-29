@@ -1,6 +1,7 @@
 {
   "extends": "$app/tsconfig",
   "compilerOptions": {
+    "paths": { "$lib/*": ["./src/lib/*"] },
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": ["$app/types", "node"]
