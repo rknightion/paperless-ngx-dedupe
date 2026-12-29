@@ -269,6 +269,57 @@ test.describe('Bulk Operations Wizard', () => {
     await expect(executeButton).toBeEnabled();
   });
 
+  for (const [updated, message] of [
+    [1, /updated 1 of 3 selected groups/i],
+    [0, /0 of 3 selected groups/i],
+  ] as const) {
+    test(`status feedback warns when the wizard updates ${updated} of 3 groups`, async ({
+      page,
+    }) => {
+      seedHighConfidenceGroups();
+      await page.route('**/api/v1/batch/status', (route) =>
+        route.fulfill({ json: { data: { updated } } }),
+      );
+
+      await page.goto('/duplicates/wizard');
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await next.click();
+      await next.click();
+      await next.click();
+      await page.getByLabel('I understand this action affects 3 groups').check();
+      await page.getByRole('button', { name: 'Execute', exact: true }).click();
+
+      await expect(page.getByRole('heading', { name: 'Completed with Warnings' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Operation Complete' })).toHaveCount(0);
+    });
+  }
+
+  test('status feedback surfaces the server conflict and tells the reviewer when to retry', async ({
+    page,
+  }) => {
+    seedHighConfidenceGroups();
+    const message = 'A duplicate operation conflicts with this request.';
+    await page.route('**/api/v1/batch/status', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT', message, retryable: true } },
+      }),
+    );
+
+    await page.goto('/duplicates/wizard');
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await next.click();
+    await next.click();
+    await page.getByLabel('I understand this action affects 3 groups').check();
+    await page.getByRole('button', { name: 'Execute', exact: true }).click();
+
+    await expect(page.getByRole('alert')).toContainText(message);
+    await expect(page.getByRole('alert')).toContainText(/finish.*try again/i);
+    await expect(page.getByRole('heading', { name: 'Operation Complete' })).toHaveCount(0);
+  });
+
   test('wizard shows readable frozen preview before confirmation, matches excluded delete count, and submits that same frozen token', async ({
     page,
   }) => {
