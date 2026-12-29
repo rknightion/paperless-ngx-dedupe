@@ -341,7 +341,7 @@
         <button
           onclick={() => handleStatusFilter(sf.value)}
           aria-pressed={isActive}
-          class="border-border h-[26px] border-l px-3 text-sm transition-colors first:border-l-0 {isActive
+          class="border-border h-[26px] border-l px-3 text-sm transition-colors first:border-l-0 focus-visible:-outline-offset-2 {isActive
             ? 'bg-selected text-ink font-medium'
             : 'text-muted hover:bg-canvas-deep'}"
         >

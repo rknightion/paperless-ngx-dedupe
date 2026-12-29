@@ -16,7 +16,7 @@
   }: Props = $props();
 
   const cell = 'bg-surface px-3 py-3 md:px-5';
-  const linkCell = `${cell} text-accent hover:bg-canvas-deep block`;
+  const linkCell = `${cell} text-accent hover:bg-canvas-deep block focus-visible:-outline-offset-2`;
 </script>
 
 <!-- Divided cells, four at most. The 1px gap over a border-coloured ground is

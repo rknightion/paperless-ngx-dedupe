@@ -418,7 +418,7 @@
       <a
         href="/ai-processing/review?queue=review&limit={data.limit}"
         aria-current={data.queue === 'review' ? 'page' : undefined}
-        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 focus-visible:-outline-offset-2 {data.queue ===
         'review'
           ? 'bg-selected text-ink font-medium'
           : 'text-muted hover:bg-canvas-deep'}"
@@ -428,7 +428,7 @@
       <a
         href="/ai-processing/review?queue=failures&limit={data.limit}"
         aria-current={data.queue === 'failures' ? 'page' : undefined}
-        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 focus-visible:-outline-offset-2 {data.queue ===
         'failures'
           ? 'bg-selected text-ink font-medium'
           : 'text-muted hover:bg-canvas-deep'}"
@@ -438,7 +438,7 @@
       <a
         href="/ai-processing/review?queue=history&limit={data.limit}"
         aria-current={data.queue === 'history' ? 'page' : undefined}
-        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 {data.queue ===
+        class="border-border inline-flex h-[26px] items-center border-l px-3 text-sm first:border-l-0 focus-visible:-outline-offset-2 {data.queue ===
         'history'
           ? 'bg-selected text-ink font-medium'
           : 'text-muted hover:bg-canvas-deep'}"
