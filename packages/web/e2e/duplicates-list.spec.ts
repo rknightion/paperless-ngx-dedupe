@@ -812,6 +812,35 @@ test.describe('Duplicates List Page', () => {
     await expect(page).toHaveURL(/\/duplicates\/[a-zA-Z0-9_-]+\?returnParams=/);
   });
 
+  test('group preview restores focus and opens detail with the current inbox filters', async ({
+    page,
+  }) => {
+    seedCursorInbox();
+    await page.goto('/duplicates?queue=high-confidence&correspondent=Alice%20Corp&limit=2');
+    await page.getByRole('link', { name: 'Next', exact: true }).click();
+    await expect(page).toHaveURL(/cursor=/);
+    const returnQuery = new URL(page.url()).searchParams.toString();
+    const row = page.getByRole('row').nth(1);
+    const trigger = row.getByRole('button', { name: /^Preview .* members? in / });
+    const detailHref = await row.getByRole('link').getAttribute('href');
+    const preview = page.getByRole('dialog');
+
+    await trigger.press('Enter');
+    await expect(preview).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.press('Enter');
+    const openDetail = preview.getByRole('link', { name: 'Open Full Detail' });
+    await expect(openDetail).toHaveAttribute('href', detailHref!);
+    await openDetail.press('Enter');
+    await expect(page.getByRole('link', { name: 'Back to Duplicates' })).toHaveAttribute(
+      'href',
+      `/duplicates?${returnQuery}`,
+    );
+  });
+
   test('filter controls describe only the active dataset mode', async ({ page }) => {
     await page.goto('/duplicates');
     await expect(page.getByLabel('Review queue')).toHaveValue('pending');
