@@ -182,6 +182,57 @@ test.describe('AI and duplicate control names, labels, and disclosure states', (
     });
   }
 
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`native filter fields have contrasting borders in ${scheme}`, async ({ page, seedDB }) => {
+      seedDB();
+      await page.emulateMedia({ colorScheme: scheme });
+
+      for (const [path, labels] of [
+        [
+          '/duplicates?queue=pending',
+          ['Review queue', 'Correspondent', 'Min confidence', 'Max confidence', 'Groups per page'],
+        ],
+        ['/duplicates?status=all', ['Status', 'Sort by']],
+        [
+          '/ai-processing/queue',
+          ['Search documents', 'Sort documents', 'Correspondent', 'Document type', 'Filter by tag'],
+        ],
+      ] as const) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+        for (const label of labels) {
+          const field = page.getByLabel(label, { exact: true });
+          await expect(field).toBeVisible();
+          const { border, fill, surface } = await field.evaluate((element) => {
+            const style = getComputedStyle(element);
+            if (parseFloat(style.borderTopWidth) === 0) throw new Error('Field has no border');
+            let parent = element.parentElement;
+            while (parent) {
+              const background = getComputedStyle(parent).backgroundColor;
+              if (background !== 'rgba(0, 0, 0, 0)') {
+                return {
+                  border: style.borderTopColor,
+                  fill: style.backgroundColor,
+                  surface: background,
+                };
+              }
+              parent = parent.parentElement;
+            }
+            throw new Error('Form surface not found');
+          });
+          expect(
+            contrastRatio(border, fill),
+            `${label} border against field fill`,
+          ).toBeGreaterThanOrEqual(3);
+          expect(
+            contrastRatio(border, surface),
+            `${label} border against surrounding surface`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+  }
+
   test('AI queue filter bar, select-all toggle, and cost comparison dialog have accessible names and labels', async ({
     page,
     seedDB,
