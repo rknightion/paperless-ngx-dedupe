@@ -15,8 +15,10 @@
   import {
     createDeletionPreview,
     formatPlanConflictMessage,
+    formatRetryableJobConflictMessage,
     getDeletionPreviewRemainingMs,
     isDeletionPreviewExpired,
+    isRetryableJobConflict,
     MAX_EXPIRY_TIMER_MS,
     type DuplicateDeletionPreview,
   } from '$lib/duplicate-deletion-preview';
@@ -67,6 +69,7 @@
   let previewLoading = $state(false);
   let previewExpired = $state(false);
   let previewError = $state<string | null>(null);
+  let deleteWarning = $state<string | null>(null);
   let previewGeneration = 0;
   let previewController: AbortController | null = null;
   let deleteProgress = $state<{ progress: number; message: string } | null>(null);
@@ -148,6 +151,7 @@
     preview = null;
     previewExpired = false;
     previewError = null;
+    deleteWarning = null;
     mergeMetadata = false;
   }
 
@@ -165,6 +169,7 @@
     preview = null;
     previewExpired = false;
     previewError = null;
+    deleteWarning = null;
     const generation = ++previewGeneration;
     previewLoading = true;
     const selectedGroup = groupId;
@@ -259,7 +264,7 @@
     }
     const targetGroupId = groupId;
     const planToken = preview.planToken;
-    closeDeleteConfirm();
+    deleteWarning = null;
     deletionUndone = false;
     isUpdating = true;
     feedback = null;
@@ -270,10 +275,16 @@
         body: JSON.stringify({ planToken, confirm: true }),
       });
       const json = await res.json().catch(() => null);
+      if (groupId !== targetGroupId) return;
       if (!res.ok) {
+        if (isRetryableJobConflict(res.status, json?.error)) {
+          deleteWarning = formatRetryableJobConflictMessage(json?.error?.message);
+          isUpdating = false;
+          return;
+        }
         throw new Error(formatPlanConflictMessage(res.status, json?.error?.message));
       }
-      if (groupId !== targetGroupId) return;
+      closeDeleteConfirm();
 
       const jobId = json?.data?.jobId;
       if (jobId) {
@@ -302,6 +313,7 @@
       }
     } catch (e) {
       if (groupId === targetGroupId) {
+        if (showDeleteConfirm) closeDeleteConfirm();
         feedback = { tone: 'error', message: e instanceof Error ? e.message : 'Unknown error' };
         isUpdating = false;
       }
@@ -406,6 +418,7 @@
     !preview ||
     previewExpired ||
     !!previewError}
+  closeDisabled={isUpdating}
   onconfirm={deleteNonPrimary}
   oncancel={closeDeleteConfirm}
   fallbackFocus={actionBar}
@@ -413,10 +426,17 @@
   <div class="mt-4 space-y-3">
     <Checkbox
       checked={mergeMetadata}
-      disabled={previewLoading}
+      disabled={previewLoading || isUpdating}
       label="Copy missing tags and metadata to the kept document"
       onchange={(checked) => void loadDeletePreview(checked)}
     />
+    {#if isUpdating}
+      <p role="status" class="text-muted text-sm">Starting deletion…</p>
+    {:else if deleteWarning && !previewExpired}
+      <p role="alert" class="border-warn bg-warn-light text-warn border px-3 py-2 text-sm">
+        {deleteWarning}
+      </p>
+    {/if}
     {#if previewLoading}
       <p role="status" class="text-muted text-sm">Preparing deletion preview…</p>
     {:else if previewError}

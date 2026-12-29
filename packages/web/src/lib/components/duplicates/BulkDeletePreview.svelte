@@ -5,8 +5,10 @@
   import {
     createDeletionPreview,
     formatPlanConflictMessage,
+    formatRetryableJobConflictMessage,
     getDeletionPreviewRemainingMs,
     isDeletionPreviewExpired,
+    isRetryableJobConflict,
     MAX_EXPIRY_TIMER_MS,
     type DuplicateDeletionPreview,
   } from '$lib/duplicate-deletion-preview';
@@ -34,6 +36,7 @@
   let showConfirm = $state(false);
   let mergeMetadata = $state(false);
   let error = $state<string | null>(null);
+  let warning = $state<string | null>(null);
   let snapshotIds = $state<string[]>([]);
   let wasOpen = $state(false);
   let requestGeneration = 0;
@@ -75,6 +78,7 @@
     expired = false;
     showConfirm = false;
     error = null;
+    warning = null;
     try {
       const result = await createDeletionPreview(ids, {
         mergeMetadata,
@@ -198,6 +202,7 @@
     executing = true;
     showConfirm = false;
     error = null;
+    warning = null;
     try {
       const response = await fetch('/api/v1/batch/delete-non-primary', {
         method: 'POST',
@@ -206,7 +211,11 @@
       });
       const body = await response.json();
       if (!response.ok) {
-        invalidatePlan(formatPlanConflictMessage(response.status, body.error?.message));
+        if (isRetryableJobConflict(response.status, body?.error)) {
+          warning = formatRetryableJobConflictMessage(body?.error?.message);
+          return;
+        }
+        invalidatePlan(formatPlanConflictMessage(response.status, body?.error?.message));
         return;
       }
       onsubmitted(body.data?.jobId);
@@ -254,6 +263,12 @@
         void loadPreview(snapshotIds);
       }}
     />
+
+    {#if warning && !expired}
+      <p role="alert" class="border-warn bg-warn-light text-warn mt-5 border px-3 py-2 text-sm">
+        {warning}
+      </p>
+    {/if}
 
     {#if loading && !preview}
       <p class="text-muted mt-5 text-sm">Preparing exact deletion preview…</p>

@@ -16,6 +16,8 @@
     oncancel: () => void;
     /** Where to return focus if the original trigger is unavailable. */
     fallbackFocus?: HTMLElement | null;
+    /** Prevent dismissal while submitting the action. */
+    closeDisabled?: boolean;
     children?: Snippet;
     confirmDisabled?: boolean;
     /** Why the confirm button is disabled, wired to it with aria-describedby. */
@@ -37,6 +39,7 @@
     onconfirm,
     oncancel,
     fallbackFocus = null,
+    closeDisabled = false,
     children,
     confirmDisabled = false,
     confirmDisabledReason,
@@ -102,12 +105,20 @@
     if (!open) typed = '';
   });
 
+  $effect(() => {
+    if (open && closeDisabled && dialog?.open) dialog.focus();
+  });
+
+  function requestCancel() {
+    if (!closeDisabled) oncancel();
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (!dialog) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      oncancel();
+      requestCancel();
       return;
     }
     if (e.key === 'Tab') {
@@ -118,14 +129,19 @@
   function handleCancel(e: Event) {
     if (e.target !== dialog) return;
     e.preventDefault();
-    oncancel();
+    requestCancel();
   }
 
   function handleNativeClose() {
-    if (!wasOpen) return;
+    if (!wasOpen || !dialog || dialog.open) return;
+    if (open && closeDisabled) {
+      dialog.showModal();
+      dialog.focus();
+      return;
+    }
     wasOpen = false;
     restoreFocusTarget();
-    oncancel();
+    requestCancel();
   }
 
   const confirmClasses = {
@@ -143,7 +159,7 @@
   onclick={(e) => {
     if (e.target === dialog) {
       e.stopPropagation();
-      oncancel();
+      requestCancel();
     }
   }}
   class="border-border-hover bg-surface-raised text-ink rounded-overlay backdrop:bg-inverse/55 m-auto w-[calc(100%-2rem)] max-w-[560px] border p-0 shadow-lg open:animate-[scale-in_var(--duration-base)_var(--ease-standard)]"
@@ -179,8 +195,9 @@
       <button
         bind:this={cancelButton}
         type="button"
-        onclick={oncancel}
-        class="border-border bg-surface text-ink hover:bg-canvas-deep h-7 cursor-pointer rounded-md border px-3 text-sm font-medium"
+        onclick={requestCancel}
+        disabled={closeDisabled}
+        class="border-border bg-surface text-ink hover:bg-canvas-deep h-7 cursor-pointer rounded-md border px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
       >
         Cancel
       </button>
