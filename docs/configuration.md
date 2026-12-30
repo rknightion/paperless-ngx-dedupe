@@ -311,7 +311,8 @@ update if needed; otherwise the update is rejected.
 
 Changing analysis settings or the matching algorithm can make existing results stale. Start
 analysis to rebuild signatures and pending groups with the current settings; this also happens
-for an incremental request. Reviewed groups retain their status. If a stale rebuild is interrupted
+for an incremental request. Analysis also rebuilds when it cannot verify the settings used for
+stored signatures. Reviewed groups retain their status. If a stale rebuild is interrupted
 after it starts rebuilding signatures, the next analysis rebuilds again, even if you revert the settings.
 
 ### Confidence Weights

@@ -136,6 +136,9 @@ curl -X PUT http://localhost:3000/api/v1/config/dedup \
 **Cause:** Documents without usable text or with excluded tags can raise the skipped count. Short
 texts without a stored content hash are also skipped when they fall below `minWords`.
 
+Focus or hover over the skipped count on the dashboard to see the reasons. For short documents,
+the threshold shown is the one used by that analysis. Older results may omit the threshold.
+
 To allow near matches between shorter documents, lower `minWords`:
 
 ```bash
