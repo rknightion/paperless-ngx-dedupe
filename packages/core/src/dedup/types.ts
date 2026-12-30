@@ -100,6 +100,8 @@ export interface AnalysisResult {
   totalDocuments: number;
   documentsAnalyzed: number;
   documentsSkipped: number;
+  /** Word threshold used by this run, absent from older job results. */
+  minWords?: number;
   skipReasons?: {
     excludedByTag: number;
     noContent: number;

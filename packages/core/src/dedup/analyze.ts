@@ -223,6 +223,7 @@ export async function runAnalysis(
       totalDocuments: 0,
       documentsAnalyzed: 0,
       documentsSkipped: 0,
+      minWords: config.minWords,
       isFullRebuild: force,
       signaturesGenerated: 0,
       signaturesReused: 0,

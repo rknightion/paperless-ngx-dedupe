@@ -148,6 +148,7 @@
         totalSuffix,
         groupsSuffix: groupParts.length > 0 ? groupParts.join(', ') : '',
         skipReasons: reasons ?? null,
+        minWords: Number.isInteger(result.minWords) && result.minWords > 0 ? result.minWords : null,
       };
     } catch {
       return null;
@@ -216,7 +217,8 @@
                 {#if analysisParts.skipReasons?.tooShort && analysisParts.skipReasons.tooShort > 0}<p
                     class="mt-1"
                   >
-                    Too few words (&lt;20): {analysisParts.skipReasons.tooShort.toLocaleString()}
+                    Too few words{#if analysisParts.minWords}
+                      (&lt;{analysisParts.minWords}){/if}: {analysisParts.skipReasons.tooShort.toLocaleString()}
                   </p>{/if}
                 {#if analysisParts.skipReasons?.shinglesFailed && analysisParts.skipReasons.shinglesFailed > 0}<p
                     class="mt-1"
