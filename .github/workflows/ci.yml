@@ -94,10 +94,15 @@ jobs:
           fail-on-error: 'false'
 
   e2e-tests:
+    name: e2e-tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      checks: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,10 +149,67 @@ jobs:
       - name: Build packages
         run: just build
 
+      # Each shard runs on its own runner with its own preview server, mock Paperless server and
+      # SQLite file, keeping workers: 1 from playwright.config.ts. Reporter overrides belong here
+      # rather than in just test-e2e so local runs keep their default reporters.
       - name: Run E2E tests
-        run: just test-e2e
+        id: run-e2e
+        run: pnpm --filter @paperless-dedupe/web exec playwright test --shard="$SHARD/3" --reporter=blob,github
         env:
           CI: true
+          SHARD: ${{ matrix.shard }}
+
+      - name: Upload Playwright blob report
+        if: ${{ !cancelled() && steps.run-e2e.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-blob-report-${{ matrix.shard }}
+          path: packages/web/blob-report/
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e-report:
+    needs: [e2e-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-pnpm
+
+      - name: Download E2E blob reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-blob-report-*
+          path: packages/web/blob-report
+          merge-multiple: true
+
+      - name: Merge Playwright reports
+        working-directory: packages/web
+        env:
+          CI: true
+          E2E_TESTS_RESULT: ${{ needs.e2e-tests.result }}
+          EXPECTED_SHARDS: '3'
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/junit.xml
+        run: |
+          shopt -s nullglob
+          zips=(blob-report/*.zip)
+          if (( ${#zips[@]} == 0 )); then
+            echo "No E2E blob reports found to merge"
+            exit 1
+          fi
+          if [[ "$E2E_TESTS_RESULT" == "success" && ${#zips[@]} -ne "$EXPECTED_SHARDS" ]]; then
+            echo "Expected ${EXPECTED_SHARDS} E2E blob reports, found ${#zips[@]}"
+            exit 1
+          fi
+          echo "Merging ${#zips[@]} blob report(s): ${zips[*]}"
+          pnpm exec playwright merge-reports --reporter=html,junit ./blob-report
 
       - name: Slowest end-to-end tests
         if: ${{ !cancelled() }}
@@ -331,18 +393,19 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     if: always()
-    needs: [quality, unit-tests, e2e-tests, docker-build-verify, pr-metadata, zizmor]
+    needs: [quality, unit-tests, e2e-tests, e2e-report, docker-build-verify, pr-metadata, zizmor]
     steps:
       - name: Fail if any required job did not pass
         env:
           QUALITY: ${{ needs.quality.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           E2E_TESTS: ${{ needs.e2e-tests.result }}
+          E2E_REPORT: ${{ needs.e2e-report.result }}
           DOCKER_BUILD_VERIFY: ${{ needs.docker-build-verify.result }}
           ZIZMOR: ${{ needs.zizmor.result }}
         run: |
           for pair in "quality=$QUALITY" "unit-tests=$UNIT_TESTS" "e2e-tests=$E2E_TESTS" \
-                      "docker-build-verify=$DOCKER_BUILD_VERIFY" "zizmor=$ZIZMOR"; do
+                      "e2e-report=$E2E_REPORT" "docker-build-verify=$DOCKER_BUILD_VERIFY" "zizmor=$ZIZMOR"; do
             if [[ "${pair#*=}" != "success" ]]; then
               echo "Required job did not succeed: ${pair}"
               exit 1

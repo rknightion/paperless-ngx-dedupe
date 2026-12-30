@@ -67,8 +67,9 @@ coverage thresholds in `packages/core/src/coverage-thresholds.ts`; run `just cov
 - `just docs-check` checks page kinds, links and `docs.toml` navigation locally using `uv` and the
   `docs-check` pin in `.github/workflows/ci.yml`. It stays outside `just check` so the Node/pnpm
   local gate does not require `uv`; CI's `quality` job runs it.
-- E2E is deliberately outside `check`. CI runs it as a separate `e2e-tests` job, `just build` then
-  `just test-e2e`, because Playwright needs both packages built first.
+- E2E is deliberately outside `check`. CI builds both packages and runs the suite across three
+  `e2e-tests` shards (each with its own server and SQLite file, one worker per shard), then merges
+  their blob reports into HTML and JUnit output in `e2e-report`.
 - `just audit` is advisory: CI runs it `continue-on-error`, so a finding does not block.
 - `just audit-prod` gates: CI fails on a critical advisory in a production dependency.
 - CI's unit-tests job adds coverage and JUnit reporter arguments for artifact upload. Those belong
