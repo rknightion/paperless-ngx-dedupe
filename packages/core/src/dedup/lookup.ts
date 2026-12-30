@@ -82,7 +82,8 @@ function lookupSnapshot(db: AppDatabase, parsed: z.output<typeof similarDocument
     source = signature.signature;
   }
 
-  if (checkAnalysisStaleness(db, config).isStale) return { data: [], compared: 0 };
+  const { lastHash, currentHash } = checkAnalysisStaleness(db, config);
+  if (lastHash !== currentHash) return { data: [], compared: 0 };
 
   const excludedTags = new Set(config.excludedTagNames.map((name) => name.toLowerCase()));
   const rows = db.$client

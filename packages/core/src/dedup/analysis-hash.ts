@@ -63,8 +63,16 @@ export function computeAnalysisConfigHash(config: DedupConfig): string {
 
 /** Persist the config hash after a successful analysis run. */
 export function saveAnalysisConfigHash(db: AppDatabase, hash: string): void {
+  writeAnalysisRecord(db, COMPLETION_PREFIX + hash);
+}
+
+/** Only an empty cache can safely resume signature batches without a completed analysis. */
+export function recordFirstAnalysis(db: AppDatabase, hash: string): void {
+  writeAnalysisRecord(db, `first:${hash}`);
+}
+
+function writeAnalysisRecord(db: AppDatabase, value: string): void {
   const now = new Date().toISOString();
-  const value = COMPLETION_PREFIX + hash;
   db.insert(appConfig)
     .values({ key: HASH_KEY, value, updatedAt: now })
     .onConflictDoUpdate({
@@ -81,14 +89,20 @@ export function clearAnalysisConfigHash(db: AppDatabase): void {
 
 /** Read the hash that was stored at the end of the last analysis run, if still valid. */
 export function getLastAnalysisConfigHash(db: AppDatabase): string | null {
+  return completedHash(readAnalysisRecord(db));
+}
+
+function readAnalysisRecord(db: AppDatabase) {
   const row = db
     .select({ value: appConfig.value })
     .from(appConfig)
     .where(eq(appConfig.key, HASH_KEY))
     .get();
-  return row?.value.startsWith(COMPLETION_PREFIX)
-    ? row.value.slice(COMPLETION_PREFIX.length)
-    : null;
+  return row?.value;
+}
+
+function completedHash(record: string | undefined) {
+  return record?.startsWith(COMPLETION_PREFIX) ? record.slice(COMPLETION_PREFIX.length) : null;
 }
 
 /**
@@ -100,12 +114,18 @@ export function checkAnalysisStaleness(
   config = getDedupConfig(db),
 ): AnalysisStalenessInfo {
   const currentHash = computeAnalysisConfigHash(config);
-  const lastHash = getLastAnalysisConfigHash(db);
+  const record = readAnalysisRecord(db);
+  const lastHash = completedHash(record);
+
+  if (record === `first:${currentHash}`) {
+    return { isStale: false, reason: null, currentHash, lastHash };
+  }
 
   if (lastHash === null) {
     // A first run can commit signature batches before it records lastAnalysisAt.
     const syncRow = db.select({ lastAnalysisAt: syncState.lastAnalysisAt }).from(syncState).get();
     if (
+      record !== undefined ||
       syncRow?.lastAnalysisAt ||
       db.select({ id: documentSignature.documentId }).from(documentSignature).limit(1).get()
     ) {
