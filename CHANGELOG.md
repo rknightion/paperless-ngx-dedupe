@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.4](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.3...v1.9.4) (2026-12-30)
+
+
+### Documentation
+
+* refresh documentation for changes since v1.9.2 ([#1584](https://github.com/rknightion/paperless-ngx-dedupe/issues/1584)) ([ef98cb0](https://github.com/rknightion/paperless-ngx-dedupe/commit/ef98cb0af0531e7c0460d192cef0ade873f7da96))
+
 ## [1.9.3](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.2...v1.9.3) (2026-12-30)
 
 
