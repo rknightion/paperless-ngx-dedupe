@@ -66,8 +66,17 @@ function lookupSnapshot(db: AppDatabase, parsed: z.output<typeof similarDocument
       .get(sourcePaperlessId) as
       | (Pick<SignatureRow, 'signature' | 'numPermutations'> & { algorithmVersion: string })
       | undefined;
-    if (!row)
-      throw new SimilarDocumentNotFoundError('Analysis has not processed this document yet');
+    if (!row) {
+      const document = db.$client
+        .prepare('SELECT processing_status AS status FROM document WHERE paperless_id = ?')
+        .get(sourcePaperlessId) as { status: string | null } | undefined;
+      if (!document) throw new SimilarDocumentNotFoundError('Document not found');
+      throw new SimilarDocumentNotFoundError(
+        document.status === 'completed'
+          ? 'This document has been processed but has no usable MinHash signature'
+          : 'Analysis has not processed this document yet',
+      );
+    }
     algorithmVersion = row.algorithmVersion;
     source = MinHash.deserialize(row.signature, row.numPermutations).signature;
   } else {

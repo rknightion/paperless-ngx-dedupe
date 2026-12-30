@@ -534,8 +534,10 @@ similarity threshold.
 Returns `data: [{ documentId, paperlessId, title, jaccard }]` and `meta: { compared }`.
 Results use the MinHash Jaccard estimate only, ordered by descending score with lower Paperless
 IDs breaking ties. An ID lookup excludes itself and uses its stored signature's permutation count.
-Text is normalized and signed using the current analysis settings. Only stored signatures with the
-same permutation count are compared; missing or malformed signatures are excluded. The request
+Text is normalised and signed using the current analysis settings. Candidates must match the
+source's algorithm version and permutation count. Missing or malformed signatures are excluded.
+If analysis is stale, incomplete or cannot verify the settings used for stored signatures, a valid
+lookup returns no matches and `compared: 0`. Run analysis to refresh the signatures. The request
 streams signatures and keeps only the best requested matches in memory.
 The lookup does not compare candidates with an [excluded tag](configuration.md#deduplication-settings)
 or, in an ID lookup, candidates whose pair with the source was marked as not duplicate. An ID
@@ -543,9 +545,10 @@ lookup can still use a source with an excluded tag. Text lookups do not apply pa
 `compared` counts candidates after these exclusions, before the similarity threshold and limit.
 
 Text too short for the configured minimum word count or n-gram size returns `400 VALIDATION_FAILED`.
-An ID without a usable signature returns `404 NOT_FOUND`; its `error.validationIssues` explains
-that analysis has not processed the document yet. The top-level error message remains the standard
-fixed message. Run sync and analysis first: this endpoint neither fetches from Paperless nor creates
+An ID without a usable signature returns `404 NOT_FOUND`. Check `error.validationIssues` to
+distinguish an unknown ID, a document awaiting analysis and a processed document without a usable
+signature. Short documents can match exactly during analysis without receiving a MinHash signature.
+The top-level error message remains fixed. Lookup neither fetches from Paperless nor stores
 signatures. Existing request body size limits also apply.
 
 A post-consume script can inspect matches after that document has been synced and analysed:
