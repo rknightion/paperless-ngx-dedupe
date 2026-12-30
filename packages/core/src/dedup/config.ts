@@ -66,9 +66,13 @@ function readStoredDedupConfig(db: Pick<AppDatabase, 'select'>): Record<string, 
 }
 
 /** Read effective settings and identify migrations that affect subsequent writes. */
-export function readDedupConfigState(db: AppDatabase) {
+export function readDedupConfigState(db: AppDatabase, { readOnly = false } = {}) {
   let raw = readStoredDedupConfig(db);
-  if (hasLegacyLshBands(raw.numPermutations, raw.numBands) && !(LSH_BANDS_MIGRATION in raw)) {
+  const legacyBands =
+    hasLegacyLshBands(raw.numPermutations, raw.numBands) && !(LSH_BANDS_MIGRATION in raw);
+  if (legacyBands && readOnly) {
+    raw.numBands = UPGRADED_LSH_BANDS;
+  } else if (legacyBands) {
     raw = db.transaction(
       (tx) => {
         // Recheck with the write lock in case a settings save or import won the race.
