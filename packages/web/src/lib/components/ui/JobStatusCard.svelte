@@ -217,8 +217,7 @@
                 {#if analysisParts.skipReasons?.tooShort && analysisParts.skipReasons.tooShort > 0}<p
                     class="mt-1"
                   >
-                    Too few words{#if analysisParts.minWords}
-                      (&lt;{analysisParts.minWords}){/if}: {analysisParts.skipReasons.tooShort.toLocaleString()}
+                    Too few words{analysisParts.minWords ? ` (<${analysisParts.minWords})` : ''}: {analysisParts.skipReasons.tooShort.toLocaleString()}
                   </p>{/if}
                 {#if analysisParts.skipReasons?.shinglesFailed && analysisParts.skipReasons.shinglesFailed > 0}<p
                     class="mt-1"
