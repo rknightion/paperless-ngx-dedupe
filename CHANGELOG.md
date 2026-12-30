@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.2](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.1...v1.9.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **settings:** select Automation on fragment navigation and announce missing model IDs ([#1574](https://github.com/rknightion/paperless-ngx-dedupe/issues/1574)) ([ef7df4e](https://github.com/rknightion/paperless-ngx-dedupe/commit/ef7df4ef461a1b406f22dac3ba0faded3cc32262))
+
 ## [1.9.1](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.0...v1.9.1) (2026-12-29)
 
 
