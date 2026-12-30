@@ -6,12 +6,16 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { appConfig, syncState } from '../schema/sqlite/app.js';
+import { documentSignature } from '../schema/sqlite/documents.js';
 import { getDedupConfig } from './config.js';
 import { ALGORITHM_VERSION } from './types.js';
 import type { AppDatabase } from '../db/client.js';
 import type { DedupConfig } from './types.js';
 
 const HASH_KEY = 'dedup.lastAnalysisConfigHash';
+// A legacy writer could stamp the current hash over signatures from several configurations.
+// Version the completion record, not the config digest or the MinHash algorithm.
+const COMPLETION_PREFIX = 'v2:';
 
 /**
  * Fields that affect analysis results. Changing any of these means existing
@@ -60,11 +64,12 @@ export function computeAnalysisConfigHash(config: DedupConfig): string {
 /** Persist the config hash after a successful analysis run. */
 export function saveAnalysisConfigHash(db: AppDatabase, hash: string): void {
   const now = new Date().toISOString();
+  const value = COMPLETION_PREFIX + hash;
   db.insert(appConfig)
-    .values({ key: HASH_KEY, value: hash, updatedAt: now })
+    .values({ key: HASH_KEY, value, updatedAt: now })
     .onConflictDoUpdate({
       target: appConfig.key,
-      set: { value: hash, updatedAt: now },
+      set: { value, updatedAt: now },
     })
     .run();
 }
@@ -81,7 +86,9 @@ export function getLastAnalysisConfigHash(db: AppDatabase): string | null {
     .from(appConfig)
     .where(eq(appConfig.key, HASH_KEY))
     .get();
-  return row?.value ?? null;
+  return row?.value.startsWith(COMPLETION_PREFIX)
+    ? row.value.slice(COMPLETION_PREFIX.length)
+    : null;
 }
 
 /**
@@ -96,10 +103,12 @@ export function checkAnalysisStaleness(
   const lastHash = getLastAnalysisConfigHash(db);
 
   if (lastHash === null) {
-    // No hash stored yet — check if analysis has ever run
+    // A first run can commit signature batches before it records lastAnalysisAt.
     const syncRow = db.select({ lastAnalysisAt: syncState.lastAnalysisAt }).from(syncState).get();
-    if (syncRow?.lastAnalysisAt) {
-      // Analysis predates hash tracking or a stale rebuild did not finish.
+    if (
+      syncRow?.lastAnalysisAt ||
+      db.select({ id: documentSignature.documentId }).from(documentSignature).limit(1).get()
+    ) {
       return { isStale: true, reason: 'config_changed', currentHash, lastHash };
     }
     // Never analyzed — nothing is stale
