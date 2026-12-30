@@ -116,11 +116,42 @@ test.describe('Settings Page', () => {
 
       await page.locator('#ai-model').fill('   ');
       await page.getByRole('button', { name: 'Save AI Configuration' }).click();
-      await expect(page.getByText('Model ID is required')).toBeVisible();
+      const modelError = page.locator('#ai-model-error');
+      await expect(modelError).toBeVisible();
+      await expect(modelError).toHaveText('Model ID is required');
     } finally {
       await request.put('/api/v1/ai/config', { data: original });
     }
   });
+
+  for (const action of ['Save AI Configuration', 'Test AI Connection']) {
+    test(`announces a missing Model ID on ${action}`, async ({ page }) => {
+      const actionRequests: string[] = [];
+      await page.route('**/api/v1/ai/**', async (route) => {
+        if (route.request().method() === 'GET') return route.continue();
+        actionRequests.push(route.request().url());
+        return route.abort();
+      });
+      await page.goto('/settings');
+      await page.getByRole('tab', { name: 'AI Processing' }).click();
+      const model = page.getByRole('textbox', { name: 'Model ID', exact: true });
+      const button = page.getByRole('button', { name: action, exact: true });
+      const alert = page.getByRole('alert').filter({ hasText: 'Model ID is required' });
+
+      await model.fill('   ');
+      await expect(alert).toHaveCount(0);
+      await button.click();
+      await expect(model).toHaveAttribute('aria-invalid', 'true');
+      await expect(model).toHaveAccessibleDescription(/Model ID is required/);
+      await expect(alert).toHaveCount(1);
+      await expect(button).toBeFocused();
+
+      await model.fill('synthetic-model');
+      await expect(model).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(alert).toHaveCount(0);
+      expect(actionRequests).toEqual([]);
+    });
+  }
 
   test('AI connection test announces success and redacted failure category in live region', async ({
     page,
@@ -221,6 +252,50 @@ test.describe('Settings Page', () => {
     const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
     await expect(panel).toHaveAttribute('id', 'automation');
     await expect(panel.getByRole('region', { name: 'Automation schedules' })).toBeVisible();
+  });
+
+  test('opens the Automation fragment on direct load and refresh', async ({ page }) => {
+    await page.goto('/settings#automation');
+    const automation = page.getByRole('tab', { name: 'Automation', exact: true });
+    const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+
+    await automation.press('Home');
+    const connection = page.getByRole('tab', { name: 'Connection', exact: true });
+    await expect(connection).toBeFocused();
+    await expect(connection).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeHidden();
+
+    await page.reload();
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+  });
+
+  test('reopens the Automation fragment on forward navigation', async ({ page }) => {
+    await page.goto('/settings');
+    const dedup = page.getByRole('tab', { name: 'Deduplication' });
+    const automation = page.getByRole('tab', { name: 'Automation', exact: true });
+    const panel = page.getByRole('tabpanel', { name: 'Automation', exact: true });
+    await dedup.click();
+    await page.getByRole('button', { name: 'Show Advanced Settings' }).click();
+    const link = page.getByRole('link', { name: 'Automation', exact: true });
+    await link.click();
+    await expect(page).toHaveURL('/settings#automation');
+
+    await page.goBack();
+    await expect(page).toHaveURL('/settings');
+    await dedup.click();
+    await expect(panel).toBeHidden();
+
+    await page.goForward();
+    await expect(page).toHaveURL('/settings#automation');
+    await expect(automation).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+
+    await dedup.click();
+    await link.press('Enter');
+    await expect(panel).toBeVisible();
   });
 
   for (const aliasesEnabled of [true, false]) {

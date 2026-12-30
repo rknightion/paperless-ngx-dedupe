@@ -2,6 +2,7 @@
   import PrimaryStrategySelect from '$lib/components/duplicates/PrimaryStrategySelect.svelte';
   import { tick, untrack } from 'svelte';
   import { refreshAll } from '$app/navigation';
+  import { page } from '$app/state';
   import {
     Button,
     Checkbox,
@@ -73,6 +74,11 @@
   type SettingsSection = 'connection' | 'automation' | 'dedup' | 'ai' | 'accessibility' | 'system';
   let activeSettingsSection = $state<SettingsSection>('connection');
   let settingsTabsHeight = $state(0);
+  const settingsFragment = $derived(page.url.hash);
+
+  $effect(() => {
+    if (settingsFragment === '#automation') activeSettingsSection = 'automation';
+  });
 
   const initialDedup = untrack(() => data.dedupConfig);
 
@@ -158,7 +164,7 @@
 
   let isSavingAi = $state(false);
   let aiSaveStatus = $state<{ type: 'success' | 'error'; message: string } | null>(null);
-  let aiModelError = $state<string | null>(null);
+  let aiModelError = $state<{ message: string } | null>(null);
   let isTestingAi = $state(false);
   let aiTestStatus = $state<{
     type: 'success' | 'error';
@@ -466,7 +472,7 @@
     aiSaveStatus = null;
     const trimmedModel = aiModel.trim();
     if (!trimmedModel) {
-      aiModelError = 'Model ID is required';
+      aiModelError = { message: 'Model ID is required' };
       isSavingAi = false;
       return;
     }
@@ -581,14 +587,14 @@
   }
 
   async function testAiProviderConnection() {
+    aiTestStatus = null;
     const trimmedModel = aiModel.trim();
     if (!trimmedModel) {
-      aiModelError = 'Model ID is required';
+      aiModelError = { message: 'Model ID is required' };
       return;
     }
     aiModelError = null;
     isTestingAi = true;
-    aiTestStatus = null;
     try {
       const res = await fetch('/api/v1/ai/test-connection', {
         method: 'POST',
@@ -1207,12 +1213,18 @@
             required
             maxlength={200}
             bind:value={aiModel}
-            error={aiModelError ?? undefined}
+            error={aiModelError?.message}
             hint="Choose a preset or enter any model ID supported by your endpoint."
             oninput={() => {
               if (aiModelError && aiModel.trim()) aiModelError = null;
             }}
           />
+        </div>
+        <!-- The inline error describes the field on focus; key the live text so retries announce it again. -->
+        <div role="alert" class="sr-only">
+          {#if aiModelError}
+            {#key aiModelError}<span>{aiModelError.message}</span>{/key}
+          {/if}
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <Button
