@@ -381,9 +381,9 @@ jobs:
           path: packages/web/build/**/*.map
           retention-days: 90
 
-  # One job for the pull request checks that need no build: the backlog/ freeze and the privacy
-  # sweep. actionlint and zizmor have their own jobs, and ac-evidence runs in pr-metadata.yml because it
-  # reads the pull request body. Check run: `pr-metadata / PR metadata`.
+  # One job for the pull request checks that need no build: privacy sweep, actionlint, enforcing
+  # Zizmor with annotations, and read-only dependency review. ac-evidence runs in pr-metadata.yml
+  # because it reads the pull request body. Check run: `pr-metadata / PR metadata`.
   pr-metadata:
     if: github.event_name == 'pull_request'
     permissions:
@@ -393,16 +393,22 @@ jobs:
     uses: rknightion/.github/.github/workflows/pr-metadata.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
     with:
       runs-on: ubuntu-26.04
-      check-actionlint: false
-      check-zizmor: false
+      skip-docs-only-lint: true
+      skip-actionlint-without-workflow-changes: true
+      check-privacy: true
+      check-actionlint: true
+      check-zizmor: true
+      check-dependency-review: true
 
   # Single required status check: every always-on job must report success; skipped fails the gate.
   # On a push to the default branch, unit-tests, e2e-tests and e2e-report may be skipped only when
   # changes succeeded and reported tested_tree=true. Pull request-only jobs must also report success
   # on pull requests. Main-only publish jobs are not dependencies. Renovate automerge waits for
   # this check to go green.
-  # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
+  # Pull requests run enforcing Zizmor with annotations inside pr-metadata; keep this
+  # push caller on main so Code Scanning continues receiving Zizmor SARIF uploads.
   zizmor:
+    if: github.event_name == 'push'
     permissions:
       contents: read
       security-events: write
@@ -432,12 +438,21 @@ jobs:
           ZIZMOR: ${{ needs.zizmor.result }}
         run: |
           for pair in "changes=$CHANGES" "quality=$QUALITY" \
-                      "docker-build-verify=$DOCKER_BUILD_VERIFY" "zizmor=$ZIZMOR"; do
+                      "docker-build-verify=$DOCKER_BUILD_VERIFY"; do
             if [[ "${pair#*=}" != "success" ]]; then
               echo "Required job did not succeed: ${pair}"
               exit 1
             fi
           done
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ "$ZIZMOR" != "skipped" ]]; then
+              echo "zizmor: ${ZIZMOR}; expected skipped on a pull request"
+              exit 1
+            fi
+          elif [[ "$ZIZMOR" != "success" ]]; then
+            echo "Required job did not succeed: zizmor=${ZIZMOR}"
+            exit 1
+          fi
           if [[ "$TESTED_TREE" != "true" && "$TESTED_TREE" != "false" ]]; then
             echo "changes gave no tested_tree verdict: '${TESTED_TREE}'"
             exit 1
