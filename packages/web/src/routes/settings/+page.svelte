@@ -76,9 +76,12 @@
   let settingsTabsHeight = $state(0);
   const settingsFragment = $derived(page.url.hash);
 
-  $effect(() => {
-    if (settingsFragment === '#automation') activeSettingsSection = 'automation';
-  });
+  function selectSettingsFragment(hash: string) {
+    if (hash === '#automation') activeSettingsSection = 'automation';
+  }
+
+  // Direct loads and client-side navigation can arrive without a native hashchange.
+  $effect(() => selectSettingsFragment(settingsFragment));
 
   const initialDedup = untrack(() => data.dedupConfig);
 
@@ -716,6 +719,9 @@
     }
   }
 </script>
+
+<!-- Rapid Back/Forward can return to the same derived hash before the router publishes the intermediate URL. -->
+<svelte:window onhashchange={() => selectSettingsFragment(window.location.hash)} />
 
 <svelte:head>
   <title>Settings - Paperless NGX Dedupe</title>

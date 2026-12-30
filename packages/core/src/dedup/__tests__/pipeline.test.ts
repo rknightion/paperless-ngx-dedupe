@@ -579,6 +579,57 @@ describe('runAnalysis pipeline', () => {
     },
   );
 
+  it.each(['interrupted first run', 'overwritten legacy hash'])(
+    'recovers incompatible signatures after an %s on ordinary analysis',
+    async (scenario) => {
+      const text = generateText('synthetic invoice payment monthly services', 12);
+      setDedupConfig(db, { ngramSize: 2, minWords: 10, numPermutations: 64, numBands: 16 });
+      seedDocument(db, 1, 'Original', text);
+      if (scenario === 'interrupted first run') {
+        await expect(
+          runAnalysis(db, {
+            onProgress: async (_, message) => {
+              if (message?.startsWith('Processing signatures:'))
+                throw new Error('First batch written');
+            },
+          }),
+        ).rejects.toThrow('First batch written');
+      } else {
+        await runAnalysis(db);
+      }
+      const old = db.select().from(documentSignature).get()!.minhashSignature;
+      setDedupConfig(db, { ngramSize: 4 });
+      const copy = seedDocument(db, 2, 'Copy', text);
+      const current = new MinHash(64);
+      current.update(textToShingles(text, 4, 10)!);
+      expect(old).not.toEqual(current.serialize());
+      if (scenario === 'overwritten legacy hash') {
+        db.insert(documentSignature)
+          .values({
+            documentId: copy,
+            algorithmVersion: ALGORITHM_VERSION,
+            minhashSignature: current.serialize(),
+            numPermutations: 64,
+            createdAt: '2026-01-01',
+          })
+          .run();
+        db.update(document).set({ processingStatus: 'completed' }).run();
+        db.update(appConfig)
+          .set({ value: checkAnalysisStaleness(db).currentHash })
+          .where(eq(appConfig.key, 'dedup.lastAnalysisConfigHash'))
+          .run();
+      }
+      expect.soft(findSimilarDocuments(db, { text })).toEqual({ data: [], compared: 0 });
+      expect
+        .soft(await runAnalysis(db))
+        .toMatchObject({ isFullRebuild: true, signaturesGenerated: 2, signaturesReused: 0 });
+      expect(
+        findSimilarDocuments(db, { text, minSimilarity: 1 }).data.map((row) => row.paperlessId),
+      ).toEqual([1, 2]);
+      expect(await runAnalysis(db)).toMatchObject({ isFullRebuild: false, signaturesGenerated: 0 });
+    },
+  );
+
   it('rebuilds signatures again when settings are reverted after an interrupted rebuild', async () => {
     const base = { ngramSize: 3, numPermutations: 64, numBands: 16, minWords: 12 };
     setDedupConfig(db, base);

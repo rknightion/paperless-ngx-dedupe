@@ -3,8 +3,10 @@ import { createDatabaseWithHandle, type AppDatabase } from '../../db/client.js';
 import { migrateDatabase } from '../../db/migrate.js';
 import { document, documentContent, documentSignature } from '../../schema/sqlite/documents.js';
 import { normalizeText } from '../../sync/normalize.js';
+import { computeAnalysisConfigHash, saveAnalysisConfigHash } from '../analysis-hash.js';
+import { ALGORITHM_VERSION } from '../types.js';
 import { runAnalysis } from '../analyze.js';
-import { setDedupConfig } from '../config.js';
+import { getDedupConfig, setDedupConfig } from '../config.js';
 import {
   SimilarDocumentValidationError,
   SimilarDocumentNotFoundError,
@@ -38,7 +40,7 @@ function seedIdenticalSignatures(db: AppDatabase, tagsById: Record<number, strin
       .values({
         documentId,
         minhashSignature: signature.serialize(),
-        algorithmVersion: 'synthetic',
+        algorithmVersion: ALGORITHM_VERSION,
         numPermutations,
         createdAt: '2026-01-01',
       })
@@ -105,6 +107,7 @@ it('orders a streamed set by score, applies the requested limit and ignores inco
         )
         .run(`sig-${id}`, `rank-${id}`, Buffer.from(values.buffer), size);
     }
+    saveAnalysisConfigHash(db, computeAnalysisConfigHash(getDedupConfig(db)));
     const result = findSimilarDocuments(db, { paperlessId: 65, minSimilarity: 0.5, limit: 3 });
     expect(result.compared).toBe(64);
     expect(result.data.map(({ paperlessId, jaccard }) => ({ paperlessId, jaccard }))).toEqual([
@@ -128,6 +131,7 @@ it('omits candidates carrying an excluded tag in text and ID lookups', async () 
     await migrateDatabase(sqlite);
     seedIdenticalSignatures(db, { 2: ['ÄRCHIVE, KEEP'], 3: ['Ärchive, Keep'], 4: ['ärchive'] });
     setDedupConfig(db, { excludedTagNames: ['ärchive, keep'] });
+    saveAnalysisConfigHash(db, computeAnalysisConfigHash(getDedupConfig(db)));
 
     for (const input of [{ text: lookupText }, { paperlessId: 2 }]) {
       const result = findSimilarDocuments(db, { ...input, minSimilarity: 1 });
@@ -144,6 +148,7 @@ it('omits remembered not-duplicate pairs only in ID lookups', async () => {
   try {
     await migrateDatabase(sqlite);
     seedIdenticalSignatures(db);
+    saveAnalysisConfigHash(db, computeAnalysisConfigHash(getDedupConfig(db)));
     recordPairDecisions(db, [2, 1], 'manual');
     recordPairDecisions(db, [2, 3], 'manual');
     recordPairDecisions(db, [1, 4], 'manual');
@@ -155,6 +160,83 @@ it('omits remembered not-duplicate pairs only in ID lookups', async () => {
     const byText = findSimilarDocuments(db, { text: lookupText, minSimilarity: 1 });
     expect(byText.data.map((row) => row.paperlessId)).toEqual([1, 2, 3, 4]);
     expect(byText.compared).toBe(4);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('compares pasted text only with current algorithms and IDs only with their own version', async () => {
+  const { db, sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    await migrateDatabase(sqlite);
+    seedIdenticalSignatures(db);
+    saveAnalysisConfigHash(db, computeAnalysisConfigHash(getDedupConfig(db)));
+    sqlite.exec(
+      "UPDATE document_signature SET algorithm_version = 'older' WHERE document_id IN ('doc-1', 'doc-2')",
+    );
+    const before = sqlite.prepare('SELECT total_changes()').get();
+    expect(
+      findSimilarDocuments(db, { text: lookupText }).data.map((row) => row.paperlessId),
+    ).toEqual([3, 4]);
+    expect(findSimilarDocuments(db, { paperlessId: 1 }).data.map((row) => row.paperlessId)).toEqual(
+      [2],
+    );
+    expect(sqlite.prepare('SELECT total_changes()').get()).toEqual(before);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('does not compare pasted text or IDs after a shingle-size change until analysis finishes', async () => {
+  const { db, sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    await migrateDatabase(sqlite);
+    seedIdenticalSignatures(db);
+    for (const { id } of db.select().from(document).all()) {
+      db.insert(documentContent)
+        .values({ documentId: id, fullText: lookupText, ...normalizeText(lookupText) })
+        .run();
+    }
+    await runAnalysis(db);
+    setDedupConfig(db, { ngramSize: 3 });
+    const check = () => {
+      const before = sqlite.prepare('SELECT total_changes()').get();
+      for (const input of [{ text: lookupText }, { paperlessId: 1 }]) {
+        expect(findSimilarDocuments(db, input)).toEqual({ data: [], compared: 0 });
+      }
+      expect(sqlite.prepare('SELECT total_changes()').get()).toEqual(before);
+    };
+    check();
+    let checked = false;
+    await runAnalysis(db, {
+      onProgress: async (_, message) => {
+        if (message?.startsWith('Processing signatures:')) {
+          check();
+          checked = true;
+        }
+      },
+    });
+    expect(checked).toBe(true);
+    expect(
+      findSimilarDocuments(db, { text: lookupText, minSimilarity: 1 }).data.map(
+        (row) => row.paperlessId,
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('reads legacy band settings without migrating them during lookup', async () => {
+  const { db, sqlite } = createDatabaseWithHandle(':memory:');
+  try {
+    await migrateDatabase(sqlite);
+    sqlite.exec(
+      `INSERT INTO app_config (key, value, updated_at) VALUES ('dedup.numPermutations','256','2026-01-01'), ('dedup.numBands','32','2026-01-01')`,
+    );
+    const before = sqlite.prepare('SELECT total_changes()').get();
+    findSimilarDocuments(db, { text: lookupText.repeat(30) });
+    expect(sqlite.prepare('SELECT total_changes()').get()).toEqual(before);
   } finally {
     sqlite.close();
   }

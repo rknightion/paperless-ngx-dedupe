@@ -6,12 +6,16 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { appConfig, syncState } from '../schema/sqlite/app.js';
+import { documentSignature } from '../schema/sqlite/documents.js';
 import { getDedupConfig } from './config.js';
 import { ALGORITHM_VERSION } from './types.js';
 import type { AppDatabase } from '../db/client.js';
 import type { DedupConfig } from './types.js';
 
 const HASH_KEY = 'dedup.lastAnalysisConfigHash';
+// A legacy writer could stamp the current hash over signatures from several configurations.
+// Version the completion record, not the config digest or the MinHash algorithm.
+const COMPLETION_PREFIX = 'v2:';
 
 /**
  * Fields that affect analysis results. Changing any of these means existing
@@ -59,12 +63,21 @@ export function computeAnalysisConfigHash(config: DedupConfig): string {
 
 /** Persist the config hash after a successful analysis run. */
 export function saveAnalysisConfigHash(db: AppDatabase, hash: string): void {
+  writeAnalysisRecord(db, COMPLETION_PREFIX + hash);
+}
+
+/** Only an empty cache can safely resume signature batches without a completed analysis. */
+export function recordFirstAnalysis(db: AppDatabase, hash: string): void {
+  writeAnalysisRecord(db, `first:${hash}`);
+}
+
+function writeAnalysisRecord(db: AppDatabase, value: string): void {
   const now = new Date().toISOString();
   db.insert(appConfig)
-    .values({ key: HASH_KEY, value: hash, updatedAt: now })
+    .values({ key: HASH_KEY, value, updatedAt: now })
     .onConflictDoUpdate({
       target: appConfig.key,
-      set: { value: hash, updatedAt: now },
+      set: { value, updatedAt: now },
     })
     .run();
 }
@@ -76,12 +89,20 @@ export function clearAnalysisConfigHash(db: AppDatabase): void {
 
 /** Read the hash that was stored at the end of the last analysis run, if still valid. */
 export function getLastAnalysisConfigHash(db: AppDatabase): string | null {
+  return completedHash(readAnalysisRecord(db));
+}
+
+function readAnalysisRecord(db: AppDatabase) {
   const row = db
     .select({ value: appConfig.value })
     .from(appConfig)
     .where(eq(appConfig.key, HASH_KEY))
     .get();
-  return row?.value ?? null;
+  return row?.value;
+}
+
+function completedHash(record: string | undefined) {
+  return record?.startsWith(COMPLETION_PREFIX) ? record.slice(COMPLETION_PREFIX.length) : null;
 }
 
 /**
@@ -93,13 +114,21 @@ export function checkAnalysisStaleness(
   config = getDedupConfig(db),
 ): AnalysisStalenessInfo {
   const currentHash = computeAnalysisConfigHash(config);
-  const lastHash = getLastAnalysisConfigHash(db);
+  const record = readAnalysisRecord(db);
+  const lastHash = completedHash(record);
+
+  if (record === `first:${currentHash}`) {
+    return { isStale: false, reason: null, currentHash, lastHash };
+  }
 
   if (lastHash === null) {
-    // No hash stored yet — check if analysis has ever run
+    // A first run can commit signature batches before it records lastAnalysisAt.
     const syncRow = db.select({ lastAnalysisAt: syncState.lastAnalysisAt }).from(syncState).get();
-    if (syncRow?.lastAnalysisAt) {
-      // Analysis predates hash tracking or a stale rebuild did not finish.
+    if (
+      record !== undefined ||
+      syncRow?.lastAnalysisAt ||
+      db.select({ id: documentSignature.documentId }).from(documentSignature).limit(1).get()
+    ) {
       return { isStale: true, reason: 'config_changed', currentHash, lastHash };
     }
     // Never analyzed — nothing is stale

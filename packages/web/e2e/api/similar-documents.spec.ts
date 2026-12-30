@@ -1,5 +1,10 @@
 import { test, expect, DB_PATH } from '../fixtures/test-app';
-import Database from 'better-sqlite3';
+import {
+  computeAnalysisConfigHash,
+  createDatabaseWithHandle,
+  getDedupConfig,
+  saveAnalysisConfigHash,
+} from '@paperless-dedupe/core';
 
 test('similar lookup returns ranked stored signatures and validation errors without mutations', async ({
   request,
@@ -7,8 +12,9 @@ test('similar lookup returns ranked stored signatures and validation errors with
   clearDB,
 }) => {
   const seed = seedDB();
-  const db = new Database(DB_PATH);
+  const { db: core, sqlite: db } = createDatabaseWithHandle(DB_PATH);
   try {
+    saveAnalysisConfigHash(core, computeAnalysisConfigHash(getDedupConfig(core)));
     const signature = Buffer.from(new Uint32Array(256).fill(42).buffer);
     for (const id of seed.documentIds.slice(0, 2)) {
       db.prepare(
@@ -38,7 +44,10 @@ test('similar lookup returns ranked stored signatures and validation errors with
     expect((await missing.json()).error).toMatchObject({
       code: 'NOT_FOUND',
       validationIssues: [
-        { path: ['paperlessId'], message: 'Analysis has not processed this document yet' },
+        {
+          path: ['paperlessId'],
+          message: 'This document has been processed but has no usable MinHash signature',
+        },
       ],
     });
     expect(db.prepare('SELECT count(*) AS total FROM duplicate_group').get()).toEqual(before);

@@ -27,6 +27,7 @@ import { getDedupConfig } from './config.js';
 import {
   checkAnalysisStaleness,
   clearAnalysisConfigHash,
+  recordFirstAnalysis,
   saveAnalysisConfigHash,
 } from './analysis-hash.js';
 import { ALGORITHM_VERSION } from './types.js';
@@ -214,7 +215,7 @@ export async function runAnalysis(
     // Stage 1: Load config
     await onProgress?.(0.0, 'Loading configuration...');
     const config = getDedupConfig(db);
-    const { isStale, currentHash } = checkAnalysisStaleness(db, config);
+    const { isStale, currentHash, lastHash } = checkAnalysisStaleness(db, config);
     const force = options?.force === true || isStale;
     logger.info({ config, force, isStale }, 'Analysis started');
 
@@ -222,6 +223,7 @@ export async function runAnalysis(
       totalDocuments: 0,
       documentsAnalyzed: 0,
       documentsSkipped: 0,
+      minWords: config.minWords,
       isFullRebuild: force,
       signaturesGenerated: 0,
       signaturesReused: 0,
@@ -321,6 +323,9 @@ export async function runAnalysis(
           )
           .run();
       }
+    } else if (lastHash === null) {
+      // A cancelled first run can reuse committed batches only under these settings.
+      recordFirstAnalysis(db, currentHash);
     }
     let sigGenerated = 0;
     let sigReused = 0;
