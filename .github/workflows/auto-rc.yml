@@ -1,6 +1,7 @@
 # Automatic release candidates. On every push to main that passes CI, cut
 # vX.Y.Z-rc.N against the version release-please is already staging in its open
-# release PR, then publish the image for it.
+# release PR. Push the tag, publish the image and attach SBOMs to the draft,
+# then publish the prerelease with its artefact list.
 #
 # The stable release path (release-please.yml) is untouched: it still opens and
 # maintains the release PR, and a stable release still requires an explicit
@@ -52,6 +53,7 @@ jobs:
       # commit the triggering run actually tested.
       sha: ${{ github.event.workflow_run.head_sha }}
       image-ref: ghcr.io/rknightion/paperless-ngx-dedupe
+      draft: true
 
   # Same image path a stable release takes, just with an RC tag.
   # container-publish suppresses `latest` for any tag containing '-', so an RC
@@ -68,6 +70,7 @@ jobs:
     uses: ./.github/workflows/publish.yml
     with:
       release_tag: ${{ needs.rc.outputs.tag }}
+      require-draft: true
     secrets:
       # A called workflow inherits NO secrets unless they are passed.
       # release-please.yml passes these; auto-rc.yml did not, so RC publishes
@@ -75,3 +78,14 @@ jobs:
       BAO_ADDR: ${{ secrets.BAO_ADDR }}
       TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
       TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}
+
+  finalise:
+    needs: [rc, publish]
+    if: success() && needs.rc.outputs.tag != '' && needs.publish.result == 'success'
+    permissions:
+      contents: write
+    uses: rknightion/.github/.github/workflows/finalise-release.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+    with:
+      release-tag: ${{ needs.rc.outputs.tag }}
+      publisher-results: ${{ needs.publish.result }}
+      registry-paths: ghcr.io/${{ github.repository }}

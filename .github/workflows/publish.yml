@@ -4,6 +4,10 @@ on:
   workflow_call:
     inputs:
       release_tag: { required: false, type: string, default: "" }
+      require-draft:
+        description: "Attach release assets only to a draft"
+        type: boolean
+        default: false
       checkout-ref:
         description: "Exact commit to build when publishing from a successful CI run"
         required: false
@@ -35,6 +39,7 @@ jobs:
     uses: rknightion/.github/.github/workflows/container-publish.yml@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
     with:
       release-tag: ${{ inputs.release_tag }}
+      require-draft: ${{ inputs.require-draft || false }}
       checkout-ref: ${{ inputs.checkout-ref }}
       otel-tracing: true
       otel-bao-role: grafana-paperless-ngx-dedupe
