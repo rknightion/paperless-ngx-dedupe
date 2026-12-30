@@ -18,6 +18,23 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Classifies pushes to main so unit-tests, e2e-tests and e2e-report skip when the merged pull
+  # request already passed ci-success, unit-tests and e2e-report on the exact same tree (either
+  # an up-to-date head or the test merge commit recorded by this job on pull_request runs).
+  # quality, docker-build-verify (cache warming) and zizmor always run.
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read # the pull request merged by this push
+      checks: read # that pull request's check runs and classify annotation
+    uses: rknightion/.github/.github/workflows/changes.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+    with:
+      runs-on: ubuntu-26.04
+      tested-check: |
+        ci-success
+        unit-tests
+        e2e-report
+
   quality:
     permissions:
       contents: read
@@ -40,6 +57,8 @@ jobs:
         run: just audit-prod
 
   unit-tests:
+    needs: [changes]
+    if: needs.changes.outputs.tested_tree != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -95,6 +114,8 @@ jobs:
 
   e2e-tests:
     name: e2e-tests (${{ matrix.shard }}/3)
+    needs: [changes]
+    if: needs.changes.outputs.tested_tree != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -169,8 +190,8 @@ jobs:
           retention-days: 7
 
   e2e-report:
-    needs: [e2e-tests]
-    if: ${{ !cancelled() }}
+    needs: [changes, e2e-tests]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.tested_tree != 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -376,8 +397,10 @@ jobs:
       check-zizmor: false
 
   # Single required status check: every always-on job must report success; skipped fails the gate.
-  # Pull request-only jobs must also report success on pull requests. Main-only publish jobs are
-  # not dependencies. Renovate automerge waits for this check to go green.
+  # On a push to the default branch, unit-tests, e2e-tests and e2e-report may be skipped only when
+  # changes succeeded and reported tested_tree=true. Pull request-only jobs must also report success
+  # on pull requests. Main-only publish jobs are not dependencies. Renovate automerge waits for
+  # this check to go green.
   # zizmor fails a pull request on any finding (enforce); push runs upload SARIF instead.
   zizmor:
     permissions:
@@ -393,10 +416,14 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     if: always()
-    needs: [quality, unit-tests, e2e-tests, e2e-report, docker-build-verify, pr-metadata, zizmor]
+    needs:
+      [changes, quality, unit-tests, e2e-tests, e2e-report, docker-build-verify, pr-metadata, zizmor]
     steps:
       - name: Fail if any required job did not pass
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
+          TESTED_TREE: ${{ needs.changes.outputs.tested_tree }}
           QUALITY: ${{ needs.quality.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           E2E_TESTS: ${{ needs.e2e-tests.result }}
@@ -404,11 +431,28 @@ jobs:
           DOCKER_BUILD_VERIFY: ${{ needs.docker-build-verify.result }}
           ZIZMOR: ${{ needs.zizmor.result }}
         run: |
-          for pair in "quality=$QUALITY" "unit-tests=$UNIT_TESTS" "e2e-tests=$E2E_TESTS" \
-                      "e2e-report=$E2E_REPORT" "docker-build-verify=$DOCKER_BUILD_VERIFY" "zizmor=$ZIZMOR"; do
+          for pair in "changes=$CHANGES" "quality=$QUALITY" \
+                      "docker-build-verify=$DOCKER_BUILD_VERIFY" "zizmor=$ZIZMOR"; do
             if [[ "${pair#*=}" != "success" ]]; then
               echo "Required job did not succeed: ${pair}"
               exit 1
+            fi
+          done
+          if [[ "$TESTED_TREE" != "true" && "$TESTED_TREE" != "false" ]]; then
+            echo "changes gave no tested_tree verdict: '${TESTED_TREE}'"
+            exit 1
+          fi
+          may_skip=false
+          if [[ "$EVENT_NAME" == "push" && "$CHANGES" == "success" && "$TESTED_TREE" == "true" ]]; then
+            may_skip=true
+          fi
+          for pair in "unit-tests=$UNIT_TESTS" "e2e-tests=$E2E_TESTS" "e2e-report=$E2E_REPORT"; do
+            result="${pair#*=}"
+            if [[ "$result" != "success" ]]; then
+              if [[ "$result" != "skipped" || "$may_skip" != "true" ]]; then
+                echo "Required job did not succeed: ${pair} (event=${EVENT_NAME}, tested_tree=${TESTED_TREE})"
+                exit 1
+              fi
             fi
           done
       # A skipped job reports success, so on a pull request the pull request checks must have
