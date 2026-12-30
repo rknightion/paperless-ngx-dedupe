@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.3](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.2...v1.9.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* exclude incompatible signatures from lookup and recover on analysis ([#1580](https://github.com/rknightion/paperless-ngx-dedupe/issues/1580)) ([1e18395](https://github.com/rknightion/paperless-ngx-dedupe/commit/1e18395382f30ee7cc37387fb46fca80439a729a))
+* preserve bulk selection through retryable failures ([#1583](https://github.com/rknightion/paperless-ngx-dedupe/issues/1583)) ([7dd8684](https://github.com/rknightion/paperless-ngx-dedupe/commit/7dd868489ef4657795691cc12d1815cb5aaf88d0))
+
 ## [1.9.2](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.1...v1.9.2) (2026-12-30)
 
 
