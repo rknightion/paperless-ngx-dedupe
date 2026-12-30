@@ -106,46 +106,53 @@ test.describe('Tooltips, popovers, and thumbnail enlargement accessibility', () 
     await expect(tooltip).toContainText('Fuzzy Text');
   });
 
-  test('Job skip-reason details open on focus, dismiss on Escape, and stay open on hover', async ({
-    page,
-    seedDB,
-  }) => {
-    seedDB();
-    const db = new Database(DB_PATH);
-    try {
-      db.prepare(
-        `INSERT INTO job (
+  for (const [minWords, expected] of [
+    [20, 'Too few words (<20): 1'],
+    [37, 'Too few words (<37): 1'],
+    [undefined, 'Too few words: 1'],
+  ] as const) {
+    test(`Job skip-reason details open on focus, dismiss on Escape, and stay open on hover (minimum ${minWords ?? 'unknown'})`, async ({
+      page,
+      seedDB,
+    }) => {
+      seedDB();
+      const db = new Database(DB_PATH);
+      try {
+        db.prepare(
+          `INSERT INTO job (
           id, type, status, progress, started_at, completed_at, result_json, created_at, public_history_key
         ) VALUES (
           'job-skip-a11y', 'analysis', 'completed', 1.0,
           '2026-01-10T00:00:00Z', '2026-01-10T00:01:00Z',
           ?, '2026-01-10T00:01:00Z', 'abcdef0123456789abcdef0123456789'
         )`,
-      ).run(
-        JSON.stringify({
-          documentsAnalyzed: 5,
-          documentsSkipped: 3,
-          totalDocuments: 8,
-          groupsCreated: 1,
-          skipReasons: { excludedByTag: 1, noContent: 1, tooShort: 1 },
-        }),
-      );
-    } finally {
-      db.close();
-    }
+        ).run(
+          JSON.stringify({
+            minWords,
+            documentsAnalyzed: 5,
+            documentsSkipped: 3,
+            totalDocuments: 8,
+            groupsCreated: 1,
+            skipReasons: { excludedByTag: 1, noContent: 1, tooShort: 1 },
+          }),
+        );
+      } finally {
+        db.close();
+      }
 
-    await page.goto('/');
+      await page.goto('/');
 
-    const trigger = page.getByRole('button', { name: '3 skipped', exact: true });
-    const tooltip = page.getByRole('tooltip');
+      const trigger = page.getByRole('button', { name: '3 skipped', exact: true });
+      const tooltip = page.getByRole('tooltip');
 
-    await assertHoverableAndDismissible(page, trigger, tooltip);
-    await trigger.focus();
-    await expect(tooltip).toContainText('Skip reasons');
-    await expect(tooltip).toContainText('Excluded by tag: 1');
-    await expect(tooltip).toContainText('No text content: 1');
-    await expect(tooltip).toContainText('Too few words (<20): 1');
-  });
+      await assertHoverableAndDismissible(page, trigger, tooltip);
+      await trigger.focus();
+      await expect(tooltip).toContainText('Skip reasons');
+      await expect(tooltip).toContainText('Excluded by tag: 1');
+      await expect(tooltip).toContainText('No text content: 1');
+      await expect(tooltip).toContainText(expected);
+    });
+  }
 
   test('Wizard condensed thumbnails have a focusable trigger that enlarges on focus, dismisses on Escape, and stays open on hover', async ({
     page,
