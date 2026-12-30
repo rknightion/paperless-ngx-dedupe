@@ -48,6 +48,10 @@ SQLite file.
 4. Review suggestions and duplicate plans before any Paperless mutation. Scheduled AI remains off by
    default and AI output is always review-only.
 
+Older analysis records cannot verify the settings used for stored signatures. Run analysis after
+upgrading to rebuild them. Until it completes, valid [similar-document lookups](api-reference.md#post-apiv1documentssimilar)
+return no matches and `compared: 0`.
+
 ## Rollback
 
 Roll back the image tag first. If the older version cannot read the migrated database, stop the

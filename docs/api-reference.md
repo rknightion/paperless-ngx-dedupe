@@ -313,7 +313,8 @@ Job object fields:
 }
 ```
 
-`progress` is `0..1`.
+`progress` is `0..1`. A completed analysis job's `resultJson` includes `minWords`, the minimum
+word count used for that run. Older results may omit it.
 
 ### GET /api/v1/jobs/:jobId/progress
 
@@ -534,11 +535,12 @@ similarity threshold.
 Returns `data: [{ documentId, paperlessId, title, jaccard }]` and `meta: { compared }`.
 Results use the MinHash Jaccard estimate only, ordered by descending score with lower Paperless
 IDs breaking ties. An ID lookup excludes itself and uses its stored signature's permutation count.
-Text is normalised and signed using the current analysis settings. Candidates must match the
-source's algorithm version and permutation count. Missing or malformed signatures are excluded.
-If analysis is stale, incomplete or cannot verify the settings used for stored signatures, a valid
-lookup returns no matches and `compared: 0`. Run analysis to refresh the signatures. The request
-streams signatures and keeps only the best requested matches in memory.
+Text is normalised and signed using the current algorithm and analysis settings. Candidates must
+match the source's algorithm version and permutation count. Missing or malformed signatures are excluded.
+If analysis settings differ from the last completed run, the first analysis is incomplete or the
+settings used for stored signatures cannot be verified, a valid lookup returns no matches and
+`compared: 0`. Run analysis to refresh the signatures. The request streams signatures and keeps
+only the best requested matches in memory.
 The lookup does not compare candidates with an [excluded tag](configuration.md#deduplication-settings)
 or, in an ID lookup, candidates whose pair with the source was marked as not duplicate. An ID
 lookup can still use a source with an excluded tag. Text lookups do not apply pair decisions.
