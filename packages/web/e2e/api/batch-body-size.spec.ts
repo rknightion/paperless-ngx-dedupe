@@ -159,7 +159,7 @@ test('delivers the accepted batch boundary through the default Node body limit',
   }
 });
 
-for (const failSecondChunk of [false, true]) {
+for (const failSecondChunk of [false, true, 'retryable conflict'] as const) {
   test(`wizard chunks status updates and preserves progress: failure=${failSecondChunk}`, async ({
     page,
     seedDB,
@@ -191,7 +191,9 @@ for (const failSecondChunk of [false, true]) {
         chunks.push(body.groupIds);
         await route.fulfill(
           failSecondChunk && chunks.length === 2
-            ? { status: 500, json: { error: { code: 'INTERNAL_ERROR' } } }
+            ? failSecondChunk === 'retryable conflict'
+              ? { status: 409, json: { error: { code: 'CONFLICT', retryable: true } } }
+              : { status: 500, json: { error: { code: 'INTERNAL_ERROR' } } }
             : { json: { data: { updated: body.groupIds.length } } },
         );
       });

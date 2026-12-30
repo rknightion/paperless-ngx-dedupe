@@ -336,16 +336,44 @@ test.describe('Bulk Operations Wizard', () => {
     });
   }
 
+  test('status selection retries a failed load without losing exclusions', async ({ page }) => {
+    seedHighConfidenceGroups();
+    await page.goto('/duplicates/wizard');
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await page.getByLabel('Include Synthetic Kept Beta').uncheck();
+    await next.click();
+    await page.route(
+      '**/api/v1/duplicates?*',
+      (route) =>
+        route.fulfill({ status: 503, json: { error: { message: 'Selection unavailable' } } }),
+      { times: 1 },
+    );
+    await next.click();
+    await expect(page.getByRole('alert')).toContainText('Selection unavailable');
+    const confirm = page.getByLabel('I understand this action affects 2 groups');
+    await expect(confirm).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry selection' }).click();
+    await confirm.check();
+    const batch = page.waitForRequest('**/api/v1/batch/status');
+    await page.getByRole('button', { name: 'Execute', exact: true }).click();
+    expect((await batch).postDataJSON().groupIds.sort()).toEqual(['wiz-group-a', 'wiz-group-c']);
+    await expect(page.getByRole('heading', { name: 'Operation Complete' })).toBeVisible();
+  });
+
   test('status feedback surfaces the server conflict and tells the reviewer when to retry', async ({
     page,
   }) => {
     seedHighConfidenceGroups();
     const message = 'A duplicate operation conflicts with this request.';
-    await page.route('**/api/v1/batch/status', (route) =>
-      route.fulfill({
-        status: 409,
-        json: { error: { code: 'CONFLICT', message, retryable: true } },
-      }),
+    await page.route(
+      '**/api/v1/batch/status',
+      (route) =>
+        route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', message, retryable: true } },
+        }),
+      { times: 1 },
     );
 
     await page.goto('/duplicates/wizard');
@@ -354,11 +382,20 @@ test.describe('Bulk Operations Wizard', () => {
     await next.click();
     await next.click();
     await page.getByLabel('I understand this action affects 3 groups').check();
-    await page.getByRole('button', { name: 'Execute', exact: true }).click();
+    await page.route('**/api/v1/duplicates?*', (route) => route.abort());
+    const execute = page.getByRole('button', { name: 'Execute', exact: true });
+    const first = page.waitForRequest('**/api/v1/batch/status');
+    await execute.click();
 
     await expect(page.getByRole('alert')).toContainText(message);
     await expect(page.getByRole('alert')).toContainText(/finish.*try again/i);
     await expect(page.getByRole('heading', { name: 'Operation Complete' })).toHaveCount(0);
+
+    await expect(execute).toBeEnabled();
+    const retry = page.waitForRequest('**/api/v1/batch/status');
+    await execute.click();
+    expect((await retry).postDataJSON()).toEqual((await first).postDataJSON());
+    await expect(page.getByRole('heading', { name: 'Operation Complete' })).toBeVisible();
   });
 
   test('status selection submits only the groups frozen at confirmation', async ({ page }) => {
@@ -414,6 +451,7 @@ test.describe('Bulk Operations Wizard', () => {
 
       await expect(page.getByRole('alert')).toContainText(/review the groups again/i);
       await expect(page.getByRole('button', { name: 'Execute', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Retry selection' })).toHaveCount(0);
       await page.getByRole('button', { name: 'Review groups again' }).click();
       await expect(page.getByText('Selected: 3 of 3')).toBeVisible();
       await expect(page.getByLabel('Include Synthetic Kept Gamma')).toBeVisible();

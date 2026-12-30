@@ -113,7 +113,7 @@
 
   // Step 4
   let confirmedStatusGroupIds = $state<string[] | null>(null);
-  let statusSelectionError = $state<string | null>(null);
+  let statusIssue = $state<{ kind: 'load' | 'count' | 'conflict'; message: string } | null>(null);
   let statusSelectionController: AbortController | null = null;
   let confirmChecks = $state({ understand: false, irreversible: false });
   let mergeMetadata = $state(false);
@@ -390,10 +390,11 @@
     statusSelectionController?.abort();
     statusSelectionController = null;
     confirmedStatusGroupIds = null;
-    statusSelectionError = null;
+    statusIssue = null;
   }
 
   async function loadStatusSelection() {
+    clearStatusSelection();
     const controller = new AbortController();
     statusSelectionController = controller;
     const reviewedCount = selectedCount;
@@ -401,14 +402,19 @@
       const ids = [...new Set(await gatherSelectedGroupIds(controller.signal))];
       if (controller.signal.aborted) return;
       if (ids.length !== reviewedCount) {
-        statusSelectionError = 'The matching group count changed. Review the groups again.';
+        statusIssue = {
+          kind: 'count',
+          message: 'The matching group count changed. Review the groups again.',
+        };
         return;
       }
       confirmedStatusGroupIds = ids;
     } catch (caught) {
       if (!controller.signal.aborted) {
-        statusSelectionError =
-          caught instanceof Error ? caught.message : 'Unable to load the selected groups.';
+        statusIssue = {
+          kind: 'load',
+          message: caught instanceof Error ? caught.message : 'Unable to load the selected groups.',
+        };
       }
     }
   }
@@ -510,7 +516,7 @@
   function handleBack() {
     if (step <= 1 || step >= 5) return;
     if (step === 4) {
-      const needsFreshReview = statusSelectionError !== null;
+      const needsFreshReview = statusIssue?.kind === 'count';
       clearStatusSelection();
       clearDeletionPreview();
       if (needsFreshReview) {
@@ -715,6 +721,7 @@
       return;
     }
 
+    statusIssue = null;
     executionMessage = `Processing ${allGroupIds.length} groups...`;
     executionProgress = 0.1;
 
@@ -730,10 +737,17 @@
         const body = await res.json().catch(() => null);
         if (!res.ok) {
           const message = extractApiErrorMessage(body, `Request failed (HTTP ${res.status}).`);
-          const hint = isRetryableJobConflict(res.status, body?.error)
-            ? ' Wait for the other operation to finish, then try again.'
-            : '';
-          throw new Error(`${message}${hint}`);
+          if (isRetryableJobConflict(res.status, body?.error)) {
+            const retryMessage = `${message} Wait for the other operation to finish, then try again.`;
+            if (processed === 0) {
+              statusIssue = { kind: 'conflict', message: retryMessage };
+              stopWizardTimer();
+              step = 4;
+              return;
+            }
+            throw new Error(retryMessage);
+          }
+          throw new Error(message);
         }
         const updated = body?.data?.updated;
         if (
@@ -1318,10 +1332,13 @@
               />
             {/if}
           </section>
-        {:else if statusSelectionError}
+        {:else if statusIssue}
           <div role="alert" class="border-warn bg-warn-light text-warn border px-3 py-2 text-sm">
-            {statusSelectionError}
+            {statusIssue.message}
           </div>
+          {#if statusIssue.kind === 'load'}
+            <Button variant="outline" onclick={() => loadStatusSelection()}>Retry selection</Button>
+          {/if}
         {:else if !confirmedStatusGroupIds}
           <p role="status" class="text-muted text-sm">Preparing group selection…</p>
         {/if}
@@ -1347,7 +1364,7 @@
 
       <div class="mt-8 flex justify-between">
         <Button variant="outline" onclick={handleBack}>
-          {statusSelectionError ? 'Review groups again' : 'Back'}
+          {statusIssue?.kind === 'count' ? 'Review groups again' : 'Back'}
         </Button>
         <Button
           variant={selectedAction === 'delete' ? 'destructive' : 'primary'}
