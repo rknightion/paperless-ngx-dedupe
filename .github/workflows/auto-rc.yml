@@ -46,7 +46,7 @@ jobs:
       contents: write      # create the RC tag and the GitHub prerelease
       pull-requests: read  # find the open release-please PR
       checks: read         # poll ci-success for this commit
-    uses: rknightion/.github/.github/workflows/auto-rc.yml@a37844e40995d68bfcbe040c026960ef7bf65179 # v1.70.2
+    uses: rknightion/.github/.github/workflows/auto-rc.yml@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
     with:
       # Under workflow_run, github.sha is the DEFAULT BRANCH HEAD, not the
       # commit CI ran on — it races ahead on rapid pushes. head_sha is the
@@ -84,7 +84,7 @@ jobs:
     if: success() && needs.rc.outputs.tag != '' && needs.publish.result == 'success'
     permissions:
       contents: write
-    uses: rknightion/.github/.github/workflows/finalise-release.yml@a37844e40995d68bfcbe040c026960ef7bf65179 # v1.70.2
+    uses: rknightion/.github/.github/workflows/finalise-release.yml@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
     with:
       release-tag: ${{ needs.rc.outputs.tag }}
       publisher-results: ${{ needs.publish.result }}
