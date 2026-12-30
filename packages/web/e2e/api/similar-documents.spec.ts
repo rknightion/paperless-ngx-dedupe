@@ -44,7 +44,10 @@ test('similar lookup returns ranked stored signatures and validation errors with
     expect((await missing.json()).error).toMatchObject({
       code: 'NOT_FOUND',
       validationIssues: [
-        { path: ['paperlessId'], message: 'Analysis has not processed this document yet' },
+        {
+          path: ['paperlessId'],
+          message: 'This document has been processed but has no usable MinHash signature',
+        },
       ],
     });
     expect(db.prepare('SELECT count(*) AS total FROM duplicate_group').get()).toEqual(before);
