@@ -103,8 +103,8 @@ colors_dark:
   diff-removed: "#4f2526"
   accent-hover: "#8cebd2"
 typography:
-  sans: "'Space Grotesk', system-ui, sans-serif"
-  mono: "'Space Grotesk', ui-monospace, monospace"
+  sans: "'Space Grotesk', 'Space Grotesk Fallback', system-ui, sans-serif"
+  mono: "'Space Grotesk', 'Space Grotesk Fallback', ui-monospace, monospace"
 space:
   1: "4px"
   2: "8px"

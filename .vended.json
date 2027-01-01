@@ -33,10 +33,10 @@
     ".grafana/Dockerfile": "094dae28390c26af149a387bc1f898392eb1bc5bd0162bd3b2ea8c47381cda20",
     "AGENTS.md": "19d3ec5ffe32b1b68959b4edf519a8fb436f4d6e79592c2547d1980d7110f124",
     "CONTRIBUTING.md": "3836339ee70c24b0385eb67ca7df6e6d70c2d4ae2ca8c5953e29a2baeba670fb",
-    "DESIGN.md": "e31e7a05e717e5665330bfffec5b166866b7689a99f1fc917c597242e639c1b6"
+    "DESIGN.md": "62c9ebfb0868c0f8a29569f942db6d028086791ffc57903cfd6320eaa0c9f817"
   },
   "ref": "main",
   "schema": 1,
-  "sha": "9154f300d076c69b59ceff99bac16386f58e7593",
+  "sha": "ce168ef6a645e0d8a5b79ddb8fe19a30d546a0f5",
   "source": "rknightion/.github"
 }
