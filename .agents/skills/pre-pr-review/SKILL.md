@@ -29,14 +29,13 @@ first row that matches:
 
 | Change | Review |
 | --- | --- |
-| Touches authentication, authorisation, permissions, secrets or credentials, privacy or redaction, a migration or destructive data operation, a public or shared interface other code or users depend on, deploy, release or publish configuration, a path in `guarded-paths:`, or logic where an incorrect decision could pass its checks | One hosted reviewer |
-| Only documentation, comments, CI workflow YAML, dependency bumps, declarative configuration, generated or lock files, tests, or a mechanical rename, move or reformat | None |
-| More than about 400 changed lines | One hosted reviewer |
-| About 50 changed lines or fewer, or a batch of disjoint, non-guarded, CI-verified changes each about that size | None |
-| Anything else | One hosted reviewer |
+| Guarded path (`guarded-paths:`), or authentication, authorisation, secrets, redaction, a migration or destructive data operation, or release and signing | One hosted reviewer, any size |
+| Only documentation, comments, tests that are not weakened, generated or lock files, or a mechanical move | None, any size |
+| 50 changed lines or fewer | None |
+| Anything else, CI and configuration included | One hosted reviewer |
 
 When the change fits no row cleanly, ask one hosted reviewer. Say which row applied on one line of
-the pull request body, for example `Review: none, documentation only`. Ask once at opening,
+the pull request body, for example `Review: none, docs only`. Ask once at opening,
 alongside CI. Follow local rules for carrying a verdict after a change. The first row requires
 a real verdict from the hosted reviewer or owner. A timeout or an unavailable check cannot clear it.
 
@@ -53,9 +52,8 @@ a real verdict from the hosted reviewer or owner. A timeout or an unavailable ch
    diff touches.
 4. Stop. Write the report. Never pad it.
 
-Review changes to authentication, secrets, permissions, data deletion, migrations, release and
-deploy surfaces whatever their size. For a change under `.github/workflows/` or `.github/actions/`,
-also run `github-actions-security-review`.
+Review a change in the first row of [the table](#when-a-review-is-needed) whatever its size. For a
+change under `.github/workflows/` or `.github/actions/`, also run `github-actions-security-review`.
 
 ## What blocks a merge
 

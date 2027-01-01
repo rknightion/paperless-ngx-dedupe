@@ -17,7 +17,7 @@
     ".agents/skills/github-actions-security-review/LICENSE": "96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd",
     ".agents/skills/github-actions-security-review/SKILL.md": "d51c4dc1c29d997b03805338d2e2aba4dc0a4bbb8e190150ee8c03a798a3a70e",
     ".agents/skills/pre-pr-review/LICENSE": "82b68f22c1e09282c25183b2dbf5d0a9366cd5a699bedeebff1a6a1fc2d8c6ba",
-    ".agents/skills/pre-pr-review/SKILL.md": "a0acf2e6ce39622e580e7f05d340b960ae8fc300fbabff09bba19cc7997d6cbd",
+    ".agents/skills/pre-pr-review/SKILL.md": "61b45fccd7d6e31000a2392d1738f2312852b851594555a15297e28680079109",
     ".agents/skills/refactor-change/LICENSE": "653bb41fb060605c0e01fd72e6e6be72bffef192e0ab6ae8b0cd4abf9ba8d040",
     ".agents/skills/refactor-change/SKILL.md": "0246ba72b9cf200d7d08640c509d064a9e4f760c7a535b24e6d971ddb079b266",
     ".agents/skills/repo-conventions/LICENSE": "d40f2dabd87404e09fecdba11637a1b0056520bc8c7a81fd64bf81386151ce1d",
@@ -37,6 +37,6 @@
   },
   "ref": "main",
   "schema": 1,
-  "sha": "ce168ef6a645e0d8a5b79ddb8fe19a30d546a0f5",
+  "sha": "bcf1d710e56808677297ab6e9e1201c393577f59",
   "source": "rknightion/.github"
 }
