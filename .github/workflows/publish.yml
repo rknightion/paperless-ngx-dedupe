@@ -36,7 +36,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
     with:
       release-tag: ${{ inputs.release_tag }}
       require-draft: ${{ inputs.require-draft || false }}
