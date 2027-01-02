@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.6](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.5...v1.9.6) (2027-01-02)
+
+
+### Miscellaneous
+
+* **deps:** update dependency eslint-plugin-svelte to v3.27.0 ([#1639](https://github.com/rknightion/paperless-ngx-dedupe/issues/1639)) ([e36a3e4](https://github.com/rknightion/paperless-ngx-dedupe/commit/e36a3e43cfecce1f9ff37d9e1a912ec602a82d81))
+* **deps:** update rknightion/.github action to v1.72.2 ([#1638](https://github.com/rknightion/paperless-ngx-dedupe/issues/1638)) ([a80ddf9](https://github.com/rknightion/paperless-ngx-dedupe/commit/a80ddf93e9672dee8fbb40e17481e48d27c8cc51))
+
 ## [1.9.5](https://github.com/rknightion/paperless-ngx-dedupe/compare/v1.9.4...v1.9.5) (2027-01-02)
 
 
