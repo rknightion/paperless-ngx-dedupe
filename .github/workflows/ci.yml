@@ -27,7 +27,7 @@ jobs:
       contents: read
       pull-requests: read # the pull request merged by this push
       checks: read # that pull request's check runs and classify annotation
-    uses: rknightion/.github/.github/workflows/changes.yml@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+    uses: rknightion/.github/.github/workflows/changes.yml@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
     with:
       runs-on: ubuntu-26.04
       tested-check: |
@@ -45,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the docs
-        uses: rknightion/.github/.github/actions/docs-check@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+        uses: rknightion/.github/.github/actions/docs-check@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - uses: ./.github/actions/setup-node-pnpm
       - run: just lint
       - run: just fmt-check
@@ -78,7 +78,7 @@ jobs:
 
       - name: Slowest tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+        uses: rknightion/.github/.github/actions/test-timings@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           paths: |
             packages/core/test-results/junit.xml
@@ -234,7 +234,7 @@ jobs:
 
       - name: Slowest end-to-end tests
         if: ${{ !cancelled() }}
-        uses: rknightion/.github/.github/actions/test-timings@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+        uses: rknightion/.github/.github/actions/test-timings@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           title: Slowest end-to-end tests
           paths: packages/web/test-results/junit.xml
@@ -355,7 +355,7 @@ jobs:
 
       # A token that can only manage source maps, for this job only.
       - name: Lease a Grafana token
-        uses: rknightion/.github/.github/actions/bao-grafana@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+        uses: rknightion/.github/.github/actions/bao-grafana@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           role: grafana-paperless-sourcemaps
           grafana-role: ci-paperless-sourcemaps
@@ -370,7 +370,7 @@ jobs:
 
       - name: Revoke the Grafana token
         if: always()
-        uses: rknightion/.github/.github/actions/bao-revoke@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+        uses: rknightion/.github/.github/actions/bao-revoke@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           token-file: ${{ runner.temp }}/bao-grafana-token
 
@@ -390,7 +390,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
     with:
       runs-on: ubuntu-26.04
       skip-docs-only-lint: true
@@ -413,7 +413,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: rknightion/.github/.github/workflows/zizmor.yml@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+    uses: rknightion/.github/.github/workflows/zizmor.yml@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
     with:
       enforce: true
 
